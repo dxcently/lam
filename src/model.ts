@@ -1,0 +1,203 @@
+/**
+ * Turning raw events and task lines into the per-day buckets the views draw.
+ *
+ * Pure: no DOM, no Obsidian, so the placement rules are directly testable.
+ */
+
+import { addDays, dayOf, formatTime, minutesOfDay } from "./dates";
+import { expandOccurrences } from "./recur";
+import { isDone } from "./tasks";
+import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
+
+/** Longest span a single event is indexed across, so a bad end can't loop. */
+const MAX_SPAN_DAYS = 90;
+
+/** Events indexed by local calendar day. */
+export class EventIndex {
+	private readonly byDay = new Map<string, CalendarEvent[]>();
+
+	constructor(events: CalendarEvent[]) {
+		for (const event of events) {
+			const startDay = dayOf(event.start);
+			let endDay = event.allDay ? event.end : dayOf(event.end);
+			// A timed event ending exactly at midnight does not occupy the next day.
+			if (!event.allDay && formatTime(event.end) === "00:00" && endDay > startDay) {
+				endDay = addDays(endDay, -1);
+			}
+			if (endDay < startDay) endDay = startDay;
+			let day = startDay;
+			for (let i = 0; day <= endDay && i < MAX_SPAN_DAYS; i++) {
+				const bucket = this.byDay.get(day);
+				if (bucket) bucket.push(event);
+				else this.byDay.set(day, [event]);
+				day = addDays(day, 1);
+			}
+		}
+		for (const bucket of this.byDay.values()) {
+			bucket.sort((a, b) => {
+				if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+				if (a.start !== b.start) return a.start < b.start ? -1 : 1;
+				return a.title.localeCompare(b.title);
+			});
+		}
+	}
+
+	on(day: string): CalendarEvent[] {
+		return this.byDay.get(day) ?? [];
+	}
+
+	get size(): number {
+		let total = 0;
+		for (const bucket of this.byDay.values()) total += bucket.length;
+		return total;
+	}
+}
+
+export interface TaskIndexOptions {
+	showDone: boolean;
+	overdueOnToday: boolean;
+	/** The day treated as "today" — injected so tests can pin it. */
+	today: string;
+	horizonFrom: string;
+	horizonTo: string;
+}
+
+/**
+ * Tasks (plus their projected 🔁 occurrences) indexed by the day they appear on.
+ * Done and cancelled tasks are dropped unless `showDone`; only the real line is
+ * ever shown on its own date, projected occurrences are marked `future`.
+ */
+export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): Map<string, TaskInstance[]> {
+	const index = new Map<string, TaskInstance[]>();
+	const within = (day: string): boolean => day >= options.horizonFrom && day <= options.horizonTo;
+	const push = (instance: TaskInstance): void => {
+		if (!within(instance.date)) return;
+		const bucket = index.get(instance.date);
+		if (bucket) bucket.push(instance);
+		else index.set(instance.date, [instance]);
+	};
+
+	for (const task of tasks) {
+		const done = isDone(task);
+		if (done && !options.showDone) continue;
+
+		push({ date: task.placement, task, future: false, overdue: false });
+
+		if (!done && task.recurrence) {
+			const days = expandOccurrences(
+				task.recurrence,
+				task.placement,
+				options.horizonTo,
+				400,
+				options.horizonFrom,
+			);
+			for (const day of days) {
+				push({ date: day, task, future: true, overdue: false });
+			}
+		}
+
+		if (!done && options.overdueOnToday && task.placement < options.today) {
+			push({ date: options.today, task, future: false, overdue: true });
+		}
+	}
+
+	for (const bucket of index.values()) {
+		bucket.sort((a, b) => {
+			if (a.task.text !== b.task.text) return a.task.text.localeCompare(b.task.text);
+			return a.task.placement < b.task.placement ? -1 : a.task.placement > b.task.placement ? 1 : 0;
+		});
+	}
+
+	return index;
+}
+
+/** One day's slice of the calendar, in draw order. */
+export interface DaySlice {
+	day: string;
+	allDay: CalendarEvent[];
+	timed: CalendarEvent[];
+	tasks: TaskInstance[];
+}
+
+export function daySlice(day: string, events: EventIndex, tasks: Map<string, TaskInstance[]>): DaySlice {
+	const bucket = events.on(day);
+	return {
+		day,
+		allDay: bucket.filter((event) => event.allDay),
+		timed: bucket.filter((event) => !event.allDay),
+		tasks: tasks.get(day) ?? [],
+	};
+}
+
+/** Minutes since midnight for a timed event's start on a given day. */
+export function segmentStart(event: CalendarEvent, day: string): number {
+	if (event.allDay) return 0;
+	return dayOf(event.start) === day ? minutesOfDay(event.start) : 0;
+}
+
+/** Minutes since midnight for a timed event's end on a given day. */
+export function segmentEnd(event: CalendarEvent, day: string): number {
+	if (event.allDay) return 24 * 60;
+	const lastDay = dayOf(event.end) === day;
+	const end = lastDay ? minutesOfDay(event.end) : 24 * 60;
+	const start = segmentStart(event, day);
+	return end === 0 && lastDay ? 24 * 60 : Math.max(start + 15, end);
+}
+
+export interface PlacedSegment {
+	event: CalendarEvent;
+	start: number;
+	end: number;
+	/** Column index and column count within the overlapping cluster. */
+	column: number;
+	columns: number;
+	continuesBefore: boolean;
+	continuesAfter: boolean;
+}
+
+/**
+ * Lay out one day's timed events so overlapping ones sit side by side.
+ * Events are clustered by transitive overlap; each cluster shares a column
+ * count, and every event takes the first column that is free at its start.
+ */
+export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[] {
+	const segments = events
+		.map((event) => {
+			const start = segmentStart(event, day);
+			return {
+				event,
+				start,
+				end: segmentEnd(event, day),
+				column: 0,
+				columns: 1,
+				continuesBefore: !event.allDay && dayOf(event.start) < day,
+				continuesAfter: !event.allDay && dayOf(event.end) > day,
+			};
+		})
+		.sort((a, b) => a.start - b.start || b.end - a.end);
+
+	const placed: PlacedSegment[] = [];
+	let cluster: PlacedSegment[] = [];
+	let clusterEnd = -1;
+
+	const flush = (): void => {
+		const columns = cluster.reduce((max, item) => Math.max(max, item.column + 1), 1);
+		for (const item of cluster) item.columns = columns;
+		cluster = [];
+		clusterEnd = -1;
+	};
+
+	for (const segment of segments) {
+		if (cluster.length > 0 && segment.start >= clusterEnd) flush();
+		const used = new Set(cluster.map((item) => item.column));
+		let column = 0;
+		while (used.has(column)) column++;
+		segment.column = column;
+		cluster.push(segment);
+		clusterEnd = Math.max(clusterEnd, segment.end);
+		placed.push(segment);
+	}
+	if (cluster.length > 0) flush();
+
+	return placed;
+}

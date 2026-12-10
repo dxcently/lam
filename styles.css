@@ -1,0 +1,796 @@
+/* Làm — read-only calendar view. Obsidian CSS variables only, so light and dark
+   themes both work. Nothing here paints a full cell with a calendar colour: a
+   calendar is always a thin bar or a dot. */
+
+.lam-root {
+	--lam-hour-h: 44px;
+	--lam-cell-min: 64px;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 0;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+}
+
+.lam-root.is-narrow {
+	--lam-cell-min: 40px; /* narrow day cells stay tappable */
+}
+
+/* ---------------- header ---------------- */
+
+.lam-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+
+.lam-nav,
+.lam-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.lam-actions {
+	margin-left: auto;
+	gap: 6px;
+}
+
+.lam-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	cursor: pointer;
+	font-size: var(--font-ui-smaller);
+	line-height: 1;
+}
+
+.lam-btn:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lam-icon-btn {
+	width: 26px;
+	padding: 0;
+}
+
+.lam-icon-btn .svg-icon {
+	width: 14px;
+	height: 14px;
+}
+
+.lam-range {
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding-left: 4px;
+}
+
+.lam-modes {
+	display: inline-flex;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	overflow: hidden;
+}
+
+.lam-modes .lam-btn {
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.lam-mode.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.lam-offline {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.lam-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+
+/* ---------------- month ---------------- */
+
+.lam-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	position: relative;
+}
+
+.lam-weekday-row {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	background: var(--background-primary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-weekday {
+	padding: 4px 0;
+	text-align: center;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.lam-months {
+	position: relative;
+}
+
+.lam-month {
+	padding: 0 0 12px;
+}
+
+.lam-month-title {
+	position: sticky;
+	top: 22px;
+	z-index: 2;
+	padding: 6px 8px 4px;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	background: var(--background-primary);
+}
+
+.lam-month-grid {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: 1px;
+	background: var(--background-modifier-border);
+}
+
+.lam-cell {
+	min-width: 0;
+	min-height: var(--lam-cell-min);
+	padding: 2px 3px 3px;
+	background: var(--background-primary);
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow: hidden;
+}
+
+.lam-cell:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lam-cell.is-outside {
+	background: var(--background-secondary);
+}
+
+.lam-cell.is-outside .lam-day-num {
+	color: var(--text-faint);
+}
+
+.lam-cell.is-today {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.lam-cell.is-selected {
+	background: var(--background-modifier-active-hover);
+}
+
+.lam-cell-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 16px;
+}
+
+.lam-day-num {
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+	width: 18px;
+	height: 18px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+}
+
+.lam-cell.is-today .lam-day-num {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: var(--font-semibold);
+}
+
+.lam-cell-items {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.lam-chip {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	min-width: 0;
+	width: 100%;
+	padding: 0 2px;
+	height: 15px;
+	border: 0;
+	border-radius: 2px;
+	background: transparent;
+	color: var(--text-normal);
+	font-size: 11px;
+	line-height: 15px;
+	text-align: left;
+	cursor: pointer;
+	overflow: hidden;
+}
+
+.lam-chip:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lam-chip-bar {
+	flex: 0 0 2px;
+	align-self: stretch;
+	border-radius: 1px;
+	background: var(--text-muted);
+}
+
+.lam-chip-time {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	font-size: 10px;
+}
+
+.lam-chip-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-chip-task.is-future {
+	opacity: 0.6;
+}
+
+.lam-chip-task.is-overdue .lam-chip-title {
+	color: var(--text-error);
+}
+
+.lam-box {
+	flex: 0 0 auto;
+	width: 7px;
+	height: 7px;
+	border: 1px solid var(--text-muted);
+	border-radius: 1px;
+}
+
+.lam-box.is-done {
+	background: var(--text-muted);
+}
+
+.lam-more {
+	align-self: flex-start;
+	border: 0;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 10px;
+	padding: 0 2px;
+	cursor: pointer;
+}
+
+.lam-more:hover {
+	color: var(--text-normal);
+}
+
+.lam-dots {
+	display: flex;
+	flex-wrap: wrap;
+	align-content: flex-start;
+	gap: 2px;
+	min-height: 8px;
+}
+
+.lam-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--text-muted);
+}
+
+.lam-ring {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	border: 1px solid var(--text-muted);
+}
+
+.lam-ring.is-done {
+	background: var(--text-faint);
+	border-color: var(--text-faint);
+}
+
+.lam-day-detail {
+	border-top: 1px solid var(--background-modifier-border);
+	max-height: 45%;
+	overflow-y: auto;
+	padding: 6px 8px 10px;
+	background: var(--background-primary);
+}
+
+.lam-hint {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	padding: 4px 2px;
+}
+
+/* ---------------- day rows (agenda, detail, code block) ---------------- */
+
+.lam-day-heading {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 0 3px;
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	border-bottom: 1px solid var(--background-modifier-border);
+	position: sticky;
+	top: 0;
+	background: var(--background-primary);
+	z-index: 1;
+}
+
+.lam-today-chip {
+	font-size: 10px;
+	padding: 0 5px;
+	border-radius: 8px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: var(--font-medium);
+}
+
+.lam-day-rows {
+	display: flex;
+	flex-direction: column;
+}
+
+.lam-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 2px;
+	border-bottom: 1px solid var(--background-modifier-border-focus);
+	min-height: 22px;
+}
+
+.lam-row-event {
+	cursor: pointer;
+}
+
+.lam-row-event:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lam-row-bar {
+	flex: 0 0 3px;
+	align-self: stretch;
+	border-radius: 2px;
+	background: var(--text-muted);
+}
+
+.lam-row-time {
+	flex: 0 0 auto;
+	min-width: 42px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	font-size: var(--font-ui-smaller);
+}
+
+.lam-row-body {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.lam-row-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-row-task .lam-row-title {
+	cursor: pointer;
+}
+
+.lam-row-task .lam-row-title:hover {
+	color: var(--interactive-accent);
+	text-decoration: underline;
+}
+
+.lam-row-task.is-done .lam-row-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-row-task.is-future .lam-row-title {
+	color: var(--text-muted);
+}
+
+.lam-row-task.is-overdue .lam-row-title {
+	color: var(--text-error);
+}
+
+.lam-row-meta {
+	font-size: 10px;
+	color: var(--text-muted);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-row-cal {
+	flex: 0 0 auto;
+	max-width: 35%;
+	font-size: 10px;
+	color: var(--text-faint);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-check {
+	flex: 0 0 auto;
+	margin: 0;
+	cursor: pointer;
+}
+
+.lam-check:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.lam-empty {
+	padding: 10px 2px;
+	color: var(--text-faint);
+}
+
+/* ---------------- week / day ---------------- */
+
+.lam-week {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
+
+.lam-week-head,
+.lam-week-strip {
+	display: grid;
+	grid-template-columns: 44px repeat(7, minmax(0, 1fr));
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-week-head {
+	background: var(--background-primary);
+}
+
+.lam-week-corner {
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-week-day-head {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 2px 0;
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-week-day-head.is-today .lam-dn {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-radius: 50%;
+	font-weight: var(--font-semibold);
+}
+
+.lam-wd {
+	font-size: 10px;
+	color: var(--text-muted);
+	text-transform: uppercase;
+}
+
+.lam-dn {
+	width: 18px;
+	height: 18px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.lam-week-strip {
+	max-height: 30%;
+	overflow-y: auto;
+}
+
+.lam-week-gutter {
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-strip-col {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 2px;
+	min-width: 0;
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-chip-allday {
+	background: var(--background-secondary);
+}
+
+.lam-strip-task {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	min-width: 0;
+	font-size: 11px;
+}
+
+.lam-strip-task.is-future {
+	color: var(--text-muted);
+}
+
+.lam-strip-task.is-overdue .lam-strip-task-title {
+	color: var(--text-error);
+}
+
+.lam-strip-task-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.lam-strip-task-title:hover {
+	text-decoration: underline;
+}
+
+.lam-week-grid {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: grid;
+	position: relative;
+}
+
+.lam-hours {
+	border-right: 1px solid var(--background-modifier-border);
+	position: sticky;
+	left: 0;
+	background: var(--background-primary);
+	z-index: 1;
+}
+
+.lam-hour {
+	height: var(--lam-hour-h);
+	font-size: 10px;
+	color: var(--text-faint);
+	text-align: right;
+	padding-right: 4px;
+	font-variant-numeric: tabular-nums;
+	transform: translateY(-6px);
+}
+
+.lam-day-col {
+	position: relative;
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-day-col.is-today {
+	background: var(--background-secondary);
+}
+
+.lam-hour-line {
+	height: var(--lam-hour-h);
+	border-bottom: 1px solid var(--background-modifier-border-focus);
+}
+
+.lam-segment {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0;
+	padding: 1px 3px;
+	min-width: 0;
+	overflow: hidden;
+	border: 0;
+	border-left: 3px solid var(--interactive-accent);
+	border-radius: 3px;
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	text-align: left;
+	cursor: pointer;
+	font-size: 11px;
+	line-height: 1.2;
+}
+
+.lam-segment:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lam-segment-time {
+	font-size: 10px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.lam-segment-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+/* ---------------- narrow week (stacked) ---------------- */
+
+.lam-stack {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 0 8px 12px;
+}
+
+.lam-stack-day {
+	padding-bottom: 6px;
+}
+
+.lam-stack-day.is-today .lam-day-heading {
+	color: var(--text-accent);
+}
+
+/* ---------------- agenda ---------------- */
+
+.lam-agenda {
+	padding: 0 10px 16px;
+}
+
+.lam-agenda-day {
+	margin-bottom: 8px;
+}
+
+/* ---------------- popover ---------------- */
+
+.lam-popover {
+	position: fixed;
+	z-index: var(--layer-popover, 50);
+	min-width: 200px;
+	max-width: 320px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-smaller);
+}
+
+.lam-popover-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+
+.lam-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex: 0 0 auto;
+	background: var(--text-muted);
+}
+
+.lam-popover-title {
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+}
+
+.lam-popover-row {
+	display: flex;
+	gap: 6px;
+	padding: 1px 0;
+}
+
+.lam-popover-label {
+	flex: 0 0 56px;
+	color: var(--text-muted);
+}
+
+.lam-popover-value {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.lam-popover-desc {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 160px;
+	overflow-y: auto;
+}
+
+.lam-popover-hint {
+	margin-top: 6px;
+	color: var(--text-faint);
+	font-size: 10px;
+}
+
+/* ---------------- code block ---------------- */
+
+.lam-block {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	padding: 6px 10px 10px;
+	background: var(--background-primary-alt);
+}
+
+.lam-block-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: var(--font-semibold);
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	margin-bottom: 2px;
+}
+
+/* ---------------- settings ---------------- */
+
+.lam-settings-hint {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	padding: 4px 0 8px;
+}
+
+.lam-settings-calendar .setting-item-control {
+	flex-wrap: wrap;
+	gap: 4px;
+}
