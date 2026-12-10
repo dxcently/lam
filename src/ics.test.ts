@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { parseCalendarData } from "./ics";
+
+/**
+ * One calendar body holding everything the parser has to get right at once:
+ * a TZID series with RRULE, one EXDATE, one RECURRENCE-ID override that moves
+ * an instance, and a multi-day all-day event.
+ */
+const SAMPLE = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Lam test//EN
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+BEGIN:STANDARD
+DTSTART:19701025T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:standup@example.com
+SUMMARY:Standup
+LOCATION:Room 1
+DESCRIPTION:Daily-ish catch up
+DTSTART;TZID=Europe/Berlin:20260105T090000
+DTEND;TZID=Europe/Berlin:20260105T100000
+RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=6
+EXDATE;TZID=Europe/Berlin:20260119T090000
+END:VEVENT
+BEGIN:VEVENT
+UID:standup@example.com
+RECURRENCE-ID;TZID=Europe/Berlin:20260112T090000
+SUMMARY:Standup (moved)
+DTSTART;TZID=Europe/Berlin:20260112T140000
+DTEND;TZID=Europe/Berlin:20260112T153000
+END:VEVENT
+BEGIN:VEVENT
+UID:offsite@example.com
+SUMMARY:Team offsite
+DTSTART;VALUE=DATE:20260108
+DTEND;VALUE=DATE:20260110
+END:VEVENT
+END:VCALENDAR`;
+
+describe("parseCalendarData", () => {
+	const occurrences = parseCalendarData(SAMPLE, "2026-01-01", "2026-02-28");
+	const standups = occurrences.filter((item) => item.uid === "standup@example.com");
+	const offsite = occurrences.find((item) => item.uid === "offsite@example.com");
+
+	it("expands the RRULE and converts TZID to local time (UTC+1 in January)", () => {
+		expect(standups.map((item) => item.start)).toEqual([
+			"2026-01-05T08:00",
+			"2026-01-12T13:00",
+			"2026-01-26T08:00",
+			"2026-02-02T08:00",
+			"2026-02-09T08:00",
+		]);
+	});
+
+	it("drops the EXDATE instance", () => {
+		expect(standups.some((item) => item.start.startsWith("2026-01-19"))).toBe(false);
+	});
+
+	it("places the RECURRENCE-ID override at its own time and title", () => {
+		const moved = standups.find((item) => item.start.startsWith("2026-01-12"));
+		expect(moved).toBeDefined();
+		expect(moved?.start).toBe("2026-01-12T13:00");
+		expect(moved?.end).toBe("2026-01-12T14:30");
+		expect(moved?.title).toBe("Standup (moved)");
+	});
+
+	it("keeps the duration of each instance", () => {
+		const first = standups.find((item) => item.start.startsWith("2026-01-05"));
+		expect(first?.end).toBe("2026-01-05T09:00");
+	});
+
+	it("carries location and description", () => {
+		const first = standups.find((item) => item.start.startsWith("2026-01-05"));
+		expect(first?.location).toBe("Room 1");
+		expect(first?.description).toBe("Daily-ish catch up");
+		expect(first?.recurring).toBe(true);
+	});
+
+	it("reads a multi-day all-day event as inclusive dates", () => {
+		expect(offsite).toMatchObject({
+			allDay: true,
+			start: "2026-01-08",
+			end: "2026-01-09",
+			title: "Team offsite",
+		});
+	});
+
+	it("returns nothing outside the requested window", () => {
+		expect(parseCalendarData(SAMPLE, "2025-01-01", "2025-01-31")).toEqual([]);
+	});
+
+	it("does not fall over on an empty or broken body", () => {
+		expect(parseCalendarData("", "2026-01-01", "2026-01-31")).toEqual([]);
+		expect(parseCalendarData("not an icalendar", "2026-01-01", "2026-01-31")).toEqual([]);
+	});
+
+	it("skips cancelled events", () => {
+		const cancelled = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:cancelled@example.com
+SUMMARY:Cancelled
+STATUS:CANCELLED
+DTSTART:20260105T090000Z
+DTEND:20260105T100000Z
+END:VEVENT
+END:VCALENDAR`;
+		expect(parseCalendarData(cancelled, "2026-01-01", "2026-01-31")).toEqual([]);
+	});
+
+	it("keeps non-recurring UTC events at their local time", () => {
+		const single = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:single@example.com
+SUMMARY:Call
+DTSTART:20260105T090000Z
+DTEND:20260105T093000Z
+END:VEVENT
+END:VCALENDAR`;
+		const result = parseCalendarData(single, "2026-01-01", "2026-01-31");
+		expect(result).toHaveLength(1);
+		expect(result[0]).toMatchObject({
+			start: "2026-01-05T09:00",
+			end: "2026-01-05T09:30",
+			allDay: false,
+			recurring: false,
+		});
+	});
+});
