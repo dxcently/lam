@@ -504,6 +504,7 @@
 
 .lam-week-head {
 	background: var(--background-primary);
+	flex: 0 0 auto;
 }
 
 .lam-week-corner {
@@ -542,7 +543,8 @@
 }
 
 .lam-week-strip {
-	max-height: 30%;
+	flex: 0 1 auto;
+	max-height: 30vh;
 	overflow-y: auto;
 }
 
@@ -591,7 +593,7 @@
 }
 
 .lam-week-grid {
-	flex: 1;
+	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
 	display: grid;

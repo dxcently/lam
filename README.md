@@ -29,7 +29,7 @@ mobile; all networking goes through Obsidian's `requestUrl`.
 
 | Setting | What it does |
 | --- | --- |
-| Server URL | Base URL of the CalDAV server, e.g. `https://radicale.example.com/khoa` |
+| Server URL | Base URL of the CalDAV server, e.g. `https://radicale.example.com` (the username is appended) |
 | Username | The account the calendars live under |
 | Password | Chosen from Obsidian's **secret storage**. `data.json` stores only the id of the secret, never the password. If secret storage is unavailable in your Obsidian build, Làm refuses to store a password at all — there is no fallback file. |
 | Calendars | **Discover calendars** runs a `PROPFIND Depth: 1` on `/<username>/` and lists each calendar with its display name, colour and supported components; tick the ones to show, and edit their name/colour. |

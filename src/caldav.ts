@@ -50,11 +50,18 @@ export function calendarUrl(serverUrl: string, path: string): string {
 	return `${base}${suffix}`;
 }
 
-/** Principal collection to PROPFIND when discovering calendars. */
+/**
+ * Principal collection to PROPFIND when discovering calendars. A server URL
+ * that already ends in the username (some Radicale deployments hand out
+ * `https://host/radicale/user/`) is used as-is rather than doubled up.
+ */
 export function principalUrl(serverUrl: string, username: string): string {
 	const base = normalizeServerUrl(serverUrl);
-	const user = encodeURIComponent(username.trim().replace(/^\/+|\/+$/g, ""));
-	return `${base}/${user}/`;
+	const user = username.trim().replace(/^\/+|\/+$/g, "");
+	if (user === "") return `${base}/`;
+	const lastSegment = base.split("/").pop();
+	if (lastSegment !== undefined && decodeURIComponent(lastSegment) === user) return `${base}/`;
+	return `${base}/${encodeURIComponent(user)}/`;
 }
 
 /**

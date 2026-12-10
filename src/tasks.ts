@@ -73,7 +73,8 @@ function stripFields(text: string): string {
  * `placement: undefined` when it is a task without a date.
  */
 export function parseTaskLine(line: string): ParsedTaskLine | null {
-	const m = TASK_LINE.exec(line);
+	// A CRLF file leaves a carriage return on every split line; it is not text.
+	const m = TASK_LINE.exec(line.replace(/\r$/, ""));
 	if (!m) return null;
 	const status = (m[2] ?? " ").trim();
 	const body = m[3] ?? "";

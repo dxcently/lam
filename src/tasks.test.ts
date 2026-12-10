@@ -52,6 +52,12 @@ describe("parseTaskLine", () => {
 		expect(parseTaskLine("1. [ ] numbered 📅 2026-02-02")?.due).toBe("2026-02-02");
 	});
 
+	it("ignores a CRLF carriage return", () => {
+		const parsed = parseTaskLine("- [ ] Windows line 📅 2026-01-12\r");
+		expect(parsed?.due).toBe("2026-01-12");
+		expect(parsed?.text).toBe("Windows line");
+	});
+
 	it("ignores lines that are not tasks", () => {
 		expect(parseTaskLine("Just a paragraph")).toBeNull();
 		expect(parseTaskLine("# heading")).toBeNull();

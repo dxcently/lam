@@ -33,6 +33,7 @@ function errorMessage(error: unknown): string {
 export class LamSettingTab extends PluginSettingTab {
 	private readonly plugin: LamPlugin;
 	private discovered: DiscoveredCalendar[] = [];
+	private warnedNoSecretStorage = false;
 
 	constructor(plugin: LamPlugin) {
 		super(plugin.app, plugin);
@@ -55,7 +56,7 @@ export class LamSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Server URL")
-			.setDesc("Base URL of the CalDAV server, e.g. https://radicale.example.com/khoa/.")
+			.setDesc("Base URL of the CalDAV server, e.g. https://radicale.example.com — the username is appended to it.")
 			.addText((text) =>
 				text
 					.setPlaceholder("https://radicale.example.com")
@@ -189,6 +190,14 @@ export class LamSettingTab extends PluginSettingTab {
 		const storage = this.secretStorage();
 
 		if (!storage) {
+			// Refuse — and say so, rather than quietly keeping the password elsewhere.
+			if (!this.warnedNoSecretStorage) {
+				this.warnedNoSecretStorage = true;
+				new Notice(
+					"Làm: Obsidian's secret storage is unavailable here, so no CalDAV password can be saved. " +
+						"Obsidian 1.11.4 or newer is required.",
+				);
+			}
 			setting.setDesc(
 				"Secret storage is unavailable in this Obsidian version (1.11.4 or newer is required). " +
 					"Làm will not store a password anywhere else, so CalDAV cannot be used here.",
@@ -244,7 +253,9 @@ export class LamSettingTab extends PluginSettingTab {
 		}
 
 		for (const row of rows) {
-			const setting = new Setting(containerEl).setName(row.name).setDesc(row.path);
+			const description =
+				row.components.length > 0 ? `${row.path} · ${row.components.join(", ")}` : row.path;
+			const setting = new Setting(containerEl).setName(row.name).setDesc(description);
 			setting.setClass("lam-settings-calendar");
 			setting.addToggle((toggle) =>
 				toggle.setValue(included.has(row.path)).onChange(async (value) => {
