@@ -26,6 +26,15 @@ export const DEFAULT_SETTINGS: Omit<LamData, "cache"> = {
 
 const PALETTE = ["#4f7cff", "#e0533d", "#2f9e6f", "#b46bff", "#e0a93d", "#27a8b5", "#d95fa0"];
 
+/**
+ * A secret *reference*, not a password: secret ids are lowercase alphanumeric
+ * with optional dashes, so a value that is not one is refused rather than
+ * written into data.json.
+ */
+function looksLikeSecretId(value: string): boolean {
+	return /^[a-z0-9][a-z0-9-]*$/.test(value);
+}
+
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
@@ -222,7 +231,12 @@ export class LamSettingTab extends PluginSettingTab {
 			const component = new SecretComponent(this.app, el);
 			component.setValue(this.plugin.settings.secretId);
 			component.onChange(async (value) => {
-				this.plugin.settings.secretId = value ?? "";
+				const id = value ?? "";
+				if (id !== "" && !looksLikeSecretId(id)) {
+					new Notice("Làm: that is not a secret reference, so nothing was saved.");
+					return;
+				}
+				this.plugin.settings.secretId = id;
 				await this.plugin.saveSettings();
 				this.plugin.refreshNow();
 			});

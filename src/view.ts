@@ -286,6 +286,8 @@ export class LamView extends ItemView {
 	async onOpen(): Promise<void> {
 		this.contentEl.addClass("lam-root");
 		this.render();
+		// Opening the view refreshes it.
+		void this.host.refresh();
 		this.resizeObserver = new ResizeObserver(() => this.handleResize());
 		this.resizeObserver.observe(this.contentEl);
 		this.register(() => {
