@@ -145,6 +145,19 @@ function msOf(time: ICAL.Time | null | undefined): number | null {
 	}
 }
 
+/**
+ * Identity of an instance, for matching a master occurrence to its
+ * RECURRENCE-ID override. Date values are compared as dates: a `VALUE=DATE`
+ * instant means "that calendar day", and converting it to an instant would make
+ * the comparison depend on the machine's time zone.
+ */
+function instanceKey(time: ICAL.Time | null | undefined): string | null {
+	if (!time) return null;
+	if (time.isDate) return `D:${dateOnly(time)}`;
+	const ms = msOf(time);
+	return ms === null ? null : `T:${ms}`;
+}
+
 interface Group {
 	master?: ICAL.Event;
 	exceptions: ICAL.Event[];
@@ -206,11 +219,11 @@ export function parseCalendarData(ics: string, from: string, to: string): IcsOcc
 	for (const [uid, group] of groups) {
 		// Overrides stand on their own: the master's instance at the same
 		// RECURRENCE-ID is dropped below.
-		const overriddenStarts = new Set<number>();
+		const overriddenStarts = new Set<string>();
 		for (const exception of group.exceptions) {
 			const recurrenceId = exception.component.getFirstPropertyValue("recurrence-id") as ICAL.Time | null;
-			const recurrenceMs = msOf(recurrenceId);
-			if (recurrenceMs !== null) overriddenStarts.add(recurrenceMs);
+			const key = instanceKey(recurrenceId);
+			if (key !== null) overriddenStarts.add(key);
 			const occurrence = makeOccurrence(exception, uid, true, from, to);
 			if (occurrence) out.push(occurrence);
 		}
@@ -255,7 +268,8 @@ export function parseCalendarData(ics: string, from: string, to: string): IcsOcc
 			if (occurrenceMs === null) break;
 			if (occurrenceMs > windowEnd.getTime()) break;
 			if (occurrenceMs < earliest) continue;
-			if (overriddenStarts.has(occurrenceMs)) continue;
+			const key = instanceKey(occurrenceTime);
+			if (key !== null && overriddenStarts.has(key)) continue;
 
 			const occurrence = makeOccurrence(master, uid, true, from, to, occurrenceTime, duration);
 			if (occurrence) out.push(occurrence);

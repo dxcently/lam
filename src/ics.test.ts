@@ -108,6 +108,32 @@ describe("parseCalendarData", () => {
 		expect(parseCalendarData("not an icalendar", "2026-01-01", "2026-01-31")).toEqual([]);
 	});
 
+	it("moves a single instance of an all-day series by RECURRENCE-ID", () => {
+		const allDaySeries = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:holiday@example.com
+SUMMARY:Holiday
+DTSTART;VALUE=DATE:20260105
+DTEND;VALUE=DATE:20260106
+RRULE:FREQ=WEEKLY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:holiday@example.com
+RECURRENCE-ID;VALUE=DATE:20260112
+SUMMARY:Holiday (moved)
+DTSTART;VALUE=DATE:20260113
+DTEND;VALUE=DATE:20260114
+END:VEVENT
+END:VCALENDAR`;
+		const result = parseCalendarData(allDaySeries, "2026-01-01", "2026-01-31");
+		expect(result.map((item) => `${item.start}:${item.title}`)).toEqual([
+			"2026-01-05:Holiday",
+			"2026-01-13:Holiday (moved)",
+			"2026-01-19:Holiday",
+		]);
+	});
+
 	it("skips cancelled events", () => {
 		const cancelled = `BEGIN:VCALENDAR
 VERSION:2.0
