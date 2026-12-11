@@ -129,6 +129,35 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 	};
 }
 
+/** True when a day holds at least one event or task. */
+export function hasItems(day: string, events: EventIndex, tasks: Map<string, TaskInstance[]>): boolean {
+	const slice = daySlice(day, events, tasks);
+	return slice.allDay.length + slice.timed.length + slice.tasks.length > 0;
+}
+
+/** How far ahead `upcomingDays` looks before giving up on filling the list. */
+export const UPCOMING_SPAN_DAYS = 90;
+
+/**
+ * The next `limit` days after `day` that hold something, scanning at most
+ * `span` days ahead. Pure so the sidebar's Upcoming list is directly testable:
+ * an empty stretch is skipped rather than shown as blank rows.
+ */
+export function upcomingDays(
+	day: string,
+	limit: number,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	span: number = UPCOMING_SPAN_DAYS,
+): string[] {
+	const out: string[] = [];
+	for (let i = 1; i <= span && out.length < limit; i++) {
+		const candidate = addDays(day, i);
+		if (hasItems(candidate, events, tasks)) out.push(candidate);
+	}
+	return out;
+}
+
 /** Minutes since midnight for a timed event's start on a given day. */
 export function segmentStart(event: CalendarEvent, day: string): number {
 	if (event.allDay) return 0;

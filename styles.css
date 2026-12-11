@@ -696,6 +696,117 @@
 	margin-bottom: 8px;
 }
 
+/* ---------------- sidebar: one compact month + agenda ---------------- */
+
+.lam-sidebar-header {
+	padding: 6px 8px;
+	gap: 4px;
+}
+
+.lam-sidebar-actions {
+	margin-left: auto;
+	gap: 4px;
+}
+
+.lam-open-full {
+	margin-left: auto;
+}
+
+.lam-sidebar-month {
+	flex: 0 0 auto;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-compact-grid {
+	gap: 1px;
+}
+
+.lam-compact-cell {
+	min-height: 34px;
+	align-items: center;
+	gap: 1px;
+	border: 0;
+	border-radius: 0;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font: inherit;
+	cursor: pointer;
+}
+
+.lam-compact-cell.is-today {
+	/* The accent-filled day number is the today mark here; no extra ring. */
+	box-shadow: none;
+}
+
+.lam-compact-cell.is-selected {
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+	background: var(--background-modifier-active-hover);
+}
+
+.lam-compact-cell .lam-day-num {
+	margin: 0 auto;
+}
+
+.lam-compact-cell .lam-dots {
+	justify-content: center;
+	min-height: 6px;
+}
+
+.lam-sidebar-scroll {
+	padding: 0 8px 12px;
+}
+
+.lam-sidebar-agenda {
+	padding-top: 2px;
+}
+
+.lam-section-title {
+	margin: 10px 0 4px;
+	padding-top: 8px;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+
+.lam-upcoming {
+	padding-bottom: 8px;
+}
+
+.lam-upcoming-day {
+	padding: 3px 0;
+}
+
+.lam-upcoming-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.lam-upcoming-day-label {
+	border: 0;
+	background: transparent;
+	padding: 1px 2px;
+	color: var(--text-muted);
+	font: inherit;
+	font-weight: var(--font-semibold);
+	cursor: pointer;
+}
+
+.lam-upcoming-day-label:hover {
+	color: var(--interactive-accent);
+	text-decoration: underline;
+}
+
+.lam-upcoming-items {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	overflow: hidden;
+}
+
 /* ---------------- popover ---------------- */
 
 .lam-popover {

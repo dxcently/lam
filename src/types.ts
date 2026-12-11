@@ -50,6 +50,7 @@ export interface CalendarEvent {
 	color: string;
 }
 
+/** The full panel's switcher; the sidebar shows one compact month instead. */
 export type ViewMode = "month" | "week" | "day" | "agenda";
 
 /** A task as it appears on one calendar day. */
