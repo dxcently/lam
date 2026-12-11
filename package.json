@@ -1,0 +1,30 @@
+{
+	"name": "lam",
+	"version": "0.1.0",
+	"description": "Làm — read-only calendar view for CalDAV events and Obsidian Tasks",
+	"main": "main.js",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc --noEmit && node esbuild.config.mjs production",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"keywords": [
+		"obsidian",
+		"caldav",
+		"calendar",
+		"tasks"
+	],
+	"license": "MIT",
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"builtin-modules": "^5.5.0",
+		"esbuild": "^0.28.2",
+		"obsidian": "1.16.0",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"ical.js": "^2.2.1"
+	}
+}
