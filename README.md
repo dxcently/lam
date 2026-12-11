@@ -81,18 +81,24 @@ everything immediately.
 
 The right-sidebar pane is meant to be open all day: a single month grid (never a
 continuous scroll), then the selected day's agenda and an **Upcoming** list.
+The header is Obsidian's own `nav-header`, so it sits where a native pane's
+header sits: `‹` `›` (also a **calendar** icon for Today), the month as plain
+text, then the reload and **open full calendar** icons.
 
-- `‹ Month YYYY ›` steps one month at a time; **Today** jumps back to today.
-- Days with events show coloured dots (one per event, in its calendar colour),
-  days with tasks show small rings, today's day number is filled with the accent
-  colour and the selected day is tinted.
+- `‹ ›` step one month at a time; the calendar icon jumps back to today.
+- A day shows at most three small marks under its number: a coloured dot per
+  event (in its calendar's colour) and a ring per task. Nothing else is drawn —
+  no fills, no `+N`.
+- Today is its day number in the accent colour and bold. The selected day is
+  tinted like a hovered nav item.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's events (time + title, with the calendar's colour
-  bar) followed by its tasks as tickable checkboxes, using the same overdue
-  rule as everywhere else. Then **Upcoming** lists the next 7 days after the
-  selected day that actually have something on them.
-- **Open full calendar** in the header opens the full panel.
+  bar, the location on a second line) followed by its tasks as tickable
+  checkboxes, using the same overdue rule as everywhere else. Then **Upcoming**
+  lists the next 7 days after the selected day that actually have something on
+  them.
+- The **open full calendar** icon in the header opens the full panel.
 
 ### Full panel — a tab in the main area
 
@@ -117,11 +123,18 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   keep a usable width and scroll sideways under a sticky hour gutter.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped.
 - `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
-  days), **Today** returns to today, and the reload button re-reads the files.
+  days), the calendar icon returns to today, and the reload button re-reads the
+  files. The view switcher is a compact segmented control in the same header.
 
-Everything is drawn with Obsidian's theme variables, so light and dark themes
-both look native: one shared cell background with thin borders, muted text for
-days outside the month, and the accent colour for today and the active mode.
+The two views carry almost no chrome of their own, so they look native in light
+and dark themes alike: the pane's background is inherited (never painted), day
+cells have no fill, the full panel's grids are separated by single
+`--background-modifier-border` hairlines and the sidebar's mini-month has none
+at all. Text uses `--text-normal` / `--text-muted` / `--text-faint`, today is the
+accent-coloured bold day number, selection and hover are
+`--background-modifier-hover`, and agenda rows are plain hoverable rows with a
+thin calendar-colour bar — no boxes, pills or filled backgrounds. The only
+literal colours are the per-calendar colours you pick and the red "now" line.
 On mobile the views keep enough bottom padding that the toolbar never covers the
 last week.
 
