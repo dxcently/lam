@@ -1,6 +1,6 @@
 {
 	"name": "lam",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Làm — read-only calendar view for CalDAV events and Obsidian Tasks",
 	"main": "main.js",
 	"scripts": {

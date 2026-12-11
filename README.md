@@ -1,11 +1,19 @@
 # Làm
 
-A **read-only** calendar view for Obsidian, in one right-sidebar pane:
+A **read-only** calendar for Obsidian in two views over one data layer:
+
+- a **compact sidebar** pane — one month, the selected day's agenda, and what's
+  coming up; and
+- a **full calendar** tab in the main area — **Year · Month · Week · Day · Agenda**.
+
+Both show the same thing, always:
 
 - **events** from a CalDAV server (built against [Radicale](https://radicale.org/), works with anything sane), and
-- **tasks** already in your vault in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format,
+- **tasks** already in your vault in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format.
 
-on one agenda: **Month · Week · Day · Agenda**.
+The two views share one CalDAV fetch/cache and one task index, so they cannot
+disagree about what a day holds, and opening the second one costs no second
+request.
 
 Làm is a viewer. It never edits an event, never writes to CalDAV, and its only
 write is the task checkbox you click — which goes back into the exact line the
@@ -40,6 +48,43 @@ mobile; all networking goes through Obsidian's `requestUrl`.
 | Excluded folders | One folder per line; tasks in them are ignored |
 
 Open the pane from the ribbon calendar icon or the *Open calendar view* command.
+
+## The two views
+
+### Sidebar — one month and today's agenda
+
+The right-sidebar pane is meant to be open all day: a single month grid (never a
+continuous scroll), then the selected day's agenda and an **Upcoming** list.
+
+- `‹ Month YYYY ›` steps one month at a time; **Today** jumps back to today.
+- Days with events show coloured dots (one per event, in its calendar colour),
+  days with tasks show small rings, today's day number is filled with the accent
+  colour and the selected day is outlined.
+- Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
+  it never opens or moves the full calendar. The selected day starts as today.
+- Below the grid: that day's events (time + title, with the calendar's colour
+  bar) followed by its tasks as tickable checkboxes, using the same overdue
+  rule as everywhere else (unfinished past tasks appear on today, marked
+  overdue). Then **Upcoming** lists the next 7 days after the selected day that
+  actually have something on them.
+- **Open full calendar** in the header opens the full panel.
+
+### Full panel — a tab in the main area
+
+Opens with `workspace.getLeaf('tab')`, so it lives beside your notes rather than
+in the sidebar. If it is already open, that tab is revealed instead of a second
+one being created. Commands: **Open full calendar** (and the sidebar button).
+
+- **Year** — twelve small month grids with a dot on every day that has
+  something. Tapping a month opens Month scrolled to it; tapping a day opens Day
+  for it.
+- **Month** — the continuous vertical scroll through months, with each wide
+  cell showing time + title and `+N more` (narrow panes switch to dots).
+- **Week** / **Day** — the time grid, one column per day, with overlapping
+  events side by side.
+- **Agenda** — the next 30 days, grouped by day, empty days skipped.
+- `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
+  days), **Today** returns to today, and the refresh button re-fetches now.
 
 ### ```lam``` code block
 
@@ -108,7 +153,7 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
-npm test         # vitest: task lines, 🔁 expansion, iCalendar → occurrences
+npm test         # vitest: task lines, 🔁 expansion, iCalendar → occurrences, day buckets
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into
