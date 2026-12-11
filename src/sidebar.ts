@@ -6,6 +6,10 @@
  * it: it never opens the full panel and never moves it. The full calendar lives
  * in `panel.ts` and is one header button away.
  *
+ * Visually it is meant to disappear into Obsidian: the header is Obsidian's own
+ * `nav-header` markup (icon buttons, the month as plain text), cells have no
+ * fill, and the only mark on a day is its number plus at most three small dots.
+ *
  * Events and tasks come from the plugin's single data layer (`LamHost`), so
  * this view and the panel show the same thing for the same day.
  */
@@ -18,6 +22,7 @@ import {
 	compactDayLabel,
 	el,
 	iconButton,
+	navButtons,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
@@ -85,23 +90,23 @@ export class LamSidebarView extends LamViewBase {
 
 	/* ---------------- header ---------------- */
 
+	/**
+	 * A native pane header: Obsidian's own `nav-header` markup, icon buttons in
+	 * `nav-buttons-container`, and the month as plain text. No bespoke buttons.
+	 */
 	private renderHeader(root: HTMLElement): void {
-		const header = el(root, "div", "lam-header lam-sidebar-header");
-
-		const nav = el(header, "div", "lam-nav");
+		const header = el(root, "div", "nav-header lam-header");
+		const nav = navButtons(header);
 		iconButton(nav, "chevron-left", "Previous month", () => this.step(-1));
-		el(nav, "div", "lam-range", monthLabel(this.month));
 		iconButton(nav, "chevron-right", "Next month", () => this.step(1));
+		iconButton(nav, "calendar", "Today", () => this.select(todayYmd()));
+		el(header, "div", "lam-range", monthLabel(this.month));
 
-		const actions = el(header, "div", "lam-actions lam-sidebar-actions");
-		const today = el(actions, "button", "lam-today", "Today");
-		today.addEventListener("click", () => this.select(todayYmd()));
+		const actions = navButtons(header, "lam-header-end");
 		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
 			void this.host.refreshCalendars();
 		});
-		const open = el(actions, "button", "lam-open-full", "Open full calendar");
-		open.title = "Open the full calendar in a tab";
-		open.addEventListener("click", () => {
+		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});
 	}

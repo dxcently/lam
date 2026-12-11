@@ -72,9 +72,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 	return node;
 }
 
-/** An icon-only button in Obsidian's own style (`clickable-icon` + a lucide icon). */
+/**
+ * The button strip of a native pane header (`nav-buttons-container`). One per
+ * group: arrows on the left, actions on the right, exactly like File explorer.
+ */
+export function navButtons(parent: HTMLElement, cls?: string): HTMLElement {
+	return el(parent, "div", cls ? `nav-buttons-container ${cls}` : "nav-buttons-container");
+}
+
+/** An icon-only button in Obsidian's own header style (`clickable-icon nav-action-button`). */
 export function iconButton(parent: HTMLElement, icon: string, title: string, onClick: () => void): HTMLButtonElement {
-	const button = el(parent, "button", "clickable-icon");
+	const button = el(parent, "button", "clickable-icon nav-action-button");
 	button.type = "button";
 	button.setAttribute("aria-label", title);
 	button.title = title;
@@ -164,6 +172,16 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	row.addEventListener("click", (evt) => showEventPopover(event, evt));
 }
 
+/**
+ * A day's heading: the date in muted small text, with the word "Today" after it
+ * on today. No pill, no background — it reads like "Unlinked mentions".
+ */
+function dayHeading(parent: HTMLElement, day: string): void {
+	const heading = el(parent, "div", "lam-day-heading");
+	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
+	if (day === todayYmd()) el(heading, "span", "lam-heading-today", "Today");
+}
+
 /** One day's rows: all-day events, then timed events, then tasks. */
 export function renderDayRows(
 	host: LamHost,
@@ -174,11 +192,7 @@ export function renderDayRows(
 	withHeading: boolean,
 ): void {
 	const slice = daySlice(day, events, tasks);
-	if (withHeading) {
-		const heading = el(parent, "div", "lam-day-heading");
-		el(heading, "span", "lam-day-heading-text", longDayLabel(day));
-		if (day === todayYmd()) el(heading, "span", "lam-today-chip", "today");
-	}
+	if (withHeading) dayHeading(parent, day);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
 	for (const event of slice.timed) renderEventRow(host, list, event);
@@ -242,19 +256,30 @@ export function renderDayChips(
 	}
 }
 
-/** A day's dots (events, in calendar colour) and rings (tasks). */
+/**
+ * A day's marks under its number: dots for events (in the calendar's colour)
+ * and rings for tasks. At most `MAX_DAY_MARKS` of them — past three the cell
+ * says nothing more rather than growing a `+N` line.
+ */
+export const MAX_DAY_MARKS = 3;
+
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 ): void {
 	const dots = el(parent, "div", "lam-dots");
+	let shown = 0;
 	for (const event of events) {
+		if (shown >= MAX_DAY_MARKS) return;
 		const dot = el(dots, "span", "lam-dot");
 		dot.style.backgroundColor = event.color;
+		shown++;
 	}
 	for (const instance of tasks) {
+		if (shown >= MAX_DAY_MARKS) return;
 		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
+		shown++;
 	}
 }
 
@@ -419,7 +444,7 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 
 	const head = el(container, "div", "lam-block-head");
 	el(head, "span", "lam-block-title", longDayLabel(day));
-	if (day === todayYmd()) el(head, "span", "lam-today-chip", "today");
+	if (day === todayYmd()) el(head, "span", "lam-heading-today", "Today");
 
 	const events = host.getEventIndex({ from: day, to: day });
 	const tasks = host.getTaskIndex();

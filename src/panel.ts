@@ -17,6 +17,10 @@
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
  * by device detection, so a narrow panel behaves like a phone.
+ *
+ * The header is the native `nav-header` — arrows and a Today icon on the left,
+ * the range as plain text, the view switcher as a compact segmented control on
+ * the right — and every grid is flat: hairlines between days, no fills.
  */
 
 import { WorkspaceLeaf } from "obsidian";
@@ -40,10 +44,12 @@ import type { TaskInstance, ViewMode } from "./types";
 import {
 	HOUR_HEIGHT,
 	LamViewBase,
+	MAX_DAY_MARKS,
 	VIEW_TYPE_LAM_PANEL,
 	el,
 	formatRange,
 	iconButton,
+	navButtons,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
@@ -136,18 +142,16 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
+	/** The same native `nav-header` the sidebar uses, plus the view switcher. */
 	private renderHeader(root: HTMLElement): void {
-		const header = el(root, "div", "lam-header");
-
-		const nav = el(header, "div", "lam-nav");
+		const header = el(root, "div", "nav-header lam-header");
+		const nav = navButtons(header);
 		iconButton(nav, "chevron-left", "Previous", () => this.step(-1));
 		iconButton(nav, "chevron-right", "Next", () => this.step(1));
-		const todayButton = el(nav, "button", "lam-today", "Today");
-		todayButton.type = "button";
-		todayButton.addEventListener("click", () => this.goToday());
-		el(nav, "div", "lam-range", this.rangeLabel());
+		iconButton(nav, "calendar", "Today", () => this.goToday());
+		el(header, "div", "lam-range", this.rangeLabel());
 
-		const actions = el(header, "div", "lam-actions");
+		const actions = navButtons(header, "lam-header-end");
 		const modes = el(actions, "div", "lam-modes");
 		for (const { mode, label } of MODES) {
 			const button = el(modes, "button", "lam-mode", label);
@@ -388,12 +392,17 @@ export class LamPanelView extends LamViewBase {
 
 		const slice = daySlice(day, events, tasks);
 		const dots = el(cell, "span", "lam-mini-marks");
-		for (const event of [...slice.allDay, ...slice.timed].slice(0, 3)) {
+		let shown = 0;
+		for (const event of [...slice.allDay, ...slice.timed]) {
+			if (shown >= MAX_DAY_MARKS) break;
 			const dot = el(dots, "span", "lam-mini-dot");
 			dot.style.backgroundColor = event.color;
+			shown++;
 		}
-		for (const instance of slice.tasks.slice(0, 3)) {
+		for (const instance of slice.tasks) {
+			if (shown >= MAX_DAY_MARKS) break;
 			el(dots, "span", "lam-mini-ring").toggleClass("is-done", isDone(instance.task));
+			shown++;
 		}
 		cell.addEventListener("click", () => this.openDay(day));
 	}
