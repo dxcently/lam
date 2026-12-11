@@ -10,8 +10,8 @@
  * this view and the panel show the same thing for the same day.
  */
 
-import { addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayHeaders } from "./dates";
-import { daySlice, upcomingDays } from "./model";
+import { addDays, addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayHeaders } from "./dates";
+import { daySlice, upcomingDays, type EventIndex } from "./model";
 import {
 	VIEW_TYPE_LAM,
 	LamViewBase,
@@ -22,6 +22,7 @@ import {
 	renderDayMarks,
 	renderDayRows,
 } from "./view";
+import type { TaskInstance } from "./types";
 
 /** How many days with items the Upcoming list shows after the selected day. */
 const UPCOMING_LIMIT = 7;
@@ -46,18 +47,21 @@ export class LamSidebarView extends LamViewBase {
 		return "calendar-days";
 	}
 
+	/** The month grid plus the span Upcoming looks ahead — the events needed. */
 	visibleRange(): { from: string; to: string } {
 		const days = monthGrid(this.month, this.host.settings.weekStartsMonday);
-		return { from: days[0], to: days[days.length - 1] };
+		const last = days[days.length - 1];
+		const upcoming = addDays(this.selectedDay, UPCOMING_SPAN);
+		return { from: days[0], to: upcoming > last ? upcoming : last };
 	}
 
 	protected renderView(root: HTMLElement): void {
 		this.renderHeader(root);
-		const events = this.host.getEventIndex();
+		const events = this.host.getEventIndex(this.visibleRange());
 		const tasks = this.host.getTaskIndex();
 
 		const month = el(root, "div", "lam-sidebar-month");
-		this.renderCompactMonth(month);
+		this.renderCompactMonth(month, events, tasks);
 
 		const scroll = el(root, "div", "lam-scroll lam-sidebar-scroll");
 		const agenda = el(scroll, "div", "lam-sidebar-agenda");
@@ -77,9 +81,6 @@ export class LamSidebarView extends LamViewBase {
 			const list = el(group, "div", "lam-upcoming-items");
 			renderDayChips(this.host, list, daySlice(day, events, tasks), Number.POSITIVE_INFINITY);
 		}
-
-		// The plugin only hits the network when the cache misses what is here.
-		this.host.ensureRange(this.visibleRange());
 	}
 
 	/* ---------------- header ---------------- */
@@ -93,21 +94,16 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(nav, "chevron-right", "Next month", () => this.step(1));
 
 		const actions = el(header, "div", "lam-actions lam-sidebar-actions");
-		const today = el(actions, "button", "lam-btn lam-today", "Today");
+		const today = el(actions, "button", "lam-today", "Today");
 		today.addEventListener("click", () => this.select(todayYmd()));
-		iconButton(actions, "refresh-cw", "Refresh", () => {
-			void this.host.refresh();
+		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
+			void this.host.refreshCalendars();
 		});
-		const open = el(actions, "button", "lam-btn lam-open-full", "Open full calendar");
+		const open = el(actions, "button", "lam-open-full", "Open full calendar");
 		open.title = "Open the full calendar in a tab";
 		open.addEventListener("click", () => {
 			void this.host.openPanel();
 		});
-
-		if (this.host.isOffline()) {
-			const label = this.host.lastSyncLabel();
-			el(header, "span", "lam-offline", label ? `offline · ${label}` : "offline");
-		}
 	}
 
 	private step(delta: number): void {
@@ -119,10 +115,11 @@ export class LamSidebarView extends LamViewBase {
 
 	/* ---------------- month ---------------- */
 
-	private renderCompactMonth(parent: HTMLElement): void {
-		const events = this.host.getEventIndex();
-		const tasks = this.host.getTaskIndex();
-
+	private renderCompactMonth(
+		parent: HTMLElement,
+		events: EventIndex,
+		tasks: Map<string, TaskInstance[]>,
+	): void {
 		const weekdays = el(parent, "div", "lam-weekday-row");
 		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
 			el(weekdays, "div", "lam-weekday", label);
@@ -140,6 +137,7 @@ export class LamSidebarView extends LamViewBase {
 			el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
 
 			const slice = daySlice(day, events, tasks);
+			// Events are dots in their calendar's colour, tasks are rings.
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks);
 
 			// Tapping a day ONLY changes the agenda below it.
