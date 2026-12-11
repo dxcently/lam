@@ -1,17 +1,18 @@
 /**
  * The full calendar panel: a tab in the MAIN workspace area.
  *
- * One ItemView renders all four modes — Month, Week, Day, Agenda — from the
- * plugin's single data layer (`LamHost`), so it always agrees with the sidebar.
- * Month is the existing continuous vertical scroll through months (titles in
- * wide cells, dots when narrow); Week and Day are the same time grid, one
- * column per day, with overlapping events side by side.
+ * One ItemView renders all five modes — Year, Month, Week, Day, Agenda — from
+ * the plugin's single data layer (`LamHost`), so it always agrees with the
+ * sidebar. Month is the existing continuous vertical scroll through months
+ * (titles in wide cells, dots when narrow); Year is twelve small month grids
+ * that jump into Month or Day; Week and Day are the same time grid, one column
+ * per day, with overlapping events side by side.
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
  * by device detection, so a narrow panel behaves like a phone.
  */
 
-import { dayLabel, formatTime, pad2, monthGrid, monthKey, monthLabel, addMonths, addDays, todayYmd, weekdayHeaders, longDayLabel } from "./dates";
+import { dayLabel, formatTime, pad2, monthGrid, monthKey, monthLabel, firstOfMonth, addMonths, addDays, todayYmd, weekdayHeaders, longDayLabel } from "./dates";
 import { daySlice, layoutDay, type EventIndex, type PlacedSegment } from "./model";
 import { isDone } from "./tasks";
 import type { TaskInstance, ViewMode } from "./types";
@@ -32,6 +33,7 @@ import {
 import type { WorkspaceLeaf } from "obsidian";
 
 const MODES: { mode: ViewMode; label: string }[] = [
+	{ mode: "year", label: "Year" },
 	{ mode: "month", label: "Month" },
 	{ mode: "week", label: "Week" },
 	{ mode: "day", label: "Day" },
@@ -71,6 +73,9 @@ export class LamPanelView extends LamViewBase {
 
 		const body = el(root, "div", "lam-body");
 		switch (this.mode) {
+			case "year":
+				this.renderYear(body);
+				break;
 			case "month":
 				this.renderMonth(body);
 				break;
@@ -92,6 +97,10 @@ export class LamPanelView extends LamViewBase {
 	/** The days currently on screen (for the fetch window). */
 	visibleRange(): { from: string; to: string } {
 		switch (this.mode) {
+			case "year": {
+				const year = this.anchor.slice(0, 4);
+				return { from: `${year}-01-01`, to: `${year}-12-31` };
+			}
 			case "month": {
 				const days = monthGrid(monthKey(this.anchor), this.host.settings.weekStartsMonday);
 				return { from: days[0], to: days[days.length - 1] };
@@ -135,6 +144,8 @@ export class LamPanelView extends LamViewBase {
 
 	private rangeLabel(): string {
 		switch (this.mode) {
+			case "year":
+				return this.anchor.slice(0, 4);
 			case "month":
 				return monthLabel(monthKey(this.anchor));
 			case "week": {
@@ -157,6 +168,9 @@ export class LamPanelView extends LamViewBase {
 
 	private step(delta: number): void {
 		switch (this.mode) {
+			case "year":
+				this.anchor = `${Number(this.anchor.slice(0, 4)) + delta}-01-01`;
+				break;
 			case "month":
 				this.anchor = `${addMonths(monthKey(this.anchor), delta)}-01`;
 				break;
@@ -200,6 +214,64 @@ export class LamPanelView extends LamViewBase {
 
 	private taskIndex(): Map<string, TaskInstance[]> {
 		return this.host.getTaskIndex();
+	}
+
+	/* ---------------- year ---------------- */
+
+	private renderYear(body: HTMLElement): void {
+		const events = this.eventIndex();
+		const tasks = this.taskIndex();
+		const year = this.anchor.slice(0, 4);
+
+		const scroll = el(body, "div", "lam-scroll lam-year-scroll");
+		const grid = el(scroll, "div", "lam-year");
+		for (let index = 0; index < 12; index++) {
+			const ym = `${year}-${pad2(index + 1)}`;
+			const box = el(grid, "div", "lam-year-month");
+
+			const title = el(box, "button", "lam-year-title", monthLabel(ym));
+			title.title = `Open ${monthLabel(ym)}`;
+			title.addEventListener("click", () => this.openMonth(ym));
+
+			const weekdays = el(box, "div", "lam-mini-weekdays");
+			for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+				el(weekdays, "div", "lam-mini-weekday", label.slice(0, 1));
+			}
+
+			const days = el(box, "div", "lam-mini-grid");
+			for (const day of monthGrid(ym, this.host.settings.weekStartsMonday)) {
+				this.renderMiniDay(days, ym, day, events, tasks);
+			}
+		}
+	}
+
+	/** One day in a year-grid month: its number plus up to three marks. */
+	private renderMiniDay(
+		parent: HTMLElement,
+		ym: string,
+		day: string,
+		events: EventIndex,
+		tasks: Map<string, TaskInstance[]>,
+	): void {
+		const cell = el(parent, "button", "lam-mini-day");
+		cell.toggleClass("is-outside", monthKey(day) !== ym);
+		cell.toggleClass("is-today", day === todayYmd());
+		el(cell, "span", "lam-mini-day-num", String(Number(day.slice(8, 10))));
+
+		const slice = daySlice(day, events, tasks);
+		const dots = el(cell, "span", "lam-mini-marks");
+		const timed = [...slice.allDay, ...slice.timed];
+		if (timed.length > 0) {
+			for (const event of timed.slice(0, 3)) {
+				const dot = el(dots, "span", "lam-mini-dot");
+				dot.style.backgroundColor = event.color;
+			}
+		} else {
+			for (const instance of slice.tasks.slice(0, 3)) {
+				el(dots, "span", "lam-mini-ring").toggleClass("is-done", isDone(instance.task));
+			}
+		}
+		cell.addEventListener("click", () => this.openDay(day));
 	}
 
 	/* ---------------- month ---------------- */
@@ -490,5 +562,23 @@ export class LamPanelView extends LamViewBase {
 			renderDayRows(this.host, group, day, events, tasks, true);
 		}
 		if (!any) el(list, "div", "lam-empty", "Nothing scheduled in these 30 days.");
+	}
+
+	/* ---------------- navigation into a month or a day ---------------- */
+
+	/** Year → Month, scrolled to the month that was tapped. */
+	private openMonth(ym: string): void {
+		this.mode = "month";
+		this.anchor = firstOfMonth(ym);
+		this.selectedDay = null;
+		this.redraw();
+	}
+
+	/** Year → Day, for the day that was tapped. */
+	private openDay(day: string): void {
+		this.mode = "day";
+		this.anchor = day;
+		this.selectedDay = null;
+		this.redraw();
 	}
 }
