@@ -2,52 +2,73 @@
  * Làm — a read-only calendar for Obsidian, in two views over one data layer.
  *
  * Two sources, one agenda:
- *   - events from a CalDAV server (Radicale), fetched with `requestUrl` and
- *     cached per calendar in plugin data;
+ *   - events from the `.ics` files in the calendar folder: one file is one
+ *     calendar, read with the vault adapter (so non-Markdown files work on
+ *     mobile) and re-parsed only when its mtime moves;
  *   - tasks from the vault, in Obsidian Tasks format, read from the metadata
  *     cache and re-parsed when a note changes.
+ *
+ * No network: a server-side exporter writes the `.ics` files into the vault and
+ * Làm only reads them. There is no CalDAV client, no login on the device, no
+ * fetch cache and no refresh timer — the only polling is a 60 s `adapter.stat`
+ * check of the files' mtimes, plus one on window focus, because `.ics` files
+ * are not indexed by Obsidian and so no vault event is guaranteed for them.
  *
  * Two views, no second copy of the data:
  *   - the sidebar (`VIEW_TYPE_LAM`, `sidebar.ts`): one compact month whose
  *     selected day drives the agenda and Upcoming list below it;
  *   - the full calendar (`VIEW_TYPE_LAM_PANEL`, `panel.ts`): Year, Month, Week,
  *     Day and Agenda in a main-area tab.
- * Both read the same cached events and the same task index (`getEventIndex` /
- * `getTaskIndex`), so they cannot disagree about a day and a second view never
- * costs a second fetch.
+ * Both read the same event index and the same task index (`getEventIndex` /
+ * `getTaskIndex`), so they cannot disagree about a day.
  *
- * Viewer only: events are never edited, nothing is written back to CalDAV, and
- * the only write this plugin ever performs is a task checkbox toggle in the
- * note that task lives in.
- *
- * data.json holds settings plus the cached iCalendar bodies — never a password.
- * The password lives in Obsidian's secret storage; data.json only keeps the id
- * of that secret (`secretId`).
+ * Viewer only: events are never edited and nothing is written back to the
+ * `.ics` files; the only write this plugin performs is a task checkbox toggle
+ * in the note that task lives in.
  */
 
 import {
 	MarkdownRenderChild,
 	Notice,
 	Plugin,
+	TAbstractFile,
 	TFile,
 	type OpenViewState,
-	type SecretStorage,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { fetchCalendarIcs } from "./caldav";
-import { addDays, addMonths, diffDays, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
-import { parseCalendarData } from "./ics";
+import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
+import { IcsCalendar } from "./ics";
+import {
+	calendarEntries,
+	CALENDAR_POLL_MS,
+	isCalendarFile,
+	listIcsFiles,
+	paletteColor,
+	reconcileCalendarSettings,
+} from "./icsFiles";
 import { EventIndex, buildTaskIndex } from "./model";
 import { LamPanelView } from "./panel";
 import { DEFAULT_SETTINGS, LamSettingTab } from "./settings";
 import { LamSidebarView } from "./sidebar";
 import { makeTask, toggleTaskLine } from "./tasks";
-import type { CalendarEvent, LamData, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, CalendarSettings, LamData, TaskInstance, VaultTask } from "./types";
 import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./view";
 
 /** How far either side of today's month the one task index reaches. */
 const TASK_INDEX_MONTHS = 24;
 
+/** Debounce for a burst of vault events (an exporter writing a file at once). */
+const CALENDAR_SYNC_DELAY = 200;
+
+/** Every view type this plugin owns; anything else under `lam-` is left over. */
+const VIEW_TYPES = [VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL];
+
+/** One `.ics` file as read from disk, with the mtime that produced it. */
+interface CalendarFile {
+	mtime: number;
+	/** The parsed file; `null` when it could not be read or parsed. */
+	calendar: IcsCalendar | null;
+}
 
 /** The slice of the Tasks plugin's API this plugin uses. */
 interface TasksApi {
@@ -60,26 +81,19 @@ interface FileTasks {
 }
 
 export default class LamPlugin extends Plugin implements LamHost {
-	settings: LamData = { ...DEFAULT_SETTINGS, cache: {} };
+	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {} };
 
-	private events: CalendarEvent[] = [];
 	private tasks: VaultTask[] = [];
-	private offline = false;
-	private lastSyncAt = 0;
-	private fetching = false;
-	/** The last window a fetch was attempted for, and when — stops retry storms. */
-	private lastAttempt: { window: string; at: number } | null = null;
-	/** The range the view last asked for; periodic refreshes reuse it. */
-	private lastRange: { from: string; to: string } = {
-		from: todayYmd(),
-		to: addDays(todayYmd(), 30),
-	};
-	private refreshTimer: number | null = null;
+	/** Every `.ics` file in the calendar folder, keyed by vault path. */
+	private readonly calendars = new Map<string, CalendarFile>();
 	private rebuildTimer: number | null = null;
+	private syncTimer: number | null = null;
+	/** Bumped whenever the parsed events or the settings shaping them change. */
+	private eventsVersion = 0;
 	private readonly fileTasks = new Map<string, FileTasks>();
 	private readonly blocks = new Set<LamBlock>();
-	/** The one event index, built from `events` and invalidated with them. */
-	private eventIndexCache: EventIndex | null = null;
+	/** The last event index built, keyed by the window it covers. */
+	private eventIndexCache: { key: string; version: number; index: EventIndex } | null = null;
 	/** The one task index, built from `tasks` — shared by every view. */
 	private taskIndexCache: Map<string, TaskInstance[]> | null = null;
 	/** The day the task index was built for, so midnight rolls it over. */
@@ -87,7 +101,6 @@ export default class LamPlugin extends Plugin implements LamHost {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.events = this.buildEvents();
 
 		this.registerView(VIEW_TYPE_LAM, (leaf: WorkspaceLeaf) => new LamSidebarView(leaf, this));
 		this.registerView(VIEW_TYPE_LAM_PANEL, (leaf: WorkspaceLeaf) => new LamPanelView(leaf, this));
@@ -113,10 +126,10 @@ export default class LamPlugin extends Plugin implements LamHost {
 		});
 
 		this.addCommand({
-			id: "refresh-calendars",
-			name: "Refresh calendars",
+			id: "reload-calendars",
+			name: "Reload calendar files",
 			callback: () => {
-				void this.refreshEvents(true);
+				void this.refreshCalendars();
 			},
 		});
 
@@ -127,6 +140,21 @@ export default class LamPlugin extends Plugin implements LamHost {
 			ctx.addChild(child);
 		});
 
+		// `.ics` files: create/modify/delete/rename are a fast path; the poll below
+		// is the fallback, because a non-Markdown file may not reach these events.
+		this.registerEvent(this.app.vault.on("create", (file) => this.handleVaultChange(file)));
+		this.registerEvent(this.app.vault.on("modify", (file) => this.handleVaultChange(file)));
+		this.registerEvent(this.app.vault.on("delete", (file) => this.handleVaultChange(file)));
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				if (!isCalendarFile(oldPath, this.settings.calendarFolder)) return;
+				this.scheduleCalendarSync();
+			}),
+		);
+		this.registerInterval(window.setInterval(() => void this.syncCalendars(false), CALENDAR_POLL_MS));
+		this.registerDomEvent(window, "focus", () => void this.syncCalendars(false));
+
+		// Tasks: the metadata cache already tracks every Markdown note.
 		this.registerEvent(
 			this.app.metadataCache.on("changed", (file) => {
 				this.fileTasks.delete(file.path);
@@ -148,88 +176,92 @@ export default class LamPlugin extends Plugin implements LamHost {
 			}),
 		);
 
+		this.detachLegacyLeaves();
+		void this.syncCalendars(true);
 		void this.rebuildTasks();
-		this.restartRefreshTimer();
-		void this.refreshEvents(true);
 	}
 
 	onunload(): void {
 		this.app.workspace.detachLeavesOfType(VIEW_TYPE_LAM);
 		this.app.workspace.detachLeavesOfType(VIEW_TYPE_LAM_PANEL);
-		if (this.refreshTimer !== null) {
-			window.clearInterval(this.refreshTimer);
-			this.refreshTimer = null;
-		}
 		if (this.rebuildTimer !== null) {
 			window.clearTimeout(this.rebuildTimer);
 			this.rebuildTimer = null;
 		}
+		if (this.syncTimer !== null) {
+			window.clearTimeout(this.syncTimer);
+			this.syncTimer = null;
+		}
 	}
 
-	/* ---------------- settings & secrets ---------------- */
+	/* ---------------- settings ---------------- */
 
 	async loadSettings(): Promise<void> {
-		const stored = (await this.loadData()) as Partial<LamData> | null;
-		const settings: LamData = {
-			...DEFAULT_SETTINGS,
-			...(stored ?? {}),
-			cache: stored?.cache ?? {},
+		const stored = ((await this.loadData()) ?? {}) as Record<string, unknown>;
+		const calendars: Record<string, CalendarSettings> = {};
+		// 0.2 stored `calendars` as an array of CalDAV collections; only a record
+		// keyed by file path means anything now, so anything else starts empty.
+		const saved = stored.calendars;
+		if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+			for (const [path, value] of Object.entries(saved as Record<string, unknown>)) {
+				if (!value || typeof value !== "object") continue;
+				const entry = value as Partial<CalendarSettings>;
+				calendars[path] = {
+					color: typeof entry.color === "string" && entry.color !== "" ? entry.color : paletteColor(0),
+					show: entry.show !== false,
+				};
+			}
+		}
+
+		const folder = typeof stored.calendarFolder === "string" ? stored.calendarFolder.trim() : "";
+		this.settings = {
+			calendarFolder: folder === "" ? DEFAULT_SETTINGS.calendarFolder : folder,
+			calendars,
+			weekStartsMonday: stored.weekStartsMonday !== false,
+			showDone: stored.showDone === true,
+			overdueOnToday: stored.overdueOnToday !== false,
+			excludedFolders: Array.isArray(stored.excludedFolders)
+				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
+				: [],
 		};
-		settings.calendars = (stored?.calendars ?? []).map((calendar) => ({
-			path: calendar.path,
-			name: calendar.name || calendar.path,
-			color: calendar.color || "#4f7cff",
-		}));
-		settings.excludedFolders = (stored?.excludedFolders ?? []).filter((folder) => typeof folder === "string");
-		this.settings = settings;
 	}
 
 	async saveSettings(): Promise<void> {
-		// Settings feed both indexes (show done, overdue on today, calendars),
-		// so anything cached is stale the moment they are written.
-		this.invalidateIndexes();
+		// Settings feed both indexes (show/hide, colours, done, overdue), so
+		// everything derived from them is stale the moment they are written.
+		this.invalidateEvents();
+		this.taskIndexCache = null;
 		await this.saveData(this.settings);
 	}
 
-	private invalidateIndexes(): void {
+	private invalidateEvents(): void {
+		this.eventsVersion++;
 		this.eventIndexCache = null;
-		this.taskIndexCache = null;
-	}
-
-	/** Obsidian's secret storage, or null when this build does not have it. */
-	private secretStorage(): SecretStorage | null {
-		const storage = (this.app as unknown as { secretStorage?: SecretStorage }).secretStorage;
-		return storage && typeof storage.getSecret === "function" ? storage : null;
-	}
-
-	/** The CalDAV password, read from secret storage; never from data.json. */
-	getPassword(): string | null {
-		const storage = this.secretStorage();
-		if (!storage || this.settings.secretId === "") return null;
-		try {
-			return storage.getSecret(this.settings.secretId);
-		} catch {
-			return null;
-		}
 	}
 
 	/* ---------------- LamHost ---------------- */
 
-	getEvents(): CalendarEvent[] {
-		return this.events;
+	/** Every `.ics` file path in the vault — what the settings list is built from. */
+	vaultPaths(): string[] {
+		return this.app.vault.getFiles().map((file) => file.path);
+	}
+
+	/**
+	 * Every event overlapping `from`..`to`, indexed by day. Built once per
+	 * window and reused by the sidebar, the panel and every ```lam``` block, so
+	 * all three see the same calendar.
+	 */
+	getEventIndex(range: { from: string; to: string }): EventIndex {
+		const key = `${range.from}..${range.to}`;
+		const cached = this.eventIndexCache;
+		if (cached && cached.key === key && cached.version === this.eventsVersion) return cached.index;
+		const index = new EventIndex(this.buildEvents(range.from, range.to));
+		this.eventIndexCache = { key, version: this.eventsVersion, index };
+		return index;
 	}
 
 	getTasks(): VaultTask[] {
 		return this.tasks;
-	}
-
-	/**
-	 * Every cached event, indexed by day. Built once and reused by the sidebar,
-	 * the panel and every ```lam``` block, so all three see the same calendar.
-	 */
-	getEventIndex(): EventIndex {
-		if (!this.eventIndexCache) this.eventIndexCache = new EventIndex(this.events);
-		return this.eventIndexCache;
 	}
 
 	/**
@@ -238,8 +270,8 @@ export default class LamPlugin extends Plugin implements LamHost {
 	 * per render, so the two views cannot drift apart.
 	 *
 	 * The horizon is a fixed window around today (`TASK_INDEX_MONTHS` either
-	 * side): recurrence projection is bounded, but wide enough for the panel's
-	 * continuous month scroll and the sidebar's Upcoming list.
+	 * side): recurrence projection is bounded, but wide enough for the Year view
+	 * and the sidebar's Upcoming list.
 	 */
 	getTaskIndex(): Map<string, TaskInstance[]> {
 		const today = todayYmd();
@@ -257,164 +289,120 @@ export default class LamPlugin extends Plugin implements LamHost {
 		return this.taskIndexCache;
 	}
 
-	isOffline(): boolean {
-		return this.offline;
+	/** Re-read every calendar file now (the reload button and the command). */
+	async refreshCalendars(): Promise<void> {
+		await this.syncCalendars(true);
+		this.renderViews();
 	}
 
-	lastSyncLabel(): string {
-		if (this.lastSyncAt === 0) return "";
-		const date = new Date(this.lastSyncAt);
-		const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-		return `last synced ${time}`;
-	}
+	/* ---------------- calendar files ---------------- */
 
-	async refresh(): Promise<void> {
-		await this.refreshEvents(true);
-	}
+	/**
+	 * Bring the in-memory calendars in step with the folder: files that are gone
+	 * are dropped, files whose mtime moved are re-read and re-parsed, and new
+	 * files are picked up. With `force`, every file is re-read even when its
+	 * mtime looks unchanged.
+	 */
+	async syncCalendars(force: boolean): Promise<void> {
+		const paths = listIcsFiles(this.vaultPaths(), this.settings.calendarFolder);
 
-	/* ---------------- calendars ---------------- */
+		let changed = false;
+		const present = new Set(paths);
+		for (const path of Array.from(this.calendars.keys())) {
+			if (present.has(path)) continue;
+			this.calendars.delete(path);
+			changed = true;
+		}
 
-	/** The window a fetch should cover: the visible range, one month each side. */
-	private fetchWindow(range: { from: string; to: string }): { from: string; to: string } {
-		const padded = { from: addDays(range.from, -31), to: addDays(range.to, 31) };
-		// Never more than a year at a time: beyond that, fetch only what is viewed.
-		if (diffDays(padded.from, padded.to) > 366) return range;
-		return padded;
-	}
+		for (const path of paths) {
+			const mtime = await this.mtimeOf(path);
+			if (mtime === null) continue;
+			const known = this.calendars.get(path);
+			if (!force && known && known.mtime === mtime) continue;
+			this.calendars.set(path, { mtime, calendar: await this.readCalendar(path) });
+			changed = true;
+		}
 
-	/** True when some enabled calendar's cache does not cover `window`. */
-	private needsFetch(window: { from: string; to: string }): boolean {
-		return this.settings.calendars.some((calendar) => {
-			const cached = this.settings.cache[calendar.path];
-			return !cached || cached.from > window.from || cached.to < window.to;
-		});
+		const nextSettings = reconcileCalendarSettings(
+			calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars),
+			this.settings.calendars,
+		);
+		if (nextSettings) this.settings.calendars = nextSettings;
+
+		if (!changed && !nextSettings) return;
+		if (nextSettings) await this.saveData(this.settings);
+		this.invalidateEvents();
+		this.renderViews();
 	}
 
 	/**
-	 * Fetch every enabled calendar unless `force` is false and the cache already
-	 * covers the window. Failures keep the previous cache — that is what the
-	 * "offline · last synced" indicator is for.
+	 * The file's mtime, via `adapter.stat` — the one signal that a `.ics` file
+	 * changed. `null` when the file is unreadable, which reads as "leave it be".
 	 */
-	async refreshEvents(force: boolean, range?: { from: string; to: string }): Promise<void> {
-		if (this.fetching) return;
-		const settings = this.settings;
-
-		if (settings.serverUrl === "" || settings.calendars.length === 0) {
-			this.offline = false;
-			this.events = this.buildEvents();
-			return;
-		}
-
-		const window = this.fetchWindow(range ?? this.lastRange);
-		if (!force && !this.needsFetch(window)) {
-			this.events = this.buildEvents();
-			return;
-		}
-
-		this.fetching = true;
-		this.lastAttempt = { window: `${window.from}..${window.to}`, at: Date.now() };
-		const password = this.getPassword() ?? "";
-		const start = new Date(`${window.from}T00:00:00`);
-		const end = new Date(`${window.to}T23:59:59`);
-		let changed = false;
-		let failures = 0;
-
+	private async mtimeOf(path: string): Promise<number | null> {
 		try {
-			for (const calendar of settings.calendars) {
-				try {
-					const ics = await fetchCalendarIcs(
-						settings.serverUrl,
-						settings.username,
-						password,
-						calendar.path,
-						start,
-						end,
-					);
-					const cached = settings.cache[calendar.path];
-					// Rewritten only when the body actually changed — the cache is
-					// what makes an offline start useful.
-					if (!cached || cached.ics !== ics || cached.from !== window.from || cached.to !== window.to) {
-						settings.cache[calendar.path] = {
-							fetchedAt: Date.now(),
-							from: window.from,
-							to: window.to,
-							ics,
-						};
-						changed = true;
-					}
-					this.lastSyncAt = Date.now();
-				} catch (error) {
-					failures++;
-					console.error("Làm: calendar fetch failed", calendar.path, error);
-					new Notice(`Làm: ${calendar.name} — ${message(error)}`);
-				}
-			}
-
-			this.offline = failures > 0;
-			if (changed) await this.saveSettings();
-			this.events = this.buildEvents();
-			this.renderViews();
-		} finally {
-			this.fetching = false;
+			const stat = await this.app.vault.adapter.stat(path);
+			return stat ? stat.mtime : null;
+		} catch {
+			return null;
 		}
 	}
 
-	/** Parse every cached body into occurrences, tagged with its calendar. */
-	private buildEvents(): CalendarEvent[] {
+	/**
+	 * Read and parse one file. `adapter.read` rather than `vault.read`: these are
+	 * not Markdown, and the adapter works for any file, on mobile too.
+	 */
+	private async readCalendar(path: string): Promise<IcsCalendar | null> {
+		let source: string;
+		try {
+			source = await this.app.vault.adapter.read(path);
+		} catch (error) {
+			console.error("Làm: could not read calendar file", path, error);
+			return null;
+		}
+		const calendar = IcsCalendar.parse(source);
+		if (!calendar) console.error("Làm: not a usable iCalendar file", path);
+		return calendar;
+	}
+
+	/** Expand every shown calendar file into occurrences for one window. */
+	private buildEvents(from: string, to: string): CalendarEvent[] {
 		const out: CalendarEvent[] = [];
-		for (const calendar of this.settings.calendars) {
-			const cached = this.settings.cache[calendar.path];
-			if (!cached || cached.ics === "") continue;
-			let occurrences;
-			try {
-				occurrences = parseCalendarData(cached.ics, cached.from, cached.to);
-			} catch (error) {
-				console.error("Làm: could not parse cached calendar", calendar.path, error);
-				continue;
-			}
-			for (const occurrence of occurrences) {
+		for (const [path, file] of this.calendars) {
+			const settings = this.settings.calendars[path];
+			if (!file.calendar || settings?.show === false) continue;
+			const name = path.split("/").pop()?.replace(/\.ics$/i, "") ?? path;
+			const color = settings?.color ?? paletteColor(0);
+			for (const occurrence of file.calendar.occurrences(from, to)) {
 				out.push({
-					...occurrence,
-					calendarPath: calendar.path,
-					calendarName: calendar.name,
-					color: calendar.color,
+					uid: occurrence.uid,
+					title: occurrence.title,
+					allDay: occurrence.allDay,
+					start: occurrence.start,
+					end: occurrence.end,
+					location: occurrence.location,
+					description: occurrence.description,
+					calendarPath: path,
+					calendarName: name,
+					color,
 				});
 			}
 		}
 		out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-		// The parsed occurrence list just changed, so the shared index is stale.
-		this.eventIndexCache = null;
 		return out;
 	}
 
-	/**
-	 * A view asked for a range; fetch only if the cache does not cover it, and
-	 * never re-attempt the same window within a minute — otherwise an offline
-	 * server would be hammered once per render.
-	 */
-	ensureRange(range: { from: string; to: string }): void {
-		this.lastRange = range;
-		const window = this.fetchWindow(range);
-		if (this.settings.calendars.length === 0) return;
-		if (!this.needsFetch(window)) return;
-		const key = `${window.from}..${window.to}`;
-		if (this.lastAttempt && this.lastAttempt.window === key && Date.now() - this.lastAttempt.at < 60000) return;
-		void this.refreshEvents(false, range);
+	private handleVaultChange(file: TAbstractFile): void {
+		if (!isCalendarFile(file.path, this.settings.calendarFolder)) return;
+		this.scheduleCalendarSync();
 	}
 
-	restartRefreshTimer(): void {
-		if (this.refreshTimer !== null) {
-			window.clearInterval(this.refreshTimer);
-			this.refreshTimer = null;
-		}
-		const minutes = Math.max(1, this.settings.refreshMinutes || 15);
-		this.refreshTimer = window.setInterval(() => {
-			void this.refreshEvents(true);
-		}, minutes * 60 * 1000);
-	}
-
-	refreshNow(): void {
-		void this.refreshEvents(true);
+	private scheduleCalendarSync(): void {
+		if (this.syncTimer !== null) window.clearTimeout(this.syncTimer);
+		this.syncTimer = window.setTimeout(() => {
+			this.syncTimer = null;
+			void this.syncCalendars(false);
+		}, CALENDAR_SYNC_DELAY);
 	}
 
 	/* ---------------- tasks ---------------- */
@@ -553,7 +541,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 	/* ---------------- rendering ---------------- */
 
 	renderViews(): void {
-		for (const type of [VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL]) {
+		for (const type of VIEW_TYPES) {
 			for (const leaf of this.app.workspace.getLeavesOfType(type)) {
 				if (leaf.view instanceof LamViewBase) leaf.view.redraw();
 			}
@@ -561,13 +549,31 @@ export default class LamPlugin extends Plugin implements LamHost {
 		for (const block of Array.from(this.blocks)) block.render();
 	}
 
+	/**
+	 * Drop anything that is not one of the two current views: a leaf left over
+	 * from an earlier version's view type, and duplicate copies of the two we
+	 * do have. Runs once on load, before the first render.
+	 */
+	private detachLegacyLeaves(): void {
+		const keep = new Set(VIEW_TYPES);
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const type = leaf.view?.getViewType?.() ?? "";
+			if (!type.startsWith("lam")) return;
+			if (!keep.has(type)) {
+				leaf.detach();
+				return;
+			}
+			// One sidebar and one panel: any second leaf of the same type goes.
+			if (this.app.workspace.getLeavesOfType(type).indexOf(leaf) > 0) leaf.detach();
+		});
+	}
+
 	/** The sidebar: one compact month, reused when it is already open. */
 	async activateView(): Promise<void> {
 		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_LAM);
 		if (existing.length > 0) {
 			await this.app.workspace.revealLeaf(existing[0]);
-			// Opening the view refreshes it, as does the refresh button and timer.
-			void this.refreshEvents(true);
+			void this.syncCalendars(false);
 			return;
 		}
 		const leaf = this.app.workspace.getRightLeaf(false);
@@ -584,7 +590,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_LAM_PANEL);
 		if (existing.length > 0) {
 			await this.app.workspace.revealLeaf(existing[0]);
-			void this.refreshEvents(true);
+			void this.syncCalendars(false);
 			return;
 		}
 		const leaf = this.app.workspace.getLeaf("tab");

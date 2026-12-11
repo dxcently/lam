@@ -1,9 +1,9 @@
 /**
  * iCalendar → occurrences.
  *
- * CalDAV returns raw iCalendar bodies; this module turns one body into the
- * occurrences that fall inside a visible window. It uses ical.js for parsing
- * and for RRULE/RDATE/EXDATE expansion:
+ * The contents of one `.ics` file (written into the vault by a server-side
+ * exporter) become the occurrences that fall inside a visible window. ical.js
+ * does the parsing and the RRULE/RDATE/EXDATE expansion:
  *
  *  - recurring masters are iterated with `Event.iterator()`, which honours
  *    RRULE, RDATE and EXDATE; each instance keeps the master's duration;
@@ -13,6 +13,11 @@
  *  - all-day values (`VALUE=DATE`) are kept as `YYYY-MM-DD` strings with an
  *    inclusive end, so a multi-day all-day event spans whole days;
  *  - timed values are converted to the machine's local time once, at expansion.
+ *
+ * `IcsCalendar` parses a file ONCE and expands it per visible window, which is
+ * what makes "re-parse only the files whose mtime moved" cheap: the expensive
+ * part (ical.js parsing, TZID resolution) happens once per file change, not
+ * once per render.
  *
  * Nothing here touches Obsidian, so the module is directly testable.
  */
@@ -163,119 +168,141 @@ interface Group {
 	exceptions: ICAL.Event[];
 }
 
-/**
- * Expand one iCalendar body into the occurrences inside `from`..`to`
- * (inclusive `YYYY-MM-DD` bounds, in local time).
- */
-export function parseCalendarData(ics: string, from: string, to: string): IcsOccurrence[] {
-	if (!ics.trim() || !isValidYmd(from) || !isValidYmd(to)) return [];
+/** One `.ics` file, parsed once and expanded for whatever window is asked for. */
+export class IcsCalendar {
+	private constructor(private readonly groups: Map<string, Group>) {}
 
-	let root: ICAL.Component;
-	try {
-		root = new ICAL.Component(ICAL.parse(ics));
-	} catch {
-		return [];
-	}
+	/**
+	 * Parse the contents of one `.ics` file. `null` when the file is empty,
+	 * unreadable as iCalendar, or holds no usable VEVENT.
+	 */
+	static parse(source: string): IcsCalendar | null {
+		if (!source.trim()) return null;
 
-	let components: ICAL.Component[];
-	try {
-		const found = root.getAllSubcomponents("vevent");
-		components = found ?? [];
-	} catch {
-		return [];
-	}
-
-	const groups = new Map<string, Group>();
-	for (const component of components) {
-		let event: ICAL.Event;
+		let root: ICAL.Component;
 		try {
-			event = new ICAL.Event(component);
-			// Touch the dates now: a broken TZID must not poison the whole body.
-			void event.startDate;
-			void event.endDate;
+			root = new ICAL.Component(ICAL.parse(source));
 		} catch {
-			continue;
-		}
-		const status = String(component.getFirstPropertyValue("status") ?? "").toUpperCase();
-		if (status === "CANCELLED") continue;
-
-		const uid = textOf(event, "uid") || "no-uid";
-		let group = groups.get(uid);
-		if (!group) {
-			group = { exceptions: [] };
-			groups.set(uid, group);
-		}
-		if (event.isRecurrenceException()) group.exceptions.push(event);
-		else group.master = event;
-	}
-
-	const windowStart = parseYmd(from);
-	const windowEnd = parseYmd(to);
-	if (!windowStart || !windowEnd) return [];
-	windowEnd.setHours(23, 59, 59, 999);
-
-	const out: IcsOccurrence[] = [];
-
-	for (const [uid, group] of groups) {
-		// Overrides stand on their own: the master's instance at the same
-		// RECURRENCE-ID is dropped below.
-		const overriddenStarts = new Set<string>();
-		for (const exception of group.exceptions) {
-			const recurrenceId = exception.component.getFirstPropertyValue("recurrence-id") as ICAL.Time | null;
-			const key = instanceKey(recurrenceId);
-			if (key !== null) overriddenStarts.add(key);
-			const occurrence = makeOccurrence(exception, uid, true, from, to);
-			if (occurrence) out.push(occurrence);
+			return null;
 		}
 
-		const master = group.master;
-		if (!master) continue;
-
-		let recurring: boolean;
+		let components: ICAL.Component[];
 		try {
-			recurring = master.isRecurring();
+			const found = root.getAllSubcomponents("vevent");
+			components = found ?? [];
 		} catch {
-			recurring = false;
+			return null;
 		}
 
-		if (!recurring) {
-			const occurrence = makeOccurrence(master, uid, false, from, to);
-			if (occurrence) out.push(occurrence);
-			continue;
-		}
-
-		let iterator: ReturnType<ICAL.Event["iterator"]>;
-		try {
-			iterator = master.iterator();
-		} catch {
-			continue;
-		}
-
-		const duration = durationOf(master);
-		// Instances that began before the window can still overlap it.
-		const earliest = windowStart.getTime() - duration.ms - 86400000;
-
-		for (let i = 0; i < MAX_OCCURRENCES; i++) {
-			let occurrenceTime: ICAL.Time | null;
+		const groups = new Map<string, Group>();
+		for (const component of components) {
+			let event: ICAL.Event;
 			try {
-				occurrenceTime = iterator.next();
+				event = new ICAL.Event(component);
+				// Touch the dates now: a broken TZID must not poison the whole file.
+				void event.startDate;
+				void event.endDate;
 			} catch {
-				break;
+				continue;
 			}
-			if (!occurrenceTime) break;
+			const status = String(component.getFirstPropertyValue("status") ?? "").toUpperCase();
+			if (status === "CANCELLED") continue;
 
-			const occurrenceMs = msOf(occurrenceTime);
-			if (occurrenceMs === null) break;
-			if (occurrenceMs > windowEnd.getTime()) break;
-			if (occurrenceMs < earliest) continue;
-			const key = instanceKey(occurrenceTime);
-			if (key !== null && overriddenStarts.has(key)) continue;
-
-			const occurrence = makeOccurrence(master, uid, true, from, to, occurrenceTime, duration);
-			if (occurrence) out.push(occurrence);
+			const uid = textOf(event, "uid") || "no-uid";
+			let group = groups.get(uid);
+			if (!group) {
+				group = { exceptions: [] };
+				groups.set(uid, group);
+			}
+			if (event.isRecurrenceException()) group.exceptions.push(event);
+			else group.master = event;
 		}
+
+		return groups.size === 0 ? null : new IcsCalendar(groups);
 	}
 
-	out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-	return out;
+	/** Every occurrence overlapping `from`..`to` (inclusive `YYYY-MM-DD` bounds). */
+	occurrences(from: string, to: string): IcsOccurrence[] {
+		if (!isValidYmd(from) || !isValidYmd(to)) return [];
+
+		const windowStart = parseYmd(from);
+		const windowEnd = parseYmd(to);
+		if (!windowStart || !windowEnd) return [];
+		windowEnd.setHours(23, 59, 59, 999);
+
+		const out: IcsOccurrence[] = [];
+
+		for (const [uid, group] of this.groups) {
+			// Overrides stand on their own: the master's instance at the same
+			// RECURRENCE-ID is dropped below.
+			const overriddenStarts = new Set<string>();
+			for (const exception of group.exceptions) {
+				const recurrenceId = exception.component.getFirstPropertyValue("recurrence-id") as ICAL.Time | null;
+				const key = instanceKey(recurrenceId);
+				if (key !== null) overriddenStarts.add(key);
+				const occurrence = makeOccurrence(exception, uid, true, from, to);
+				if (occurrence) out.push(occurrence);
+			}
+
+			const master = group.master;
+			if (!master) continue;
+
+			let recurring: boolean;
+			try {
+				recurring = master.isRecurring();
+			} catch {
+				recurring = false;
+			}
+
+			if (!recurring) {
+				const occurrence = makeOccurrence(master, uid, false, from, to);
+				if (occurrence) out.push(occurrence);
+				continue;
+			}
+
+			let iterator: ReturnType<ICAL.Event["iterator"]>;
+			try {
+				iterator = master.iterator();
+			} catch {
+				continue;
+			}
+
+			const duration = durationOf(master);
+			// Instances that began before the window can still overlap it.
+			const earliest = windowStart.getTime() - duration.ms - 86400000;
+
+			for (let i = 0; i < MAX_OCCURRENCES; i++) {
+				let occurrenceTime: ICAL.Time | null;
+				try {
+					occurrenceTime = iterator.next();
+				} catch {
+					break;
+				}
+				if (!occurrenceTime) break;
+
+				const occurrenceMs = msOf(occurrenceTime);
+				if (occurrenceMs === null) break;
+				if (occurrenceMs > windowEnd.getTime()) break;
+				if (occurrenceMs < earliest) continue;
+				const key = instanceKey(occurrenceTime);
+				if (key !== null && overriddenStarts.has(key)) continue;
+
+				const occurrence = makeOccurrence(master, uid, true, from, to, occurrenceTime, duration);
+				if (occurrence) out.push(occurrence);
+			}
+		}
+
+		out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+		return out;
+	}
+}
+
+/**
+ * Parse and expand in one step. The views keep an `IcsCalendar` instead, so a
+ * file is parsed once and expanded per window; this is the convenient form for
+ * callers holding a one-off body (and for the tests).
+ */
+export function parseCalendarData(source: string, from: string, to: string): IcsOccurrence[] {
+	const calendar = IcsCalendar.parse(source);
+	return calendar ? calendar.occurrences(from, to) : [];
 }

@@ -1,146 +1,65 @@
 /**
  * Settings.
  *
- * The password is the one thing that must never land in data.json: it lives in
- * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
- * id of that secret (`secretId`). When secret storage is unavailable the plugin
- * refuses to store a password at all — there is no fallback.
+ * Two groups: where the calendar files are (one folder, one `.ics` file per
+ * calendar, each with its own colour and a show/hide toggle), and how tasks
+ * from the vault are placed.
+ *
+ * There is nothing to log in to and no password to store: Làm reads files the
+ * user (or a server-side exporter) already put in the vault.
  */
 
-import { Notice, PluginSettingTab, SecretComponent, Setting, type SecretStorage } from "obsidian";
-import { discoverCalendars, type DiscoveredCalendar } from "./caldav";
+import { Notice, PluginSettingTab, Setting } from "obsidian";
+import { calendarEntries, DEFAULT_CALENDAR_FOLDER, normalizeFolder } from "./icsFiles";
 import type LamPlugin from "./main";
-import type { CalendarConfig, LamData } from "./types";
+import type { LamData } from "./types";
 
-export const DEFAULT_SETTINGS: Omit<LamData, "cache"> = {
-	serverUrl: "",
-	username: "",
-	secretId: "",
-	calendars: [],
-	refreshMinutes: 15,
+export const DEFAULT_SETTINGS: LamData = {
+	calendarFolder: DEFAULT_CALENDAR_FOLDER,
+	calendars: {},
 	weekStartsMonday: true,
 	showDone: false,
 	overdueOnToday: true,
 	excludedFolders: [],
 };
 
-const PALETTE = ["#4f7cff", "#e0533d", "#2f9e6f", "#b46bff", "#e0a93d", "#27a8b5", "#d95fa0"];
-
-/**
- * A secret *reference*, not a password: secret ids are lowercase alphanumeric
- * with optional dashes, so a value that is not one is refused rather than
- * written into data.json.
- */
-function looksLikeSecretId(value: string): boolean {
-	return /^[a-z0-9][a-z0-9-]*$/.test(value);
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 export class LamSettingTab extends PluginSettingTab {
 	private readonly plugin: LamPlugin;
-	private discovered: DiscoveredCalendar[] = [];
-	private warnedNoSecretStorage = false;
 
 	constructor(plugin: LamPlugin) {
 		super(plugin.app, plugin);
 		this.plugin = plugin;
 	}
 
-	/** Secret storage, or null when this Obsidian build does not have it. */
-	private secretStorage(): SecretStorage | null {
-		const storage = (this.app as unknown as { secretStorage?: SecretStorage }).secretStorage;
-		return storage && typeof storage.getSecret === "function" && typeof storage.setSecret === "function"
-			? storage
-			: null;
-	}
-
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		new Setting(containerEl).setName("CalDAV").setHeading();
+		new Setting(containerEl).setName("Calendar files").setHeading();
 
 		new Setting(containerEl)
-			.setName("Server URL")
-			.setDesc("Base URL of the CalDAV server, e.g. https://radicale.example.com — the username is appended to it.")
+			.setName("Calendar folder")
+			.setDesc(
+				"Vault folder holding the .ics files. Every .ics file directly in it is one calendar, " +
+					"named after the file. Làm never edits them and makes no network requests.",
+			)
 			.addText((text) =>
 				text
-					.setPlaceholder("https://radicale.example.com")
-					.setValue(this.plugin.settings.serverUrl)
+					.setPlaceholder(DEFAULT_CALENDAR_FOLDER)
+					.setValue(this.plugin.settings.calendarFolder)
 					.onChange(async (value) => {
-						const next = value.trim();
-						if (next === this.plugin.settings.serverUrl) return;
-						this.plugin.settings.serverUrl = next;
-						// A different server means every cached body is suspect.
-						this.plugin.settings.cache = {};
+						const next = normalizeFolder(value) || DEFAULT_CALENDAR_FOLDER;
+						if (next === this.plugin.settings.calendarFolder) return;
+						this.plugin.settings.calendarFolder = next;
 						await this.plugin.saveSettings();
-						this.plugin.refreshNow();
+						await this.plugin.refreshCalendars();
+						this.display();
 					}),
 			);
-
-		new Setting(containerEl)
-			.setName("Username")
-			.setDesc("The CalDAV account the calendars live under.")
-			.addText((text) =>
-				text.setValue(this.plugin.settings.username).onChange(async (value) => {
-					this.plugin.settings.username = value.trim();
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		this.renderPasswordSetting(containerEl);
-
-		const discover = new Setting(containerEl)
-			.setName("Calendars")
-			.setDesc("Discover the calendars published by this account, then tick the ones to show.");
-		discover.addButton((button) =>
-			button
-				.setButtonText("Discover calendars")
-				.setCta()
-				.onClick(async () => {
-					button.setDisabled(true);
-					button.setButtonText("Discovering…");
-					try {
-						const calendars = await discoverCalendars(
-							this.plugin.settings.serverUrl,
-							this.plugin.settings.username,
-							this.plugin.getPassword() ?? "",
-						);
-						this.discovered = calendars;
-						if (calendars.length === 0) new Notice("Làm: no calendars found under that account.");
-						else new Notice(`Làm: found ${calendars.length} calendar(s).`);
-					} catch (error) {
-						this.discovered = [];
-						new Notice(`Làm: discovery failed — ${errorMessage(error)}`);
-					} finally {
-						button.setDisabled(false);
-						button.setButtonText("Discover calendars");
-						this.display();
-					}
-				}),
-		);
 
 		this.renderCalendarList(containerEl);
 
-		new Setting(containerEl).setName("View").setHeading();
-
-		new Setting(containerEl)
-			.setName("Refresh interval")
-			.setDesc("How often to re-fetch the calendars while the view is open, in minutes.")
-			.addSlider((slider) =>
-				slider
-					.setLimits(1, 120, 1)
-					.setValue(this.plugin.settings.refreshMinutes)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.refreshMinutes = value;
-						await this.plugin.saveSettings();
-						this.plugin.restartRefreshTimer();
-					}),
-			);
+		new Setting(containerEl).setName("Tasks").setHeading();
 
 		new Setting(containerEl)
 			.setName("Week starts on Monday")
@@ -194,122 +113,67 @@ export class LamSettingTab extends PluginSettingTab {
 			});
 	}
 
-	private renderPasswordSetting(containerEl: HTMLElement): void {
-		const setting = new Setting(containerEl).setName("Password");
-		const storage = this.secretStorage();
+	/** The `.ics` files actually found in the folder, each with colour + toggle. */
+	private renderCalendarList(containerEl: HTMLElement): void {
+		const entries = calendarEntries(
+			this.plugin.vaultPaths(),
+			this.plugin.settings.calendarFolder,
+			this.plugin.settings.calendars,
+		);
 
-		if (!storage) {
-			// Refuse — and say so, rather than quietly keeping the password elsewhere.
-			if (!this.warnedNoSecretStorage) {
-				this.warnedNoSecretStorage = true;
-				new Notice(
-					"Làm: Obsidian's secret storage is unavailable here, so no CalDAV password can be saved. " +
-						"Obsidian 1.11.4 or newer is required.",
-				);
-			}
-			setting.setDesc(
-				"Secret storage is unavailable in this Obsidian version (1.11.4 or newer is required). " +
-					"Làm will not store a password anywhere else, so CalDAV cannot be used here.",
-			);
-			setting.addButton((button) =>
-				button.setButtonText("Unavailable").setDisabled(true),
-			);
+		if (entries.length === 0) {
+			containerEl.createDiv({
+				cls: "lam-settings-hint",
+				text: `No .ics files in "${this.plugin.settings.calendarFolder}" yet — put one file per calendar there.`,
+			});
 			return;
 		}
 
-		setting.setDesc(
-			"Kept in Obsidian's secret storage. data.json only records which secret to use, never the password.",
-		);
-		setting.addButton((button) =>
-			button.setButtonText("Clear").onClick(async () => {
-				this.plugin.settings.secretId = "";
+		for (const entry of entries) {
+			const setting = new Setting(containerEl).setName(entry.name).setDesc(entry.path);
+			setting.setClass("lam-settings-calendar");
+
+			setting.addColorPicker((picker) =>
+				picker.setValue(entry.color).onChange(async (value) => {
+					const calendar = this.plugin.settings.calendars[entry.path];
+					if (!calendar) return;
+					calendar.color = value;
+					await this.plugin.saveSettings();
+					this.plugin.renderViews();
+				}),
+			);
+
+			setting.addToggle((toggle) =>
+				toggle
+					.setTooltip("Show this calendar")
+					.setValue(entry.show)
+					.onChange(async (value) => {
+						const calendar = this.plugin.settings.calendars[entry.path];
+						if (!calendar) return;
+						calendar.show = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+			);
+		}
+
+		const reset = new Setting(containerEl).setName("Reset colours").setDesc("Hand the palette out again in file order.");
+		reset.addButton((button) =>
+			button.setButtonText("Reset").onClick(async () => {
+				const fresh = calendarEntries(
+					this.plugin.vaultPaths(),
+					this.plugin.settings.calendarFolder,
+					{},
+				);
+				this.plugin.settings.calendars = {};
+				for (const entry of fresh) {
+					this.plugin.settings.calendars[entry.path] = { color: entry.color, show: true };
+				}
 				await this.plugin.saveSettings();
+				this.plugin.renderViews();
+				new Notice(`Làm: ${fresh.length} calendar(s) recoloured from the palette.`);
 				this.display();
 			}),
 		);
-		setting.addComponent((el) => {
-			const component = new SecretComponent(this.app, el);
-			component.setValue(this.plugin.settings.secretId);
-			component.onChange(async (value) => {
-				const id = value ?? "";
-				if (id !== "" && !looksLikeSecretId(id)) {
-					new Notice("Làm: that is not a secret reference, so nothing was saved.");
-					return;
-				}
-				this.plugin.settings.secretId = id;
-				await this.plugin.saveSettings();
-				this.plugin.refreshNow();
-			});
-			return component;
-		});
-	}
-
-	private renderCalendarList(containerEl: HTMLElement): void {
-		const included = new Map(this.plugin.settings.calendars.map((calendar) => [calendar.path, calendar]));
-		const rows: { path: string; name: string; color: string; components: string[] }[] =
-			this.discovered.length > 0
-				? this.discovered.map((calendar) => ({
-						path: calendar.path,
-						name: included.get(calendar.path)?.name || calendar.name,
-						color: included.get(calendar.path)?.color || calendar.color || "",
-						components: calendar.components,
-					}))
-				: this.plugin.settings.calendars.map((calendar) => ({
-						path: calendar.path,
-						name: calendar.name,
-						color: calendar.color,
-						components: [],
-					}));
-
-		if (rows.length === 0) {
-			containerEl.createDiv({ cls: "lam-settings-hint", text: "No calendars yet — run Discover calendars." });
-			return;
-		}
-
-		for (const row of rows) {
-			const description =
-				row.components.length > 0 ? `${row.path} · ${row.components.join(", ")}` : row.path;
-			const setting = new Setting(containerEl).setName(row.name).setDesc(description);
-			setting.setClass("lam-settings-calendar");
-			setting.addToggle((toggle) =>
-				toggle.setValue(included.has(row.path)).onChange(async (value) => {
-					const calendars = this.plugin.settings.calendars.filter((item) => item.path !== row.path);
-					if (value) calendars.push({ ...this.toConfig(row) });
-					this.plugin.settings.calendars = calendars;
-					await this.plugin.saveSettings();
-					this.plugin.refreshNow();
-					this.display();
-				}),
-			);
-			if (included.has(row.path)) {
-				setting.addText((text) =>
-					text.setValue(row.name).onChange(async (value) => {
-						const calendar = this.plugin.settings.calendars.find((item) => item.path === row.path);
-						if (!calendar) return;
-						calendar.name = value.trim() || calendar.path;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				);
-				setting.addColorPicker((picker) =>
-					picker.setValue(row.color || PALETTE[0]).onChange(async (value) => {
-						const calendar = this.plugin.settings.calendars.find((item) => item.path === row.path);
-						if (!calendar) return;
-						calendar.color = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				);
-			}
-		}
-	}
-
-	private toConfig(row: { path: string; name: string; color: string; components: string[] }): CalendarConfig {
-		const index = this.plugin.settings.calendars.length;
-		return {
-			path: row.path,
-			name: row.name,
-			color: row.color || PALETTE[index % PALETTE.length],
-		};
 	}
 }
