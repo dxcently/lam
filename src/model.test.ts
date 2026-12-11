@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventIndex, buildTaskIndex, daySlice, layoutDay } from "./model";
+import { EventIndex, buildTaskIndex, daySlice, layoutDay, upcomingDays } from "./model";
 import { makeTask } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
 
@@ -192,5 +192,37 @@ describe("daySlice", () => {
 		expect(slice.allDay.map((item) => item.title)).toEqual(["allday"]);
 		expect(slice.timed.map((item) => item.title)).toEqual(["timed"]);
 		expect(slice.tasks.map((item) => item.task.text)).toEqual(["task"]);
+	});
+});
+
+describe("upcomingDays", () => {
+	it("lists only the days after the given one that hold something", () => {
+		const events = new EventIndex([
+			event({ start: "2026-01-12T09:00", end: "2026-01-12T10:00" }),
+			event({ start: "2026-01-15T09:00", end: "2026-01-15T10:00" }),
+			// Before the selected day, so never listed.
+			event({ start: "2026-01-09T09:00", end: "2026-01-09T10:00" }),
+		]);
+		const index = buildTaskIndex(tasks("- [ ] task 📅 2026-01-14"), BASE);
+		expect(upcomingDays("2026-01-10", 7, events, index)).toEqual(["2026-01-12", "2026-01-14", "2026-01-15"]);
+	});
+
+	it("skips empty days rather than padding the list with blanks", () => {
+		const events = new EventIndex([event({ start: "2026-01-20T09:00", end: "2026-01-20T10:00" })]);
+		expect(upcomingDays("2026-01-10", 7, events, new Map())).toEqual(["2026-01-20"]);
+	});
+
+	it("stops at the limit", () => {
+		const days = ["2026-01-11", "2026-01-12", "2026-01-13"];
+		const events = new EventIndex(
+			days.map((day) => event({ start: `${day}T09:00`, end: `${day}T10:00` })),
+		);
+		expect(upcomingDays("2026-01-10", 2, events, new Map())).toEqual(["2026-01-11", "2026-01-12"]);
+	});
+
+	it("gives up after the scan window instead of walking forever", () => {
+		const events = new EventIndex([event({ start: "2026-06-01T09:00", end: "2026-06-01T10:00" })]);
+		expect(upcomingDays("2026-01-10", 7, events, new Map(), 30)).toEqual([]);
+		expect(upcomingDays("2026-01-10", 7, events, new Map(), 400)).toEqual(["2026-06-01"]);
 	});
 });

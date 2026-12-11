@@ -1,7 +1,7 @@
 {
 	"id": "lam",
 	"name": "Làm",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"minAppVersion": "1.11.4",
 	"description": "Read-only calendar view for CalDAV (Radicale) events and vault tasks in Obsidian Tasks format.",
 	"author": "Lỳ",
