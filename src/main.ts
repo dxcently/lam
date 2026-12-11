@@ -40,6 +40,7 @@ import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./date
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
+	calendarName,
 	CALENDAR_POLL_MS,
 	isCalendarFile,
 	listIcsFiles,
@@ -371,7 +372,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 		for (const [path, file] of this.calendars) {
 			const settings = this.settings.calendars[path];
 			if (!file.calendar || settings?.show === false) continue;
-			const name = path.split("/").pop()?.replace(/\.ics$/i, "") ?? path;
+			const name = calendarName(path);
 			const color = settings?.color ?? paletteColor(0);
 			for (const occurrence of file.calendar.occurrences(from, to)) {
 				out.push({
@@ -555,17 +556,19 @@ export default class LamPlugin extends Plugin implements LamHost {
 	 * do have. Runs once on load, before the first render.
 	 */
 	private detachLegacyLeaves(): void {
-		const keep = new Set(VIEW_TYPES);
+		const current = new Set(VIEW_TYPES);
+		const stale: WorkspaceLeaf[] = [];
 		this.app.workspace.iterateAllLeaves((leaf) => {
-			const type = leaf.view?.getViewType?.() ?? "";
+			const type = leaf.view.getViewType();
 			if (!type.startsWith("lam")) return;
-			if (!keep.has(type)) {
-				leaf.detach();
-				return;
+			// An unknown `lam…` type is a view this version no longer registers;
+			// a second leaf of a current type would be a duplicate pane.
+			if (!current.has(type) || this.app.workspace.getLeavesOfType(type).indexOf(leaf) > 0) {
+				stale.push(leaf);
 			}
-			// One sidebar and one panel: any second leaf of the same type goes.
-			if (this.app.workspace.getLeavesOfType(type).indexOf(leaf) > 0) leaf.detach();
 		});
+		// Detach after the sweep: detaching while iterating skips leaves.
+		for (const leaf of stale) leaf.detach();
 	}
 
 	/** The sidebar: one compact month, reused when it is already open. */
