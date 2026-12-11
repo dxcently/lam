@@ -328,6 +328,13 @@
 	background: var(--text-faint);
 }
 
+/* A narrow month cell is a day number with its marks centred under it, the way
+   a phone calendar reads. */
+.lam-root.is-narrow .lam-cell-head,
+.lam-root.is-narrow .lam-cell .lam-dots {
+	justify-content: center;
+}
+
 .lam-day-detail {
 	flex: 0 0 auto;
 	max-height: 45%;
@@ -589,10 +596,6 @@
 	padding: 2px;
 	overflow-y: auto;
 	border-right: 1px solid var(--background-modifier-border);
-}
-
-.lam-chip-allday {
-	background: var(--background-secondary);
 }
 
 .lam-strip-task {
