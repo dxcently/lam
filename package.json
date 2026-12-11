@@ -1,7 +1,7 @@
 {
 	"name": "lam",
-	"version": "0.2.0",
-	"description": "Làm — read-only calendar view for CalDAV events and Obsidian Tasks",
+	"version": "0.3.0",
+	"description": "Làm — read-only calendar view of .ics files in the vault, plus Obsidian Tasks",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
@@ -11,7 +11,8 @@
 	},
 	"keywords": [
 		"obsidian",
-		"caldav",
+		"ics",
+		"icalendar",
 		"calendar",
 		"tasks"
 	],

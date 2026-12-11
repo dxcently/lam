@@ -8,16 +8,19 @@ A **read-only** calendar for Obsidian in two views over one data layer:
 
 Both show the same thing, always:
 
-- **events** from a CalDAV server (built against [Radicale](https://radicale.org/), works with anything sane), and
+- **events** from the `.ics` files in a vault folder — one file per calendar, and
 - **tasks** already in your vault in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format.
 
-The two views share one CalDAV fetch/cache and one task index, so they cannot
-disagree about what a day holds, and opening the second one costs no second
-request.
+The two views share one parsed event index and one task index, so they cannot
+disagree about what a day holds, and opening the second one costs no second file
+read.
 
-Làm is a viewer. It never edits an event, never writes to CalDAV, and its only
-write is the task checkbox you click — which goes back into the exact line the
-task came from.
+Làm is a viewer. It **makes no network requests**: it never talks to a calendar
+server, never logs in, and never edits an `.ics` file. A server-side exporter —
+a cron job running somewhere that does have the credentials — writes the
+calendar files into the vault, and every device only reads them. The plugin's
+only write is the task checkbox you click, which goes back into the exact line
+the task came from.
 
 ## Install (BRAT)
 
@@ -28,26 +31,49 @@ task came from.
 Manual install: copy `main.js`, `manifest.json` and `styles.css` from a release
 into `<vault>/.obsidian/plugins/lam/`.
 
-Requires Obsidian **1.11.4** or newer (secret storage). Works on desktop and
-mobile; all networking goes through Obsidian's `requestUrl`.
+Requires Obsidian **1.11.4** or newer. Works on desktop and mobile; there is
+nothing to configure per device except the folder.
 
 ## Setup
 
-**Settings → Làm:**
+### 1. Get some `.ics` files into the vault
+
+One file per calendar. The name of the file is the name of the calendar, so
+`Personal.ics` shows up as **Personal**. Subfolders are ignored — only `.ics`
+files directly in the calendar folder count.
+
+The default folder is `02 ◇ BALTHASAR/Calendar`; point the setting anywhere else
+if your exporter writes elsewhere.
+
+```bash
+# an example of the server side, run by cron — NOT by Obsidian
+curl -s -u "$USER:$PASS" \
+  "https://calendar.example.com/$USER/personal/?export" \
+  > "02 ◇ BALTHASAR/Calendar/Personal.ics"
+```
+
+Anything that produces a normal iCalendar file works: Radicale, Nextcloud,
+Google Calendar's secret address, `khal`, or a script of your own.
+
+### 2. Settings → Làm
 
 | Setting | What it does |
 | --- | --- |
-| Server URL | Base URL of the CalDAV server, e.g. `https://radicale.example.com` (the username is appended) |
-| Username | The account the calendars live under |
-| Password | Chosen from Obsidian's **secret storage**. `data.json` stores only the id of the secret, never the password. If secret storage is unavailable in your Obsidian build, Làm refuses to store a password at all — there is no fallback file. |
-| Calendars | **Discover calendars** runs a `PROPFIND Depth: 1` on `/<username>/` and lists each calendar with its display name, colour and supported components; tick the ones to show, and edit their name/colour. |
-| Refresh interval | How often to re-fetch while the view is open (default 15 minutes) |
+| Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`) |
+| *(one row per file)* | Each `.ics` file found, with its colour and a show/hide toggle. New files get the next colour from a small palette. |
+| Reset colours | Hand the palette out again in file order |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
 | Excluded folders | One folder per line; tasks in them are ignored |
 
 Open the pane from the ribbon calendar icon or the *Open calendar view* command.
+
+Files are read once and re-parsed only when they change: Làm listens for vault
+`create`/`modify`/`delete`/`rename` events for them, and because a non-Markdown
+file may never be indexed it also checks the files' mtimes every 60 seconds and
+whenever a window gains focus. The refresh button in either view checks
+everything immediately.
 
 ## The two views
 
@@ -59,14 +85,13 @@ continuous scroll), then the selected day's agenda and an **Upcoming** list.
 - `‹ Month YYYY ›` steps one month at a time; **Today** jumps back to today.
 - Days with events show coloured dots (one per event, in its calendar colour),
   days with tasks show small rings, today's day number is filled with the accent
-  colour and the selected day is outlined.
+  colour and the selected day is tinted.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's events (time + title, with the calendar's colour
   bar) followed by its tasks as tickable checkboxes, using the same overdue
-  rule as everywhere else (unfinished past tasks appear on today, marked
-  overdue). Then **Upcoming** lists the next 7 days after the selected day that
-  actually have something on them.
+  rule as everywhere else. Then **Upcoming** lists the next 7 days after the
+  selected day that actually have something on them.
 - **Open full calendar** in the header opens the full panel.
 
 ### Full panel — a tab in the main area
@@ -75,16 +100,30 @@ Opens with `workspace.getLeaf('tab')`, so it lives beside your notes rather than
 in the sidebar. If it is already open, that tab is revealed instead of a second
 one being created. Commands: **Open full calendar** (and the sidebar button).
 
-- **Year** — twelve small month grids with a dot on every day that has
-  something. Tapping a month opens Month scrolled to it; tapping a day opens Day
-  for it.
-- **Month** — the continuous vertical scroll through months, with each wide
-  cell showing time + title and `+N more` (narrow panes switch to dots).
-- **Week** / **Day** — the time grid, one column per day, with overlapping
-  events side by side.
+- **Year** — all twelve months of the year in one view as small grids (4
+  columns wide, 3 on a narrow pane), with dots on every day that has something.
+  Tapping a day opens **Day** for it; tapping a month's name opens that month.
+  `‹ ›` change the year.
+- **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
+  A wide cell lists up to three events (time + title, calendar colour bar) plus
+  `+N more`; tapping any of them opens that day's agenda under the grid. On a
+  narrow pane a cell shows dots for events and rings for tasks under the day
+  number instead.
+- **Week** / **Day** — a real 24-hour time grid: hour labels in a left gutter,
+  hour lines, events placed and sized from their start and end, overlapping
+  events side by side, the all-day events and tasks in a strip on top, and a red
+  line at the current time. Opening the mode scrolls to the current hour (or to
+  08:00 when today is not on screen). On a narrow pane the seven day columns
+  keep a usable width and scroll sideways under a sticky hour gutter.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped.
 - `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
-  days), **Today** returns to today, and the refresh button re-fetches now.
+  days), **Today** returns to today, and the reload button re-reads the files.
+
+Everything is drawn with Obsidian's theme variables, so light and dark themes
+both look native: one shared cell background with thin borders, muted text for
+days outside the month, and the accent colour for today and the active mode.
+On mobile the views keep enough bottom padding that the toolbar never covers the
+last week.
 
 ### ```lam``` code block
 
@@ -101,18 +140,18 @@ overrides the filename.
 
 ## What it reads
 
-### Events (CalDAV)
+### Events (`.ics` files)
 
-`REPORT calendar-query` with a `time-range` covering the visible range plus one
-month each side (never more than 12 months at once — beyond that only the
-viewed area is fetched). Bodies are parsed with [ical.js](https://github.com/kewisch/ical.js):
-`RRULE` / `RDATE` / `EXDATE` are expanded, `RECURRENCE-ID` overrides are placed
-at their own time, and all-day, timed, `TZID` and multi-day events are shown in
-local time. All-day values stay `YYYY-MM-DD`.
+Every `.ics` file in the calendar folder is parsed with
+[ical.js](https://github.com/kewisch/ical.js) and expanded for the days on
+screen: `RRULE` / `RDATE` / `EXDATE` are expanded, `RECURRENCE-ID` overrides are
+placed at their own time, `STATUS:CANCELLED` events are skipped, and all-day,
+timed, `TZID` and multi-day events are shown in local time. All-day values stay
+`YYYY-MM-DD`.
 
-The last successful fetch per calendar is cached in the plugin's `data.json`
-(no credentials) and rewritten only when the events change, so an offline start
-still shows your calendar with a small `offline · last synced HH:MM` note.
+A file is parsed **once** and re-expanded per view, so only a file whose mtime
+moved is read again. Nothing about the events is cached in `data.json` — the
+vault is the only copy, and there are no credentials anywhere in the plugin.
 
 ### Tasks (vault)
 
@@ -140,8 +179,11 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 
 ## What is **not** included
 
-- No creating, editing or deleting events. CalDAV is read-only here.
-- No task → CalDAV sync, and no `VTODO` support (only `VEVENT`s are read).
+- No creating, editing or deleting events, and no writing to `.ics` files.
+- No network access of any kind: no CalDAV client, no calendar discovery, no
+  account or password on the device, no sync of its own. Getting the files into
+  the vault is the job of an exporter outside Obsidian.
+- No task → calendar sync, and no `VTODO` support (only `VEVENT`s are read).
 - No recurring-task *completion* logic of its own: with the Tasks plugin it
   delegates, without it a tick is just `[ ] ↔ [x]`.
 - No lunar dates, holidays, weather, reminders or notifications.
@@ -153,7 +195,7 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
-npm test         # vitest: task lines, 🔁 expansion, iCalendar → occurrences, day buckets
+npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules, day buckets
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into
