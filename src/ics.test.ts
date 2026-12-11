@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseCalendarData } from "./ics";
+import { IcsCalendar, parseCalendarData } from "./ics";
 
 /**
- * One calendar body holding everything the parser has to get right at once:
- * a TZID series with RRULE, one EXDATE, one RECURRENCE-ID override that moves
- * an instance, and a multi-day all-day event.
+ * The contents of one `.ics` file in the calendar folder, holding everything
+ * the parser has to get right at once: a TZID series with RRULE, one EXDATE,
+ * one RECURRENCE-ID override that moves an instance, and a multi-day all-day
+ * event.
  */
-const SAMPLE = `BEGIN:VCALENDAR
+const FILE = `BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Lam test//EN
 BEGIN:VTIMEZONE
@@ -52,7 +53,7 @@ END:VEVENT
 END:VCALENDAR`;
 
 describe("parseCalendarData", () => {
-	const occurrences = parseCalendarData(SAMPLE, "2026-01-01", "2026-02-28");
+	const occurrences = parseCalendarData(FILE, "2026-01-01", "2026-02-28");
 	const standups = occurrences.filter((item) => item.uid === "standup@example.com");
 	const offsite = occurrences.find((item) => item.uid === "offsite@example.com");
 
@@ -100,7 +101,25 @@ describe("parseCalendarData", () => {
 	});
 
 	it("returns nothing outside the requested window", () => {
-		expect(parseCalendarData(SAMPLE, "2025-01-01", "2025-01-31")).toEqual([]);
+		expect(parseCalendarData(FILE, "2025-01-01", "2025-01-31")).toEqual([]);
+	});
+
+	it("parses a file once and expands it for any window", () => {
+		// What the plugin does: parse on a file change, expand per render.
+		const calendar = IcsCalendar.parse(FILE);
+		expect(calendar).not.toBeNull();
+		expect(calendar?.occurrences("2026-01-05", "2026-01-05").map((item) => item.start)).toEqual([
+			"2026-01-05T08:00",
+		]);
+		expect(calendar?.occurrences("2026-02-02", "2026-02-02").map((item) => item.start)).toEqual([
+			"2026-02-02T08:00",
+		]);
+	});
+
+	it("refuses a file that is not iCalendar at all", () => {
+		expect(IcsCalendar.parse("")).toBeNull();
+		expect(IcsCalendar.parse("not an icalendar")).toBeNull();
+		expect(IcsCalendar.parse("BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR")).toBeNull();
 	});
 
 	it("does not fall over on an empty or broken body", () => {

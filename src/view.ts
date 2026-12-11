@@ -3,17 +3,18 @@
  *
  * Làm shows the same calendar twice: a compact month + agenda in the right
  * sidebar (`sidebar.ts`) and a full calendar in a main-area tab (`panel.ts`).
- * Both draw from ONE data layer: the plugin parses the CalDAV cache once
- * (`getEventIndex`) and builds one task index (`getTaskIndex`), so the two
- * views can never disagree about what a day holds, and no second fetch is
- * made on their behalf.
+ * Both draw from ONE data layer: the plugin parses the `.ics` files in the
+ * calendar folder once per file change and builds one task index
+ * (`getEventIndex` / `getTaskIndex`), so the two views can never disagree about
+ * what a day holds, and no file is read twice on their behalf.
  *
  * Everything here is DOM-level sharing on top of that: the row/chip renderers,
  * the event popover, and the base ItemView that decides "narrow" by measuring
  * the container rather than by detecting a device.
  *
  * Read-only: the only writes are task checkbox toggles, which go back into the
- * original line (see `main.ts`). Events are never edited.
+ * original line (see `main.ts`). Events are never edited, and the `.ics` files
+ * are only ever read.
  */
 
 import { ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
@@ -42,18 +43,13 @@ export const NARROW_WIDTH = 560;
 /** What the views and the code block need from the plugin. */
 export interface LamHost {
 	settings: LamData;
-	getEvents(): CalendarEvent[];
 	getTasks(): VaultTask[];
-	/** Every cached event, indexed by day — built once for all views. */
-	getEventIndex(): EventIndex;
+	/** Every event overlapping a window, indexed by day — built once for all views. */
+	getEventIndex(range: { from: string; to: string }): EventIndex;
 	/** The one task index (real lines, 🔁 projections, overdue pulls). */
 	getTaskIndex(): Map<string, TaskInstance[]>;
-	isOffline(): boolean;
-	/** e.g. `last synced 14:05`; empty when nothing has been synced yet. */
-	lastSyncLabel(): string;
-	refresh(): Promise<void>;
-	/** Ask for a fetch when the visible range is not covered by the cache. */
-	ensureRange(range: { from: string; to: string }): void;
+	/** Re-read the calendar files now (the reload button). */
+	refreshCalendars(): Promise<void>;
 	toggleTask(task: VaultTask): Promise<void>;
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
@@ -76,8 +72,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 	return node;
 }
 
+/** An icon-only button in Obsidian's own style (`clickable-icon` + a lucide icon). */
 export function iconButton(parent: HTMLElement, icon: string, title: string, onClick: () => void): HTMLButtonElement {
-	const button = el(parent, "button", "lam-btn lam-icon-btn");
+	const button = el(parent, "button", "clickable-icon");
+	button.type = "button";
 	button.setAttribute("aria-label", title);
 	button.title = title;
 	setIcon(button, icon);
@@ -356,8 +354,9 @@ export abstract class LamViewBase extends ItemView {
 		this.narrow = this.contentEl.clientWidth < NARROW_WIDTH;
 		this.contentEl.toggleClass("is-narrow", this.narrow);
 		this.redraw();
-		// Opening a view refreshes it, as does the refresh button and timer.
-		void this.host.refresh();
+		// Opening a view checks the files again; `.ics` may never raise a vault
+		// event, so a view opening is the fallback's second trigger.
+		void this.host.refreshCalendars();
 		this.resizeObserver = new ResizeObserver(() => this.handleResize());
 		this.resizeObserver.observe(this.contentEl);
 		this.register(() => {
@@ -422,7 +421,7 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	if (day === todayYmd()) el(head, "span", "lam-today-chip", "today");
 
-	const events = host.getEventIndex();
+	const events = host.getEventIndex({ from: day, to: day });
 	const tasks = host.getTaskIndex();
 	const body = el(container, "div", "lam-block-body");
 	const slice = daySlice(day, events, tasks);

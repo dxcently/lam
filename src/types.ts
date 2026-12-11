@@ -1,37 +1,26 @@
 /** Shared types for Làm. */
 
-export interface CalendarConfig {
-	/** Server-relative path of the collection, e.g. `/khoa/personal/`. */
-	path: string;
-	/** Name to show; the server's `displayname` at discovery time. */
-	name: string;
-	/** CSS colour used for the calendar's bar/dot. */
+/**
+ * Per-calendar settings. One `.ics` file in the calendar folder is one
+ * calendar, keyed by that file's vault path.
+ */
+export interface CalendarSettings {
+	/** CSS colour of this calendar's bar/dot. */
 	color: string;
+	/** False hides every event read from this file. */
+	show: boolean;
 }
 
-export interface CacheEntry {
-	/** When the fetch that produced this entry succeeded (ms since epoch). */
-	fetchedAt: number;
-	/** iCalendar `YYYYMMDDTHHMMSSZ` window actually requested. */
-	from: string;
-	to: string;
-	/** Raw iCalendar body returned by the REPORT, parsed on demand. */
-	ics: string;
-}
-
-/** Everything persisted in data.json. Never contains a password — only `secretId`. */
+/** Everything persisted in data.json. Làm holds no credentials and no cache. */
 export interface LamData {
-	serverUrl: string;
-	username: string;
-	/** Id of the password inside Obsidian's secret storage; empty when unset. */
-	secretId: string;
-	calendars: CalendarConfig[];
-	refreshMinutes: number;
+	/** Vault folder the `.ics` files are read from; empty means the vault root. */
+	calendarFolder: string;
+	/** Per-calendar settings, keyed by the calendar file's vault path. */
+	calendars: Record<string, CalendarSettings>;
 	weekStartsMonday: boolean;
 	showDone: boolean;
 	overdueOnToday: boolean;
 	excludedFolders: string[];
-	cache: Record<string, CacheEntry>;
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */
@@ -45,7 +34,9 @@ export interface CalendarEvent {
 	end: string;
 	location: string;
 	description: string;
+	/** Vault path of the `.ics` file this event came from. */
 	calendarPath: string;
+	/** The file name without `.ics`. */
 	calendarName: string;
 	color: string;
 }
