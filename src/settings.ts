@@ -20,7 +20,7 @@ import {
 	type SecretStorage,
 } from "obsidian";
 import { discoverCalendars, type DiscoveredCalendar } from "./caldav";
-import { calendarEntries, DEFAULT_CALENDAR_FOLDER, normalizeFolder } from "./icsFiles";
+import { calendarEntries, DEFAULT_CALENDAR_FOLDER, normalizeFolder, PALETTE } from "./icsFiles";
 import type LamPlugin from "./main";
 import { caldavKey, caldavKeyParts, caldavSettings, newServerId } from "./sources";
 import type { CalDavServer, LamData } from "./types";
@@ -38,8 +38,6 @@ export const DEFAULT_SETTINGS: LamData = {
 	overdueOnToday: true,
 	excludedFolders: [],
 };
-
-const PALETTE = ["#4f7cff", "#e0533d", "#2f9e6f", "#b46bff", "#e0a93d", "#27a8b5", "#d95fa0"];
 
 /**
  * A secret *reference*, not a password: secret names are lowercase alphanumeric
