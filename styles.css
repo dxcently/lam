@@ -149,6 +149,20 @@
 	overflow: auto;
 }
 
+/* Narrow (a phone): the grid IS the month. Six rows of square cells — each as
+   tall as it is wide, from `aspect-ratio` on the cell — instead of stretching to
+   fill the pane. On a ~400px-wide phone a cell is ~57px, so the whole six-week
+   grid is ~6 × 57 ≈ 340px tall and the selected day's agenda gets the rest. */
+.lam-month-grid.is-square {
+	flex: 0 1 auto;
+	grid-template-rows: repeat(6, auto);
+}
+
+.lam-month-grid.is-square .lam-cell {
+	aspect-ratio: 1 / 1;
+	min-height: 0;
+}
+
 .lam-cell {
 	display: flex;
 	min-width: 0;
@@ -330,6 +344,18 @@
 	padding-bottom: var(--size-4-2);
 	overflow-y: auto;
 	border-top: 1px solid var(--background-modifier-border);
+}
+
+/* Narrow: the agenda under the square grid takes whatever height is left and
+   scrolls inside itself when the day is long — the month stays put. */
+.lam-root.is-narrow .lam-day-detail {
+	flex: 1 1 0;
+	min-height: 0;
+	max-height: none;
+}
+
+.lam-root.is-narrow .lam-month {
+	flex: 0 1 auto;
 }
 
 .lam-day-detail.is-empty {

@@ -253,7 +253,10 @@ export class LamPanelView extends LamViewBase {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
-		const grid = el(wrap, "div", "lam-month-grid");
+		// Narrow: square cells sized from the column width (CSS `aspect-ratio`), so
+		// the six weeks are about six cell-widths tall and the day's agenda below
+		// gets the rest of the pane. Wide: the grid fills the pane as before.
+		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
 		for (const day of monthGrid(month, this.host.settings.weekStartsMonday)) {
 			this.renderMonthCell(grid, day, month, events, tasks);
 		}
