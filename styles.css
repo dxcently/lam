@@ -13,6 +13,10 @@
 	--lam-gutter-w: 2.75rem;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
+	/* Bottom clearance under the last visible row. Off mobile the pane's safe-area
+	   inset is all a list needs. */
+	--lam-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--lam-bottom-clear: var(--lam-safe-bottom);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -28,10 +32,15 @@
 	--lam-day-min: 4.25rem;
 }
 
-/* The mobile toolbar floats over the bottom of the pane: never let it hide the
-   last week of a month, or the end of a list. */
+/* Obsidian's mobile toolbar floats OVER the bottom of the pane: never let it
+   hide the last week of a month, the last hour of a day, or the end of a list.
+   `--mobile-toolbar-height` is the height Obsidian exposes for it (a theme may
+   override it); 96px is the fallback for when nothing does, plus the device's own
+   safe-area inset for the home bar / rounded corners. Mobile only — a desktop
+   pane has no toolbar to clear. */
 .is-mobile .lam-root {
-	padding-bottom: calc(env(safe-area-inset-bottom) + 80px);
+	--lam-bottom-clear: calc(var(--mobile-toolbar-height, 96px) + var(--lam-safe-bottom));
+	padding-bottom: var(--lam-bottom-clear);
 }
 
 /* ---------------- header (nav-header, like File explorer) ---------------- */
@@ -112,7 +121,9 @@
 	min-height: 0;
 	overflow-x: hidden;
 	overflow-y: auto;
-	padding-bottom: calc(env(safe-area-inset-bottom) + var(--size-4-4));
+	/* The pane itself already clears the mobile toolbar (`--lam-bottom-clear` on
+	   `.lam-root`); this is only the inset under the last row. */
+	padding-bottom: var(--size-4-4);
 }
 
 /* ---------------- month (one month at a time) ---------------- */
@@ -503,6 +514,9 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
+	/* Same rule as `.lam-scroll`: the pane clears the mobile toolbar, the scroll
+	   box only adds the inset under the last hour. */
+	padding-bottom: var(--size-4-4);
 }
 
 /* The content is as wide as its columns; when they do not fit, it scrolls.
