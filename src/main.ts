@@ -4,15 +4,20 @@
  * Two sources, one agenda:
  *   - events from the `.ics` files in the calendar folder: one file is one
  *     calendar, read with the vault adapter (so non-Markdown files work on
- *     mobile) and re-parsed only when its mtime moves;
+ *     mobile) and re-parsed only when its mtime moves. This is the default
+ *     source and the only one that exists until a server is added;
+ *   - OPTIONALLY, events from CalDAV servers, fetched with Obsidian's
+ *     `requestUrl` and cached per calendar in plugin data. With no server
+ *     configured there is no client, no timer and no request at all;
  *   - tasks from the vault, in Obsidian Tasks format, read from the metadata
  *     cache and re-parsed when a note changes.
  *
- * No network: a server-side exporter writes the `.ics` files into the vault and
- * Làm only reads them. There is no CalDAV client, no login on the device, no
- * fetch cache and no refresh timer — the only polling is a 60 s `adapter.stat`
- * check of the files' mtimes, plus one on window focus, because `.ics` files
- * are not indexed by Obsidian and so no vault event is guaranteed for them.
+ * A server fetch covers the visible window padded a month either side, capped
+ * at twelve months. Its result is parsed with the same `ical.js` path as a
+ * vault file, so both sources produce the same occurrence objects and the views
+ * cannot tell them apart. The last successful fetch per server calendar is kept
+ * in `data.json` (occurrences only) and reused while the server is unreachable —
+ * the header then says "offline · last synced HH:MM".
  *
  * Two views, no second copy of the data:
  *   - the sidebar (`VIEW_TYPE_LAM`, `sidebar.ts`): one compact month whose
@@ -23,8 +28,12 @@
  * `getTaskIndex`), so they cannot disagree about a day.
  *
  * Viewer only: events are never edited and nothing is written back to the
- * `.ics` files; the only write this plugin performs is a task checkbox toggle
- * in the note that task lives in.
+ * `.ics` files or to a server; the only write this plugin performs is a task
+ * checkbox toggle in the note that task lives in.
+ *
+ * data.json holds settings plus the cached server occurrences — never a
+ * password. Each password lives in Obsidian's secret storage; data.json only
+ * keeps the name of that secret (`secretId`).
  */
 
 import {
@@ -34,9 +43,11 @@ import {
 	TAbstractFile,
 	TFile,
 	type OpenViewState,
+	type SecretStorage,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
+import { fetchCalendarIcs } from "./caldav";
+import { addDays, addMonths, diffDays, firstOfMonth, lastOfMonth, monthKey, pad2, todayYmd } from "./dates";
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
@@ -49,10 +60,19 @@ import {
 } from "./icsFiles";
 import { EventIndex, buildTaskIndex } from "./model";
 import { LamPanelView } from "./panel";
-import { DEFAULT_SETTINGS, LamSettingTab } from "./settings";
+import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
 import { LamSidebarView } from "./sidebar";
+import { caldavKeyParts, caldavSettings, dedupeEvents, newServerId, occursWithin, sameOccurrence } from "./sources";
 import { makeTask, toggleTaskLine } from "./tasks";
-import type { CalendarEvent, CalendarSettings, LamData, TaskInstance, VaultTask } from "./types";
+import type {
+	CalDavCacheEntry,
+	CalDavServer,
+	CalendarEvent,
+	CalendarSettings,
+	LamData,
+	TaskInstance,
+	VaultTask,
+} from "./types";
 import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./view";
 
 /** How far either side of today's month the one task index reaches. */
@@ -60,6 +80,18 @@ const TASK_INDEX_MONTHS = 24;
 
 /** Debounce for a burst of vault events (an exporter writing a file at once). */
 const CALENDAR_SYNC_DELAY = 200;
+
+/** How often the server refresh intervals are checked, in milliseconds. */
+const SERVER_TICK_MS = 30_000;
+
+/** Never request more than a year of one calendar at a time. */
+const MAX_FETCH_DAYS = 366;
+
+/**
+ * Never re-attempt the same window within this long: an unreachable server
+ * would otherwise be hammered once per render.
+ */
+const RETRY_QUIET_MS = 60_000;
 
 /** Every view type this plugin owns; anything else under `lam-` is left over. */
 const VIEW_TYPES = [VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL];
@@ -82,7 +114,7 @@ interface FileTasks {
 }
 
 export default class LamPlugin extends Plugin implements LamHost {
-	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {} };
+	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {}, servers: [], cache: {} };
 
 	private tasks: VaultTask[] = [];
 	/** Every `.ics` file in the calendar folder, keyed by vault path. */
@@ -99,6 +131,18 @@ export default class LamPlugin extends Plugin implements LamHost {
 	private taskIndexCache: Map<string, TaskInstance[]> | null = null;
 	/** The day the task index was built for, so midnight rolls it over. */
 	private taskIndexDay = "";
+	/** True while a server round is in flight, so two views cannot start two. */
+	private fetching = false;
+	/** True when the last server round had a failure — the cache is being shown. */
+	private offline = false;
+	/** When a server fetch last succeeded, for the "last synced HH:MM" note. */
+	private lastSyncAt = 0;
+	/** When each server was last asked, so its own interval is honoured. */
+	private readonly serverAttempts = new Map<string, number>();
+	/** The last window a server fetch was attempted for, to stop retry storms. */
+	private lastServerAttempt: { window: string; at: number } | null = null;
+	/** The range the views last asked for; periodic refreshes reuse it. */
+	private lastRange: { from: string; to: string } = { from: todayYmd(), to: addDays(todayYmd(), 30) };
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -128,7 +172,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 
 		this.addCommand({
 			id: "reload-calendars",
-			name: "Reload calendar files",
+			name: "Refresh calendars",
 			callback: () => {
 				void this.refreshCalendars();
 			},
@@ -154,6 +198,10 @@ export default class LamPlugin extends Plugin implements LamHost {
 		);
 		this.registerInterval(window.setInterval(() => void this.syncCalendars(false), CALENDAR_POLL_MS));
 		this.registerDomEvent(window, "focus", () => void this.syncCalendars(false));
+		// Server calendars on their own cadence: a 30 s tick that starts a round
+		// only for the servers whose own interval has elapsed. With no server
+		// configured this costs one array length check and nothing else.
+		this.registerInterval(window.setInterval(() => this.tickServers(), SERVER_TICK_MS));
 
 		// Tasks: the metadata cache already tracks every Markdown note.
 		this.registerEvent(
@@ -179,6 +227,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 
 		this.detachLegacyLeaves();
 		void this.syncCalendars(true);
+		void this.refreshServers(true);
 		void this.rebuildTasks();
 	}
 
@@ -210,6 +259,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 				calendars[path] = {
 					color: typeof entry.color === "string" && entry.color !== "" ? entry.color : paletteColor(0),
 					show: entry.show !== false,
+					...(typeof entry.name === "string" && entry.name !== "" ? { name: entry.name } : {}),
 				};
 			}
 		}
@@ -218,6 +268,8 @@ export default class LamPlugin extends Plugin implements LamHost {
 		this.settings = {
 			calendarFolder: folder === "" ? DEFAULT_SETTINGS.calendarFolder : folder,
 			calendars,
+			servers: readServers(stored.servers),
+			cache: readCache(stored.cache),
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -290,10 +342,219 @@ export default class LamPlugin extends Plugin implements LamHost {
 		return this.taskIndexCache;
 	}
 
-	/** Re-read every calendar file now (the reload button and the command). */
+	/** Re-read every calendar file — and every server calendar — now. */
 	async refreshCalendars(): Promise<void> {
 		await this.syncCalendars(true);
+		await this.refreshServers(true);
 		this.renderViews();
+	}
+
+	/* ---------------- secrets ---------------- */
+
+	/** Obsidian's secret storage, or null when this build does not have it. */
+	secretStorage(): SecretStorage | null {
+		const storage = (this.app as unknown as { secretStorage?: SecretStorage }).secretStorage;
+		return storage && typeof storage.getSecret === "function" ? storage : null;
+	}
+
+	/**
+	 * A server's password, read from secret storage — never from data.json.
+	 * `null` when no secret is named, the secret is gone, or this Obsidian build
+	 * has no secret storage at all.
+	 */
+	serverPassword(server: CalDavServer): string | null {
+		const storage = this.secretStorage();
+		if (!storage || server.secretId === "") return null;
+		try {
+			return storage.getSecret(server.secretId);
+		} catch {
+			return null;
+		}
+	}
+
+	/* ---------------- server calendars ---------------- */
+
+	/** True when the last server round failed: the cache is what is on screen. */
+	isOffline(): boolean {
+		return this.offline;
+	}
+
+	/** `last synced HH:MM`, or "" before the first successful fetch. */
+	lastSyncLabel(): string {
+		if (this.lastSyncAt === 0) return "";
+		const date = new Date(this.lastSyncAt);
+		return `last synced ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+	}
+
+	/**
+	 * A view asked for a range. Fetch only when a server calendar's cache does
+	 * not cover it, and never re-attempt the same window within a minute —
+	 * otherwise an offline server would be hit once per render.
+	 */
+	ensureRange(range: { from: string; to: string }): void {
+		this.lastRange = range;
+		if (this.settings.servers.length === 0) return;
+		const window = this.fetchWindow(range);
+		if (!this.needsFetch(window)) return;
+		const key = `${window.from}..${window.to}`;
+		const now = Date.now();
+		if (this.lastServerAttempt && this.lastServerAttempt.window === key && now - this.lastServerAttempt.at < RETRY_QUIET_MS) {
+			return;
+		}
+		void this.refreshServers(false, range);
+	}
+
+	/** Start a round for any server whose own refresh interval has elapsed. */
+	private tickServers(): void {
+		const now = Date.now();
+		const due = this.settings.servers.some((server) => {
+			const last = this.serverAttempts.get(server.id) ?? 0;
+			const minutes = Math.max(1, Math.round(server.refreshMinutes) || DEFAULT_REFRESH_MINUTES);
+			return now - last >= minutes * 60_000;
+		});
+		if (due) void this.refreshServers(true);
+	}
+
+	/** The window a fetch should cover: the visible range, one month each side. */
+	private fetchWindow(range: { from: string; to: string }): { from: string; to: string } {
+		const padded = { from: addDays(range.from, -31), to: addDays(range.to, 31) };
+		// Never ask for more than a year at a time; beyond that, fetch only what
+		// is actually on screen.
+		return diffDays(padded.from, padded.to) > MAX_FETCH_DAYS ? range : padded;
+	}
+
+	/** The keys of one server's ticked calendars. */
+	private serverCalendarKeys(server: CalDavServer): string[] {
+		const out: string[] = [];
+		for (const key of Object.keys(this.settings.calendars)) {
+			const parts = caldavKeyParts(key);
+			if (parts && parts.serverId === server.id) out.push(key);
+		}
+		return out;
+	}
+
+	/** True when some ticked server calendar's cache does not cover `window`. */
+	private needsFetch(window: { from: string; to: string }): boolean {
+		for (const server of this.settings.servers) {
+			for (const key of this.serverCalendarKeys(server)) {
+				const cached = this.settings.cache[key];
+				if (!cached || cached.from > window.from || cached.to < window.to) return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Fetch every ticked server calendar unless `force` is false and the cache
+	 * already covers the window. A failure keeps the previous cache — that is
+	 * what the faint "offline · last synced" note in the header is about.
+	 */
+	async refreshServers(force: boolean, range?: { from: string; to: string }): Promise<void> {
+		// No server, no network: this returns before the first `await`.
+		if (this.settings.servers.length === 0) {
+			if (this.offline || this.lastSyncAt !== 0) {
+				this.offline = false;
+				this.invalidateEvents();
+				this.renderViews();
+			}
+			return;
+		}
+		if (this.fetching) return;
+
+		const window = this.fetchWindow(range ?? this.lastRange);
+		if (!force && !this.needsFetch(window)) return;
+
+		this.fetching = true;
+		this.lastServerAttempt = { window: `${window.from}..${window.to}`, at: Date.now() };
+		const start = new Date(`${window.from}T00:00:00`);
+		const end = new Date(`${window.to}T23:59:59`);
+
+		let changed = false;
+		let failures = 0;
+		// Only the first failing round says so; a server that stays down must not
+		// raise a notice every interval.
+		const announce = force || !this.offline;
+
+		try {
+			for (const server of this.settings.servers) {
+				const keys = this.serverCalendarKeys(server);
+				if (keys.length === 0) continue;
+				this.serverAttempts.set(server.id, Date.now());
+				const password = this.serverPassword(server);
+
+				for (const key of keys) {
+					const parts = caldavKeyParts(key);
+					if (!parts) continue;
+					const label = this.settings.calendars[key]?.name || parts.path;
+					if (password === null) {
+						// Either no secret is named or Obsidian's secret storage is not
+						// there: refuse rather than fetch anonymously.
+						failures++;
+						if (announce) {
+							console.warn("Làm: no password in secret storage for", server.name, parts.path);
+							new Notice(`Làm: ${label} — no password is stored for ${server.name}.`);
+						}
+						continue;
+					}
+					try {
+						const ics = await fetchCalendarIcs(
+							server.url,
+							server.username,
+							password,
+							parts.path,
+							start,
+							end,
+						);
+						// The same ical.js path as a vault file: REPORT bodies become
+						// exactly the occurrences a `.ics` file would produce.
+						const calendar = IcsCalendar.parse(ics);
+						const events = calendar ? calendar.occurrences(window.from, window.to) : [];
+						if (this.rememberFetch(key, window, events)) changed = true;
+						this.lastSyncAt = Date.now();
+					} catch (error) {
+						failures++;
+						console.error("Làm: calendar fetch failed", key, error);
+						if (announce) new Notice(`Làm: ${label} — ${message(error)}`);
+					}
+				}
+			}
+
+			this.offline = failures > 0;
+			if (changed) await this.saveData(this.settings);
+			this.invalidateEvents();
+			this.renderViews();
+		} finally {
+			this.fetching = false;
+		}
+	}
+
+	/**
+	 * Keep `entry` for a server calendar, rewritten only when the fetch actually
+	 * changed something — so a steady calendar does not rewrite data.json every
+	 * few minutes.
+	 */
+	private rememberFetch(
+		key: string,
+		window: { from: string; to: string },
+		events: CalDavCacheEntry["events"],
+	): boolean {
+		const cached = this.settings.cache[key];
+		if (
+			cached &&
+			cached.from === window.from &&
+			cached.to === window.to &&
+			cached.events.length === events.length &&
+			cached.events.every((event, index) => sameOccurrence(event, events[index]))
+		) {
+			return false;
+		}
+		this.settings.cache[key] = {
+			fetchedAt: Date.now(),
+			from: window.from,
+			to: window.to,
+			events,
+		};
+		return true;
 	}
 
 	/* ---------------- calendar files ---------------- */
@@ -327,6 +588,9 @@ export default class LamPlugin extends Plugin implements LamHost {
 		const nextSettings = reconcileCalendarSettings(
 			calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars),
 			this.settings.calendars,
+			// Server calendars are keyed `caldav:…` and are not this function's
+			// business: carry them over so a vault poll never deletes one.
+			caldavSettings(this.settings.calendars),
 		);
 		if (nextSettings) this.settings.calendars = nextSettings;
 
@@ -366,7 +630,12 @@ export default class LamPlugin extends Plugin implements LamHost {
 		return calendar;
 	}
 
-	/** Expand every shown calendar file into occurrences for one window. */
+	/**
+	 * Expand every shown calendar into occurrences for one window: the `.ics`
+	 * files just parsed, and each server calendar's cache sliced to the window.
+	 * Occurrences that both sources know about are collapsed to one — see
+	 * `dedupeEvents`.
+	 */
 	private buildEvents(from: string, to: string): CalendarEvent[] {
 		const out: CalendarEvent[] = [];
 		for (const [path, file] of this.calendars) {
@@ -386,11 +655,38 @@ export default class LamPlugin extends Plugin implements LamHost {
 					calendarPath: path,
 					calendarName: name,
 					color,
+					source: "vault",
 				});
 			}
 		}
-		out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-		return out;
+
+		for (const [key, entry] of Object.entries(this.settings.cache)) {
+			const parts = caldavKeyParts(key);
+			if (!parts) continue;
+			const settings = this.settings.calendars[key];
+			if (!settings || settings.show === false) continue;
+			const name = settings.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path;
+			for (const occurrence of entry.events) {
+				if (!occursWithin(occurrence, from, to)) continue;
+				out.push({
+					uid: occurrence.uid,
+					title: occurrence.title,
+					allDay: occurrence.allDay,
+					start: occurrence.start,
+					end: occurrence.end,
+					location: occurrence.location,
+					description: occurrence.description,
+					calendarPath: key,
+					calendarName: name,
+					color: settings.color,
+					source: "caldav",
+				});
+			}
+		}
+
+		const merged = dedupeEvents(out);
+		merged.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+		return merged;
 	}
 
 	private handleVaultChange(file: TAbstractFile): void {
@@ -671,4 +967,60 @@ function isExcluded(path: string, folders: string[]): boolean {
 
 function message(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The servers stored in data.json, cleaned field by field. Anything that is not
+ * a plausible server record is skipped rather than trusted, and a missing id or
+ * interval is filled in — a hand-edited file must not break the plugin.
+ */
+function readServers(raw: unknown): CalDavServer[] {
+	if (!Array.isArray(raw)) return [];
+	const out: CalDavServer[] = [];
+	const seen = new Set<string>();
+	for (const value of raw) {
+		if (!value || typeof value !== "object") continue;
+		const entry = value as Partial<CalDavServer>;
+		const url = typeof entry.url === "string" ? entry.url.trim() : "";
+		if (url === "") continue;
+		let id = typeof entry.id === "string" ? entry.id.trim() : "";
+		if (id === "" || seen.has(id)) id = newServerId(out);
+		seen.add(id);
+		const minutes = Number(entry.refreshMinutes);
+		out.push({
+			id,
+			name: typeof entry.name === "string" && entry.name.trim() !== "" ? entry.name.trim() : url,
+			url,
+			username: typeof entry.username === "string" ? entry.username.trim() : "",
+			owner: typeof entry.owner === "string" ? entry.owner.trim() : "",
+			// Only a secret NAME is ever read back; the password itself lives in
+			// Obsidian's secret storage and nowhere else.
+			secretId: typeof entry.secretId === "string" ? entry.secretId.trim() : "",
+			refreshMinutes: Number.isFinite(minutes) && minutes >= 1 ? Math.round(minutes) : DEFAULT_REFRESH_MINUTES,
+		});
+	}
+	return out;
+}
+
+/** The cached occurrences stored in data.json, cleaned field by field. */
+function readCache(raw: unknown): Record<string, CalDavCacheEntry> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const out: Record<string, CalDavCacheEntry> = {};
+	for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+		if (!value || typeof value !== "object") continue;
+		const entry = value as Partial<CalDavCacheEntry>;
+		if (typeof entry.from !== "string" || typeof entry.to !== "string") continue;
+		if (!Array.isArray(entry.events)) continue;
+		const events = entry.events.filter(
+			(event): event is CalDavCacheEntry["events"][number] =>
+				!!event && typeof event === "object" && typeof (event as { uid?: unknown }).uid === "string",
+		);
+		out[key] = {
+			fetchedAt: typeof entry.fetchedAt === "number" ? entry.fetchedAt : 0,
+			from: entry.from,
+			to: entry.to,
+			events,
+		};
+	}
+	return out;
 }

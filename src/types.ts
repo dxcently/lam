@@ -1,22 +1,82 @@
 /** Shared types for Làm. */
 
+import type { IcsOccurrence } from "./ics";
+
 /**
  * Per-calendar settings. One `.ics` file in the calendar folder is one
- * calendar, keyed by that file's vault path.
+ * calendar, keyed by that file's vault path; one collection on a CalDAV server
+ * is one calendar too, keyed by `caldav:<server id>:<collection path>`.
  */
 export interface CalendarSettings {
 	/** CSS colour of this calendar's bar/dot. */
 	color: string;
-	/** False hides every event read from this file. */
+	/** False hides every event read from this calendar. */
 	show: boolean;
+	/**
+	 * Display name, kept for server calendars: the collection's `displayname`
+	 * at discovery time. Vault calendars are named after their file, so they
+	 * leave it unset.
+	 */
+	name?: string;
 }
 
-/** Everything persisted in data.json. Làm holds no credentials and no cache. */
+/** Which of the two sources a calendar, and every event it yields, comes from. */
+export type CalendarSource = "vault" | "caldav";
+
+/**
+ * One CalDAV server the user added. The password is deliberately absent: it
+ * lives in Obsidian's secret storage and `secretId` is only its name. An empty
+ * `servers` list means Làm never touches the network.
+ */
+export interface CalDavServer {
+	/** Stable id, also the middle segment of its calendars' keys. */
+	id: string;
+	/** Label the user sees, e.g. "Home". */
+	name: string;
+	/** Base URL, e.g. `https://radicale.example.com`. */
+	url: string;
+	/** The account used to log in. */
+	username: string;
+	/**
+	 * The principal whose calendars are listed — the path segment under the
+	 * base URL. Empty means "the username". Logging in as `magi` to read
+	 * `khoa`'s calendars is `username: magi, owner: khoa`.
+	 */
+	owner: string;
+	/** Name of the password inside Obsidian's secret storage; empty when unset. */
+	secretId: string;
+	/** How often to re-fetch this server's calendars, in minutes. */
+	refreshMinutes: number;
+}
+
+/**
+ * The last successful fetch of one server calendar. Occurrences only — no
+ * response bodies, no credentials — and rewritten only when the fetch changed
+ * something, so an offline start still shows the calendar.
+ */
+export interface CalDavCacheEntry {
+	/** When the fetch that produced this entry succeeded (ms since epoch). */
+	fetchedAt: number;
+	/** `YYYY-MM-DD` window actually requested. */
+	from: string;
+	to: string;
+	/** The occurrences that window produced, as parsed by `ical.js`. */
+	events: IcsOccurrence[];
+}
+
+/** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {
 	/** Vault folder the `.ics` files are read from; empty means the vault root. */
 	calendarFolder: string;
-	/** Per-calendar settings, keyed by the calendar file's vault path. */
+	/**
+	 * Per-calendar settings for BOTH sources — vault paths for `.ics` files,
+	 * `caldav:<server id>:<collection path>` for server calendars.
+	 */
 	calendars: Record<string, CalendarSettings>;
+	/** CalDAV servers; empty (the default) means no network requests at all. */
+	servers: CalDavServer[];
+	/** Last successful fetch per server calendar, keyed like `calendars`. */
+	cache: Record<string, CalDavCacheEntry>;
 	weekStartsMonday: boolean;
 	showDone: boolean;
 	overdueOnToday: boolean;
@@ -34,11 +94,13 @@ export interface CalendarEvent {
 	end: string;
 	location: string;
 	description: string;
-	/** Vault path of the `.ics` file this event came from. */
+	/** Vault path of the `.ics` file, or the server calendar's key. */
 	calendarPath: string;
-	/** The file name without `.ics`. */
+	/** The file name without `.ics`, or the collection's display name. */
 	calendarName: string;
 	color: string;
+	/** Which source produced it; a CalDAV copy wins when two calendars agree. */
+	source: CalendarSource;
 }
 
 /** The full panel's switcher; the sidebar shows one compact month instead. */

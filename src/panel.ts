@@ -57,6 +57,7 @@ import {
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
+	renderSyncNote,
 	showEventModal,
 	sliceSize,
 	type LamHost,
@@ -158,6 +159,7 @@ export class LamPanelView extends LamViewBase {
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
 		el(start, "span", "lam-range", this.rangeLabel());
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
+		renderSyncNote(this.host, header);
 
 		const modes = el(header, "div", "lam-modes");
 		for (const { mode, label } of MODES) {
@@ -167,7 +169,7 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		iconButton(actions, "calendar", "Today", () => this.goToday());
-		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
+		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
 	}

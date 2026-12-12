@@ -15,6 +15,7 @@ function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 		calendarPath: "02 ◇ BALTHASAR/Calendar/Personal.ics",
 		calendarName: "Personal",
 		color: "#4f7cff",
+		source: "vault",
 		...overrides,
 	};
 }

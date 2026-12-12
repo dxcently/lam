@@ -29,6 +29,7 @@ import {
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
+	renderSyncNote,
 } from "./view";
 import type { TaskInstance } from "./types";
 
@@ -99,13 +100,14 @@ export class LamSidebarView extends LamViewBase {
 	 * bottom of the pane, far from the month they act on.
 	 */
 	private renderHeader(root: HTMLElement): void {
-		const { start, actions } = headerRow(root);
+		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous month", () => this.step(-1));
 		el(start, "span", "lam-range", monthLabel(this.month));
 		iconButton(start, "chevron-right", "Next month", () => this.step(1));
+		renderSyncNote(this.host, header);
 
 		iconButton(actions, "calendar", "Today", () => this.select(todayYmd()));
-		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
+		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
