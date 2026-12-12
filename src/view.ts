@@ -9,15 +9,15 @@
  * what a day holds, and no file is read twice on their behalf.
  *
  * Everything here is DOM-level sharing on top of that: the row/chip renderers,
- * the event popover, and the base ItemView that decides "narrow" by measuring
- * the container rather than by detecting a device.
+ * the event-details modal, and the base ItemView that decides "narrow" by
+ * measuring the container rather than by detecting a device.
  *
  * Read-only: the only writes are task checkbox toggles, which go back into the
  * original line (see `main.ts`). Events are never edited, and the `.ics` files
  * are only ever read.
  */
 
-import { ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Modal, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
 	formatTime,
@@ -42,6 +42,8 @@ export const NARROW_WIDTH = 560;
 
 /** What the views and the code block need from the plugin. */
 export interface LamHost {
+	/** Obsidian's app handle — what a modal needs to open itself. */
+	app: App;
 	settings: LamData;
 	getTasks(): VaultTask[];
 	/** Every event overlapping a window, indexed by day — built once for all views. */
@@ -202,7 +204,6 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 }
 
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
-	void host;
 	const row = el(parent, "div", "lam-row lam-row-event");
 	const bar = el(row, "span", "lam-row-bar");
 	bar.style.backgroundColor = event.color;
@@ -211,7 +212,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	el(body, "span", "lam-row-title", event.title);
 	if (event.location) el(body, "span", "lam-row-meta", event.location);
 	el(row, "span", "lam-row-cal", event.calendarName);
-	row.addEventListener("click", (evt) => showEventPopover(event, evt));
+	row.addEventListener("click", () => showEventModal(host.app, event));
 }
 
 /**
@@ -266,7 +267,7 @@ export function renderDayChips(
 		if (shown >= max) break;
 		const chip = clickable(parent, "div", "lam-chip", (evt) => {
 			evt.stopPropagation();
-			showEventPopover(event, evt);
+			showEventModal(host.app, event);
 		});
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
@@ -323,68 +324,80 @@ export function renderDayMarks(
 }
 
 /* ------------------------------------------------------------------ */
-/* Event popover                                                       */
+/* Event details (a Modal)                                             */
 /* ------------------------------------------------------------------ */
 
-let activePopover: HTMLElement | null = null;
-let popoverCleanup: (() => void) | null = null;
+/**
+ * One event, in an Obsidian `Modal`: centred, with Obsidian's own close `×`, and
+ * closed by Esc, a tap outside it, or the system back button — all chrome we no
+ * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
+ *
+ * Everything in it is read-only text: the calendar colour and the title, when
+ * and where, the calendar, then the description clamped to six lines
+ * (`-webkit-line-clamp` in styles.css) with a "Show more" / "Show less" toggle
+ * that only appears when there really is more. The body scrolls when it has to;
+ * the faint note at the bottom says the one thing worth saying about the whole
+ * plugin.
+ */
+class EventModal extends Modal {
+	private readonly event: CalendarEvent;
+	private expanded = false;
 
-export function closeEventPopover(): void {
-	popoverCleanup?.();
-	popoverCleanup = null;
-	activePopover?.remove();
-	activePopover = null;
+	constructor(app: App, event: CalendarEvent) {
+		super(app);
+		this.event = event;
+	}
+
+	onOpen(): void {
+		const { contentEl, titleEl } = this;
+		// The title is drawn below, beside the calendar's own colour dot.
+		titleEl.remove();
+		contentEl.addClass("lam-modal");
+
+		const head = el(contentEl, "div", "lam-modal-head");
+		const dot = el(head, "span", "lam-dot");
+		dot.style.backgroundColor = this.event.color;
+		el(head, "span", "lam-modal-title", this.event.title);
+
+		const rows: [string, string][] = [];
+		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeLabel(this.event)]);
+		if (this.event.location) rows.push(["Where", this.event.location]);
+		rows.push(["Calendar", this.event.calendarName]);
+		for (const [label, value] of rows) {
+			const line = el(contentEl, "div", "lam-modal-row");
+			el(line, "span", "lam-modal-label", label);
+			el(line, "span", "lam-modal-value", value);
+		}
+
+		if (this.event.description.trim() !== "") this.renderDescription(contentEl);
+		el(contentEl, "div", "lam-modal-hint", "Read-only · Làm does not edit events");
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+
+	/** Plain text, clamped — never parsed as Markdown. */
+	private renderDescription(parent: HTMLElement): void {
+		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
+		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");
+		toggle.type = "button";
+		// The toggle only earns its place when the clamp actually cuts text off;
+		// that is only knowable once the modal has been laid out.
+		window.requestAnimationFrame(() => {
+			if (toggle.isConnected && desc.scrollHeight <= desc.clientHeight + 1) toggle.remove();
+		});
+		toggle.addEventListener("click", () => {
+			this.expanded = !this.expanded;
+			desc.toggleClass("is-expanded", this.expanded);
+			toggle.setText(this.expanded ? "Show less" : "Show more");
+		});
+	}
 }
 
-export function showEventPopover(event: CalendarEvent, evt: Event): void {
-	closeEventPopover();
-	const pop = document.body.createDiv("lam-popover");
-
-	const head = el(pop, "div", "lam-popover-head");
-	const dot = el(head, "span", "lam-dot");
-	dot.style.backgroundColor = event.color;
-	el(head, "span", "lam-popover-title", event.title);
-
-	const rows: [string, string][] = [];
-	rows.push(["When", event.allDay ? allDayLabel(event) : eventTimeLabel(event)]);
-	if (event.location) rows.push(["Where", event.location]);
-	rows.push(["Calendar", event.calendarName]);
-	for (const [label, value] of rows) {
-		const line = el(pop, "div", "lam-popover-row");
-		el(line, "span", "lam-popover-label", label);
-		el(line, "span", "lam-popover-value", value);
-	}
-	if (event.description) el(pop, "div", "lam-popover-desc", event.description);
-	el(pop, "div", "lam-popover-hint", "Read-only · Làm does not edit events");
-
-	// Anchored at the pointer; a keyboard activation (Enter/Space) has no
-	// coordinates, so it opens at the top-left corner of the pane instead.
-	const pointer = evt instanceof MouseEvent ? evt : null;
-	const px = pointer ? pointer.clientX : 24;
-	const py = pointer ? pointer.clientY : 24;
-	const rect = pop.getBoundingClientRect();
-	const x = Math.min(Math.max(8, px - rect.width / 2), window.innerWidth - rect.width - 8);
-	const y = Math.min(Math.max(8, py + 12), window.innerHeight - rect.height - 8);
-	pop.style.left = `${Math.max(8, x)}px`;
-	pop.style.top = `${Math.max(8, y)}px`;
-
-	activePopover = pop;
-	const onDocClick = (e: MouseEvent): void => {
-		if (activePopover && !activePopover.contains(e.target as Node)) closeEventPopover();
-	};
-	const onKey = (e: KeyboardEvent): void => {
-		if (e.key === "Escape") closeEventPopover();
-	};
-	// Defer so the click that opened the popover does not immediately close it.
-	const timer = window.setTimeout(() => {
-		document.addEventListener("click", onDocClick);
-		document.addEventListener("keydown", onKey);
-	}, 0);
-	popoverCleanup = () => {
-		window.clearTimeout(timer);
-		document.removeEventListener("click", onDocClick);
-		document.removeEventListener("keydown", onKey);
-	};
+/** Open one event's details. */
+export function showEventModal(app: App, event: CalendarEvent): void {
+	new EventModal(app, event).open();
 }
 
 function allDayLabel(event: CalendarEvent): string {
@@ -437,12 +450,13 @@ export abstract class LamViewBase extends ItemView {
 	async onClose(): Promise<void> {
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
-		closeEventPopover();
 	}
 
-	/** Re-render in place (after a refresh, a task tick or a settings change). */
+	/**
+	 * Re-render in place (after a refresh, a task tick or a settings change). An
+	 * open event modal is app-level chrome and survives this untouched.
+	 */
 	redraw(): void {
-		closeEventPopover();
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);

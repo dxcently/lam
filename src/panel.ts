@@ -57,7 +57,7 @@ import {
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
-	showEventPopover,
+	showEventModal,
 	sliceSize,
 	type LamHost,
 } from "./view";
@@ -479,7 +479,7 @@ export class LamPanelView extends LamViewBase {
 		for (const event of slice.allDay) {
 			const chip = clickable(column, "div", "lam-chip", (evt) => {
 				evt.stopPropagation();
-				showEventPopover(event, evt);
+				showEventModal(this.app, event);
 			});
 			const bar = el(chip, "span", "lam-chip-bar");
 			bar.style.backgroundColor = event.color;
@@ -515,7 +515,7 @@ export class LamPanelView extends LamViewBase {
 		const width = 100 / segment.columns;
 		const block = clickable(column, "div", "lam-segment", (evt) => {
 			evt.stopPropagation();
-			showEventPopover(segment.event, evt);
+			showEventModal(this.app, segment.event);
 		});
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;

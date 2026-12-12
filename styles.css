@@ -1069,64 +1069,104 @@
 	background: var(--text-faint);
 }
 
-/* ---------------- popover ---------------- */
+/* ---------------- event details (an Obsidian Modal) ---------------- */
 
-.lam-popover {
-	position: fixed;
-	z-index: var(--layer-popover, 50);
-	min-width: 200px;
-	max-width: 320px;
-	padding: var(--size-4-2) var(--size-4-3);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	box-shadow: var(--shadow-s);
-	font-size: var(--font-ui-smaller);
+/* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
+   chrome is Obsidian's, only the content is ours. No fills — the modal's own
+   surface is the only background, and the body scrolls when it has to. */
+.lam-modal {
+	max-height: 70vh;
+	overflow-y: auto;
+	user-select: text;
 }
 
-.lam-popover-head {
+.lam-modal-head {
 	display: flex;
-	align-items: center;
-	gap: var(--size-4-1);
+	align-items: flex-start;
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-1);
 }
 
-.lam-popover-title {
-	color: var(--text-normal);
-	font-weight: var(--font-semibold);
+/* The calendar's dot, aligned with the first line of the title. */
+.lam-modal-head .lam-dot {
+	width: 8px;
+	height: 8px;
+	margin-top: 0.5em;
 }
 
-.lam-popover-row {
+.lam-modal-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.lam-modal-row {
 	display: flex;
 	gap: var(--size-4-1);
 	padding: 1px 0;
+	font-size: var(--font-ui-small);
 }
 
-.lam-popover-label {
+.lam-modal-label {
 	flex: 0 0 56px;
 	color: var(--text-muted);
 }
 
-.lam-popover-value {
+.lam-modal-value {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
-.lam-popover-desc {
-	max-height: 160px;
-	margin-top: var(--size-4-1);
-	padding-top: var(--size-4-1);
-	overflow-y: auto;
-	border-top: 1px solid var(--background-modifier-border);
+/* The description as plain text — never parsed as Markdown — clamped to six
+   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other). */
+.lam-modal-desc {
+	display: -webkit-box;
+	margin-top: var(--size-4-2);
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 6;
 	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
 
-.lam-popover-hint {
+.lam-modal-desc.is-expanded {
+	display: block;
+	overflow: visible;
+	-webkit-line-clamp: unset;
+}
+
+/* "Show more" / "Show less" is a link, not a button: accent text, no box. */
+.lam-modal-toggle {
+	height: auto;
 	margin-top: var(--size-4-1);
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.lam-modal-toggle:hover {
+	background: none;
+	text-decoration: underline;
+}
+
+.lam-modal-hint {
+	margin-top: var(--size-4-3);
+	padding-top: var(--size-4-1);
+	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
 }
 
 /* ---------------- code block ---------------- */
