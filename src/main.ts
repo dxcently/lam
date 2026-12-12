@@ -461,6 +461,16 @@ export default class LamPlugin extends Plugin implements LamHost {
 		}
 		if (this.fetching) return;
 
+		// Servers with nothing ticked are not worth a round: this is also what
+		// keeps a freshly added, still-empty server from re-rendering every tick.
+		if (!this.settings.servers.some((server) => this.serverCalendarKeys(server).length > 0)) {
+			if (this.offline) {
+				this.offline = false;
+				this.renderViews();
+			}
+			return;
+		}
+
 		const window = this.fetchWindow(range ?? this.lastRange);
 		if (!force && !this.needsFetch(window)) return;
 
