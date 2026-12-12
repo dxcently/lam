@@ -1,18 +1,24 @@
 /* Làm — a read-only calendar that looks like part of Obsidian.
    Visual pass only: the views bring almost no chrome of their own. The pane's
-   background is inherited (never painted here), day cells have no fill, headers
-   are Obsidian's own `nav-header` markup, and the only literal colours are the
-   per-calendar ones the user picks and the red "now" line (--color-red).
-   Everything else is a theme variable — text is --text-normal / --text-muted /
-   --text-faint / --text-accent, hairlines are --background-modifier-border,
-   hover and selection are --background-modifier-hover, spacing is --size-4-* —
-   so light and dark themes both come out right. */
+   background is inherited (never painted here) and NOTHING is filled: day cells,
+   chips, agenda rows and Upcoming headings are transparent, and what separates
+   them is a hairline. A selected day is a 1px --interactive-accent box, today is
+   the accent-bold number. The only literal colours are the per-calendar ones the
+   user picks and the red "now" line (--color-red). Everything else is a theme
+   variable — text is --text-normal / --text-muted / --text-faint /
+   --text-accent, hairlines are --background-modifier-border, spacing is
+   --size-4-*, the mobile clearance is --mobile-toolbar-height — so light and
+   dark themes both come out right. */
 
 .lam-root {
 	--lam-hour-h: 44px;
 	--lam-gutter-w: 2.75rem;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
+	/* Bottom clearance under the last visible row. Off mobile the pane's own
+	   safe-area inset is all a list needs. */
+	--lam-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--lam-bottom-clear: var(--lam-safe-bottom);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -28,14 +34,22 @@
 	--lam-day-min: 4.25rem;
 }
 
-/* The mobile toolbar floats over the bottom of the pane: never let it hide the
-   last week of a month, or the end of a list. */
+/* Obsidian's mobile toolbar floats OVER the bottom of the pane: never let it
+   hide the last week of a month, the last hour of a day, or the end of a list.
+   `--mobile-toolbar-height` is the height Obsidian exposes for it (a theme may
+   override it); 96px is the fallback for when nothing does, plus the device's own
+   safe-area inset for the home bar / rounded corners. Mobile only — a desktop
+   pane has no toolbar to clear. */
 .is-mobile .lam-root {
-	padding-bottom: calc(env(safe-area-inset-bottom) + 80px);
+	--lam-bottom-clear: calc(var(--mobile-toolbar-height, 96px) + var(--lam-safe-bottom));
+	padding-bottom: var(--lam-bottom-clear);
 }
 
-/* ---------------- header (nav-header, like File explorer) ---------------- */
+/* ---------------- header (our own row, never `nav-header`) ---------------- */
 
+/* Our own header row. Deliberately NOT a native `nav-header`: on mobile
+   Obsidian relocates a `nav-header` into the mobile navbar, which strands the
+   icon buttons at the bottom of the pane instead of the row they were drawn in. */
 .lam-header {
 	display: flex;
 	flex: 0 0 auto;
@@ -46,12 +60,29 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.lam-header .nav-buttons-container {
-	gap: 0;
+/* `‹ range ›`: the arrows and the title on one line, the title taking the slack. */
+.lam-header-start {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
 }
 
-.lam-header-end {
+/* The actions sit at the right edge; on a narrow pane the mode switcher wraps to
+   a second line of its own (see `.lam-root.is-narrow .lam-modes`). */
+.lam-header-actions {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 0;
 	margin-left: auto;
+}
+
+/* Obsidian's own icon-button look, minus any fill of its own. */
+.lam-header .clickable-icon {
+	background: none;
+	box-shadow: none;
 }
 
 /* The month/year title is plain text in the header, not a button. */
@@ -65,37 +96,52 @@
 	font-weight: var(--font-semibold);
 	white-space: nowrap;
 	text-overflow: ellipsis;
+	cursor: default;
 }
 
-/* The compact segmented view switcher: no track, no shadow, only the active
-   segment carries a subtle fill. */
+/* The compact segmented view switcher: no track, no fill anywhere. The active
+   segment is accent text over an accent underline. */
 .lam-modes {
 	display: inline-flex;
-	gap: 0;
+	flex: 0 0 auto;
+	gap: var(--size-4-1);
+	margin-left: auto;
 }
 
 .lam-modes .lam-mode {
-	height: auto;
 	padding: var(--size-4-1) var(--size-4-2);
 	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	background: none;
 	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.2;
+	white-space: nowrap;
 	cursor: pointer;
 }
 
 .lam-modes .lam-mode:hover {
-	background: var(--background-modifier-hover);
+	background: none;
 	color: var(--text-normal);
 }
 
 .lam-modes .lam-mode.is-active {
-	background: var(--background-modifier-hover);
-	color: var(--text-normal);
+	border-bottom-color: var(--interactive-accent);
+	background: none;
+	color: var(--text-accent);
 	font-weight: var(--font-medium);
+}
+
+/* A phone header has no room for the switcher beside the range: it takes a line
+   of its own, under `‹ Month YYYY › [icons]`. */
+.lam-root.is-narrow .lam-modes {
+	order: 4;
+	flex: 1 1 100%;
+	justify-content: flex-start;
+	margin-left: 0;
+	overflow-x: auto;
 }
 
 .lam-body {
@@ -112,7 +158,9 @@
 	min-height: 0;
 	overflow-x: hidden;
 	overflow-y: auto;
-	padding-bottom: calc(env(safe-area-inset-bottom) + var(--size-4-4));
+	/* The pane itself already clears the mobile toolbar (`--lam-bottom-clear` on
+	   `.lam-root`); this is only the inset under the last row. */
+	padding-bottom: var(--size-4-4);
 }
 
 /* ---------------- month (one month at a time) ---------------- */
@@ -149,6 +197,22 @@
 	overflow: auto;
 }
 
+/* Narrow (a phone): the grid IS the month. Six rows of square cells — each as
+   tall as it is wide, from `aspect-ratio` on the cell — instead of stretching to
+   fill the pane. On a ~400px-wide phone a cell is ~57px, so the whole six-week
+   grid is ~6 × 57 ≈ 340px tall and the selected day's agenda gets the rest. */
+.lam-month-grid.is-square {
+	flex: 0 1 auto;
+	grid-template-rows: repeat(6, auto);
+}
+
+.lam-month-grid.is-square .lam-cell {
+	aspect-ratio: 1 / 1;
+	min-height: 0;
+}
+
+/* A cell is a surface, not a button: no fill, ever. Its edges are the grid's
+   hairlines, and hovering only strengthens them. */
 .lam-cell {
 	display: flex;
 	min-width: 0;
@@ -159,16 +223,21 @@
 	overflow: hidden;
 	border-right: 1px solid var(--background-modifier-border);
 	border-bottom: 1px solid var(--background-modifier-border);
+	background: none;
 	cursor: pointer;
 }
 
 .lam-cell:hover {
-	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
 }
 
+/* The selected day is a 1px accent box with a small radius — no fill. Every
+   side is 1px, so turning it on cannot shift the grid. */
 .lam-cell.is-selected {
+	border: 1px solid var(--interactive-accent);
 	border-radius: var(--radius-s);
-	background: var(--background-modifier-hover);
+	background: none;
+	box-shadow: none;
 }
 
 .lam-cell.is-outside .lam-day-num {
@@ -206,17 +275,17 @@
 	overflow: hidden;
 }
 
+/* One item in a day: a colour bar and text on nothing at all. */
 .lam-chip {
 	display: flex;
 	align-items: center;
 	gap: var(--size-2-1);
 	width: 100%;
-	height: auto;
 	padding: 0 var(--size-2-1);
 	overflow: hidden;
 	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
+	border-radius: 0;
+	background: none;
 	box-shadow: none;
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
@@ -226,7 +295,8 @@
 }
 
 .lam-chip:hover {
-	background: var(--background-modifier-hover);
+	background: none;
+	color: var(--text-accent);
 }
 
 .lam-chip-bar {
@@ -275,7 +345,7 @@
 	align-self: flex-start;
 	padding: 0 var(--size-2-1);
 	border: 0;
-	background: transparent;
+	background: none;
 	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -284,6 +354,21 @@
 
 .lam-more:hover {
 	color: var(--text-normal);
+}
+
+/* Everything clickable here is a `role="button"` element rather than a
+   `<button>` (so no theme button skin can land on a calendar surface), which
+   means the focus ring is ours to draw. */
+.lam-cell:focus-visible,
+.lam-chip:focus-visible,
+.lam-more:focus-visible,
+.lam-mode:focus-visible,
+.lam-mini-day:focus-visible,
+.lam-year-title:focus-visible,
+.lam-segment:focus-visible,
+.lam-upcoming-day-label:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
 }
 
 /* A day's marks: dots for events, rings for tasks, small and close together,
@@ -332,6 +417,18 @@
 	border-top: 1px solid var(--background-modifier-border);
 }
 
+/* Narrow: the agenda under the square grid takes whatever height is left and
+   scrolls inside itself when the day is long — the month stays put. */
+.lam-root.is-narrow .lam-day-detail {
+	flex: 1 1 0;
+	min-height: 0;
+	max-height: none;
+}
+
+.lam-root.is-narrow .lam-month {
+	flex: 0 1 auto;
+}
+
 .lam-day-detail.is-empty {
 	display: none;
 }
@@ -360,15 +457,16 @@
 	flex-direction: column;
 }
 
-/* A plain row, like one `tree-item-self` line: no box, no fill, a hover tint
-   and a thin calendar-colour bar on the left. */
+/* A plain row, like one `tree-item-self` line: no box, no fill. Rows are
+   separated by a hairline, and the thin calendar-colour bar sits on the left. */
 .lam-row {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-1);
 	min-height: 22px;
 	padding: var(--size-4-1) var(--size-4-2);
-	border-radius: var(--radius-s);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: none;
 }
 
 .lam-row-event,
@@ -376,8 +474,18 @@
 	cursor: pointer;
 }
 
+.lam-row:last-child {
+	border-bottom: 0;
+}
+
+/* Hover is a colour change, never a grey wash. */
 .lam-row:hover {
-	background: var(--background-modifier-hover);
+	background: none;
+}
+
+.lam-row-event:hover .lam-row-title,
+.lam-row-task:hover .lam-row-title {
+	color: var(--text-accent);
 }
 
 .lam-row-bar {
@@ -477,6 +585,9 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
+	/* Same rule as `.lam-scroll`: the pane clears the mobile toolbar, the scroll
+	   box only adds the inset under the last hour. */
+	padding-bottom: var(--size-4-4);
 }
 
 /* The content is as wide as its columns; when they do not fit, it scrolls.
@@ -634,8 +745,8 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/* A timed event: a thin calendar-colour bar on the left, and the same subtle
-   fill as a hovered row so it stays readable over the hour lines. */
+/* A timed event: an outlined block with a thin calendar-colour bar on the left —
+   a hairline, not a fill, so it reads over the hour lines without a grey wash. */
 .lam-segment {
 	position: absolute;
 	display: flex;
@@ -645,10 +756,10 @@
 	min-width: 0;
 	padding: 1px var(--size-4-1);
 	overflow: hidden;
-	border: 0;
+	border: 1px solid var(--background-modifier-border);
 	border-left: 3px solid var(--interactive-accent);
 	border-radius: var(--radius-s);
-	background: var(--background-modifier-hover);
+	background: none;
 	box-shadow: none;
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
@@ -658,7 +769,8 @@
 }
 
 .lam-segment:hover {
-	background: var(--background-modifier-active-hover);
+	background: none;
+	border-color: var(--interactive-accent);
 }
 
 .lam-segment-time {
@@ -711,7 +823,7 @@
 	flex: 0 0 auto;
 }
 
-/* No grid lines at all in the mini-month: the numbers and dots carry it. */
+/* The mini-month is hairlines only — one under each week, none around the box. */
 .lam-compact-grid {
 	flex: 0 0 auto;
 	grid-template-rows: repeat(6, minmax(28px, auto));
@@ -726,21 +838,38 @@
 	align-items: center;
 	justify-content: flex-start;
 	gap: 0;
-	height: auto;
 	min-height: 28px;
 	padding: var(--size-2-1);
 	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
+	/* One hairline under each week; the last week ends on nothing. */
+	border-bottom: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	background: none;
 	box-shadow: none;
 	color: var(--text-normal);
 	font: inherit;
 	cursor: pointer;
 }
 
-/* A selected day is a hovered nav item: a tint and a small radius, no outline. */
+.lam-compact-grid .lam-compact-cell:nth-last-child(-n + 7) {
+	border-bottom: 0;
+}
+
+.lam-compact-cell:hover {
+	box-shadow: none;
+	color: var(--text-normal);
+}
+
+/* The selected day is a 1px accent box, never a tint. */
 .lam-compact-cell.is-selected {
-	background: var(--background-modifier-hover);
+	border: 1px solid var(--interactive-accent);
+	border-radius: var(--radius-s);
+	background: none;
+}
+
+.lam-compact-cell.is-selected .lam-day-num {
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
 }
 
 .lam-compact-cell .lam-day-num {
@@ -779,17 +908,18 @@
 	padding: 0;
 }
 
+/* An Upcoming day heading is plain small muted text over one hairline. */
 .lam-upcoming-head {
 	display: flex;
 	align-items: center;
+	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/* The Upcoming day label is a sub-heading that happens to be clickable. */
 .lam-upcoming-day-label {
 	padding: var(--size-4-1) var(--size-4-2);
 	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
+	border-radius: 0;
+	background: none;
 	box-shadow: none;
 	color: var(--text-muted);
 	font: inherit;
@@ -800,7 +930,7 @@
 }
 
 .lam-upcoming-day-label:hover {
-	background: var(--background-modifier-hover);
+	background: none;
 	color: var(--text-normal);
 }
 
@@ -811,10 +941,16 @@
 	overflow: hidden;
 }
 
-/* Chips in the list line up with the heading above them; their hover fill still
-   spans the whole row, like a native tree item. */
+/* Items line up with the heading above them and are separated by the same
+   hairline the heading ends on — no fills, no boxes. */
 .lam-upcoming-items .lam-chip {
 	padding: 0 var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+}
+
+.lam-upcoming-items .lam-chip:last-child {
+	border-bottom: 0;
 }
 
 /* ---------------- year: all twelve months at once ---------------- */
@@ -893,7 +1029,9 @@
 }
 
 .lam-mini-day:hover {
-	background: var(--background-modifier-hover);
+	background: none;
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+	border-radius: var(--radius-s);
 }
 
 .lam-mini-day.is-outside {
@@ -931,64 +1069,104 @@
 	background: var(--text-faint);
 }
 
-/* ---------------- popover ---------------- */
+/* ---------------- event details (an Obsidian Modal) ---------------- */
 
-.lam-popover {
-	position: fixed;
-	z-index: var(--layer-popover, 50);
-	min-width: 200px;
-	max-width: 320px;
-	padding: var(--size-4-2) var(--size-4-3);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	box-shadow: var(--shadow-s);
-	font-size: var(--font-ui-smaller);
+/* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
+   chrome is Obsidian's, only the content is ours. No fills — the modal's own
+   surface is the only background, and the body scrolls when it has to. */
+.lam-modal {
+	max-height: 70vh;
+	overflow-y: auto;
+	user-select: text;
 }
 
-.lam-popover-head {
+.lam-modal-head {
 	display: flex;
-	align-items: center;
-	gap: var(--size-4-1);
+	align-items: flex-start;
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-1);
 }
 
-.lam-popover-title {
-	color: var(--text-normal);
-	font-weight: var(--font-semibold);
+/* The calendar's dot, aligned with the first line of the title. */
+.lam-modal-head .lam-dot {
+	width: 8px;
+	height: 8px;
+	margin-top: 0.5em;
 }
 
-.lam-popover-row {
+.lam-modal-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.lam-modal-row {
 	display: flex;
 	gap: var(--size-4-1);
 	padding: 1px 0;
+	font-size: var(--font-ui-small);
 }
 
-.lam-popover-label {
+.lam-modal-label {
 	flex: 0 0 56px;
 	color: var(--text-muted);
 }
 
-.lam-popover-value {
+.lam-modal-value {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
-.lam-popover-desc {
-	max-height: 160px;
-	margin-top: var(--size-4-1);
-	padding-top: var(--size-4-1);
-	overflow-y: auto;
-	border-top: 1px solid var(--background-modifier-border);
+/* The description as plain text — never parsed as Markdown — clamped to six
+   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other). */
+.lam-modal-desc {
+	display: -webkit-box;
+	margin-top: var(--size-4-2);
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 6;
 	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
 
-.lam-popover-hint {
+.lam-modal-desc.is-expanded {
+	display: block;
+	overflow: visible;
+	-webkit-line-clamp: unset;
+}
+
+/* "Show more" / "Show less" is a link, not a button: accent text, no box. */
+.lam-modal-toggle {
+	height: auto;
 	margin-top: var(--size-4-1);
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.lam-modal-toggle:hover {
+	background: none;
+	text-decoration: underline;
+}
+
+.lam-modal-hint {
+	margin-top: var(--size-4-3);
+	padding-top: var(--size-4-1);
+	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
 }
 
 /* ---------------- code block ---------------- */

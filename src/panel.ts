@@ -16,11 +16,14 @@
  *   - Agenda is unchanged: the next 30 days grouped by day, empty days skipped.
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
- * by device detection, so a narrow panel behaves like a phone.
+ * by device detection, so a narrow panel behaves like a phone: month cells are
+ * square (height from the cell's width), a day's agenda takes the height left
+ * below the grid and scrolls on its own.
  *
- * The header is the native `nav-header` — arrows and a Today icon on the left,
- * the range as plain text, the view switcher as a compact segmented control on
- * the right — and every grid is flat: hairlines between days, no fills.
+ * The header is ours, not a native `nav-header` (Obsidian moves one of those
+ * into the mobile navbar): arrows and the range on the left, the view switcher
+ * as a compact segmented control and the Today/reload icons on the right — and
+ * every grid is flat: hairlines between days, no fills.
  */
 
 import { WorkspaceLeaf } from "obsidian";
@@ -46,14 +49,15 @@ import {
 	LamViewBase,
 	MAX_DAY_MARKS,
 	VIEW_TYPE_LAM_PANEL,
+	clickable,
 	el,
 	formatRange,
+	headerRow,
 	iconButton,
-	navButtons,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
-	showEventPopover,
+	showEventModal,
 	sliceSize,
 	type LamHost,
 } from "./view";
@@ -142,24 +146,27 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
-	/** The same native `nav-header` the sidebar uses, plus the view switcher. */
+	/**
+	 * Our own header row, not a native `nav-header`: on mobile Obsidian moves a
+	 * `nav-header`'s buttons into the mobile navbar, which would leave the row
+	 * here empty and the actions somewhere else. `‹ range ›` on the left, the
+	 * mode switcher and the icons on the right (the switcher wraps to a second
+	 * line on a narrow pane).
+	 */
 	private renderHeader(root: HTMLElement): void {
-		const header = el(root, "div", "nav-header lam-header");
-		const nav = navButtons(header);
-		iconButton(nav, "chevron-left", "Previous", () => this.step(-1));
-		iconButton(nav, "chevron-right", "Next", () => this.step(1));
-		iconButton(nav, "calendar", "Today", () => this.goToday());
-		el(header, "div", "lam-range", this.rangeLabel());
+		const { header, start, actions } = headerRow(root);
+		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
+		el(start, "span", "lam-range", this.rangeLabel());
+		iconButton(start, "chevron-right", "Next", () => this.step(1));
 
-		const actions = navButtons(header, "lam-header-end");
-		const modes = el(actions, "div", "lam-modes");
+		const modes = el(header, "div", "lam-modes");
 		for (const { mode, label } of MODES) {
-			const button = el(modes, "button", "lam-mode", label);
-			button.type = "button";
+			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), label);
 			button.toggleClass("is-active", this.mode === mode);
 			button.setAttribute("aria-pressed", String(this.mode === mode));
-			button.addEventListener("click", () => this.setMode(mode));
 		}
+
+		iconButton(actions, "calendar", "Today", () => this.goToday());
 		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
 			void this.host.refreshCalendars();
 		});
@@ -253,7 +260,10 @@ export class LamPanelView extends LamViewBase {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
-		const grid = el(wrap, "div", "lam-month-grid");
+		// Narrow: square cells sized from the column width (CSS `aspect-ratio`), so
+		// the six weeks are about six cell-widths tall and the day's agenda below
+		// gets the rest of the pane. Wide: the grid fills the pane as before.
+		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
 		for (const day of monthGrid(month, this.host.settings.weekStartsMonday)) {
 			this.renderMonthCell(grid, day, month, events, tasks);
 		}
@@ -359,10 +369,8 @@ export class LamPanelView extends LamViewBase {
 			const ym = `${year}-${pad2(index + 1)}`;
 			const box = el(grid, "div", "lam-year-month");
 
-			const title = el(box, "button", "lam-year-title", monthLabel(ym));
-			title.type = "button";
+			const title = clickable(box, "div", "lam-year-title", () => this.openMonth(ym), monthLabel(ym));
 			title.title = `Open ${monthLabel(ym)}`;
-			title.addEventListener("click", () => this.openMonth(ym));
 
 			const weekdays = el(box, "div", "lam-mini-weekdays");
 			for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
@@ -384,8 +392,7 @@ export class LamPanelView extends LamViewBase {
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
 	): void {
-		const cell = el(parent, "button", "lam-mini-day");
-		cell.type = "button";
+		const cell = clickable(parent, "div", "lam-mini-day", () => this.openDay(day));
 		cell.toggleClass("is-outside", monthKey(day) !== ym);
 		cell.toggleClass("is-today", day === todayYmd());
 		el(cell, "span", "lam-mini-day-num", String(Number(day.slice(8, 10))));
@@ -404,7 +411,6 @@ export class LamPanelView extends LamViewBase {
 			el(dots, "span", "lam-mini-ring").toggleClass("is-done", isDone(instance.task));
 			shown++;
 		}
-		cell.addEventListener("click", () => this.openDay(day));
 	}
 
 	/* ---------------- week / day: one 24-hour grid, always ---------------- */
@@ -471,15 +477,13 @@ export class LamPanelView extends LamViewBase {
 	): void {
 		const slice = daySlice(day, events, tasks);
 		for (const event of slice.allDay) {
-			const chip = el(column, "button", "lam-chip");
-			chip.type = "button";
+			const chip = clickable(column, "div", "lam-chip", (evt) => {
+				evt.stopPropagation();
+				showEventModal(this.app, event);
+			});
 			const bar = el(chip, "span", "lam-chip-bar");
 			bar.style.backgroundColor = event.color;
 			el(chip, "span", "lam-chip-title", event.title);
-			chip.addEventListener("click", (evt) => {
-				evt.stopPropagation();
-				showEventPopover(event, evt);
-			});
 		}
 		for (const instance of slice.tasks) {
 			const row = el(column, "div", "lam-strip-task");
@@ -509,8 +513,10 @@ export class LamPanelView extends LamViewBase {
 		const top = (segment.start / 60) * HOUR_HEIGHT;
 		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
 		const width = 100 / segment.columns;
-		const block = el(column, "button", "lam-segment");
-		block.type = "button";
+		const block = clickable(column, "div", "lam-segment", (evt) => {
+			evt.stopPropagation();
+			showEventModal(this.app, segment.event);
+		});
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;
 		block.style.left = `calc(${segment.column * width}% + 1px)`;
@@ -520,10 +526,6 @@ export class LamPanelView extends LamViewBase {
 		const time = el(block, "span", "lam-segment-time", formatTime(segment.event.start));
 		if (segment.continuesBefore) time.setText("↦");
 		el(block, "span", "lam-segment-title", segment.event.title);
-		block.addEventListener("click", (evt) => {
-			evt.stopPropagation();
-			showEventPopover(segment.event, evt);
-		});
 	}
 
 	/** The red "now" line, on today's column only. */

@@ -6,9 +6,11 @@
  * it: it never opens the full panel and never moves it. The full calendar lives
  * in `panel.ts` and is one header button away.
  *
- * Visually it is meant to disappear into Obsidian: the header is Obsidian's own
- * `nav-header` markup (icon buttons, the month as plain text), cells have no
- * fill, and the only mark on a day is its number plus at most three small dots.
+ * Visually it is meant to disappear into Obsidian: one header row we draw
+ * ourselves (`‹ month ›` plus icons, never a native `nav-header` — Obsidian
+ * moves those into the mobile navbar), cells and rows with NO fills (hairlines
+ * only, a selected day is an accent hairline box), and the only mark on a day is
+ * its number plus at most three small dots.
  *
  * Events and tasks come from the plugin's single data layer (`LamHost`), so
  * this view and the panel show the same thing for the same day.
@@ -19,10 +21,11 @@ import { daySlice, upcomingDays, type EventIndex } from "./model";
 import {
 	VIEW_TYPE_LAM,
 	LamViewBase,
+	clickable,
 	compactDayLabel,
 	el,
+	headerRow,
 	iconButton,
-	navButtons,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
@@ -81,8 +84,7 @@ export class LamSidebarView extends LamViewBase {
 		for (const day of days) {
 			const group = el(upcoming, "div", "lam-upcoming-day");
 			const head = el(group, "div", "lam-upcoming-head");
-			const label = el(head, "button", "lam-upcoming-day-label", compactDayLabel(day));
-			label.addEventListener("click", () => this.select(day));
+			clickable(head, "div", "lam-upcoming-day-label", () => this.select(day), compactDayLabel(day));
 			const list = el(group, "div", "lam-upcoming-items");
 			renderDayChips(this.host, list, daySlice(day, events, tasks), Number.POSITIVE_INFINITY);
 		}
@@ -91,18 +93,18 @@ export class LamSidebarView extends LamViewBase {
 	/* ---------------- header ---------------- */
 
 	/**
-	 * A native pane header: Obsidian's own `nav-header` markup, icon buttons in
-	 * `nav-buttons-container`, and the month as plain text. No bespoke buttons.
+	 * One row we draw ourselves: `‹ Month YYYY ›` on the left, the actions on the
+	 * right. Deliberately not a native `nav-header` — on mobile Obsidian relocates
+	 * a `nav-header` into the mobile navbar, which strands the icon buttons at the
+	 * bottom of the pane, far from the month they act on.
 	 */
 	private renderHeader(root: HTMLElement): void {
-		const header = el(root, "div", "nav-header lam-header");
-		const nav = navButtons(header);
-		iconButton(nav, "chevron-left", "Previous month", () => this.step(-1));
-		iconButton(nav, "chevron-right", "Next month", () => this.step(1));
-		iconButton(nav, "calendar", "Today", () => this.select(todayYmd()));
-		el(header, "div", "lam-range", monthLabel(this.month));
+		const { start, actions } = headerRow(root);
+		iconButton(start, "chevron-left", "Previous month", () => this.step(-1));
+		el(start, "span", "lam-range", monthLabel(this.month));
+		iconButton(start, "chevron-right", "Next month", () => this.step(1));
 
-		const actions = navButtons(header, "lam-header-end");
+		iconButton(actions, "calendar", "Today", () => this.select(todayYmd()));
 		iconButton(actions, "refresh-cw", "Reload calendar files", () => {
 			void this.host.refreshCalendars();
 		});
@@ -132,7 +134,7 @@ export class LamSidebarView extends LamViewBase {
 
 		const grid = el(parent, "div", "lam-month-grid lam-compact-grid");
 		for (const day of monthGrid(this.month, this.host.settings.weekStartsMonday)) {
-			const cell = el(grid, "button", "lam-cell lam-compact-cell");
+			const cell = clickable(grid, "div", "lam-cell lam-compact-cell", () => this.select(day));
 			cell.dataset.day = day;
 			cell.toggleClass("is-outside", monthKey(day) !== this.month);
 			cell.toggleClass("is-today", day === todayYmd());
@@ -146,7 +148,6 @@ export class LamSidebarView extends LamViewBase {
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks);
 
 			// Tapping a day ONLY changes the agenda below it.
-			cell.addEventListener("click", () => this.select(day));
 		}
 	}
 

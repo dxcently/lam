@@ -81,23 +81,25 @@ everything immediately.
 
 The right-sidebar pane is meant to be open all day: a single month grid (never a
 continuous scroll), then the selected day's agenda and an **Upcoming** list.
-The header is Obsidian's own `nav-header`, so it sits where a native pane's
-header sits: `‹` `›` (also a **calendar** icon for Today), the month as plain
-text, then the reload and **open full calendar** icons.
+The header is one row we draw ourselves — deliberately **not** Obsidian's native
+`nav-header`, because on mobile Obsidian relocates those buttons into the mobile
+navbar and strands them at the bottom of the pane. It reads `‹ Month YYYY ›` on
+the left, with the Today, reload and **open full calendar** icons on the right.
 
 - `‹ ›` step one month at a time; the calendar icon jumps back to today.
 - A day shows at most three small marks under its number: a coloured dot per
   event (in its calendar's colour) and a ring per task. Nothing else is drawn —
   no fills, no `+N`.
-- Today is its day number in the accent colour and bold. The selected day is
-  tinted like a hovered nav item.
+- Today is its day number in the accent colour and bold. The selected day is a
+  1px accent outline, never a tinted block.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's events (time + title, with the calendar's colour
   bar, the location on a second line) followed by its tasks as tickable
   checkboxes, using the same overdue rule as everywhere else. Then **Upcoming**
   lists the next 7 days after the selected day that actually have something on
-  them.
+  them. Both lists are plain rows separated by hairlines, with the calendar's
+  thin colour bar on the left.
 - The **open full calendar** icon in the header opens the full panel.
 
 ### Full panel — a tab in the main area
@@ -113,8 +115,11 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
   A wide cell lists up to three events (time + title, calendar colour bar) plus
   `+N more`; tapping any of them opens that day's agenda under the grid. On a
-  narrow pane a cell shows dots for events and rings for tasks under the day
-  number instead.
+  narrow pane (a phone) the cells turn **square** — each one as tall as it is
+  wide, so the six-week grid is about six cell-widths tall instead of stretched
+  down the pane — and a cell shows dots for events and rings for tasks under the
+  day number. The selected day's agenda then takes the height that is left below
+  the grid and scrolls inside itself when the day is long.
 - **Week** / **Day** — a real 24-hour time grid: hour labels in a left gutter,
   hour lines, events placed and sized from their start and end, overlapping
   events side by side, the all-day events and tasks in a strip on top, and a red
@@ -127,16 +132,33 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   files. The view switcher is a compact segmented control in the same header.
 
 The two views carry almost no chrome of their own, so they look native in light
-and dark themes alike: the pane's background is inherited (never painted), day
-cells have no fill, the full panel's grids are separated by single
-`--background-modifier-border` hairlines and the sidebar's mini-month has none
-at all. Text uses `--text-normal` / `--text-muted` / `--text-faint`, today is the
-accent-coloured bold day number, selection and hover are
-`--background-modifier-hover`, and agenda rows are plain hoverable rows with a
-thin calendar-colour bar — no boxes, pills or filled backgrounds. The only
-literal colours are the per-calendar colours you pick and the red "now" line.
-On mobile the views keep enough bottom padding that the toolbar never covers the
-last week.
+and dark themes alike: the pane's background is inherited (never painted), and
+**nothing is filled** — day cells, chips, agenda rows, Upcoming headings and the
+view switcher are all transparent, because they are plain elements rather than
+`<button>`s (a theme's button skin cannot leak onto a calendar cell). What
+separates things is a hairline: the full panel's grids use single
+`--background-modifier-border` lines, the sidebar's mini-month one line under
+each week. Text uses `--text-normal` / `--text-muted` / `--text-faint`, today is
+the accent-coloured bold day number, the selected day is a 1px
+`--interactive-accent` box and the active view is accent text over an accent
+underline. Rows keep the thin calendar-colour bar and answer a hover with a
+colour change, not a grey wash. The only literal colours are the per-calendar
+colours you pick and the red "now" line.
+
+On mobile the views clear Obsidian's floating toolbar at the bottom:
+`--mobile-toolbar-height` (96px when the theme exposes nothing) plus
+`env(safe-area-inset-bottom)`, applied to the pane, the sidebar and the
+Agenda / Week / Day views alike, so the toolbar never covers the last week, the
+last hour or the end of a list.
+
+### Event details
+
+Tapping an event anywhere — a month chip, an agenda row, a Week/Day block, the
+all-day strip — opens an Obsidian **modal**: the calendar's dot and the title,
+**When**, **Where** (when there is one), the calendar, then the description as
+plain text clamped to six lines with a **Show more** / **Show less** toggle. It
+closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the
+system back button. A faint line at the bottom says it is read-only.
 
 ### ```lam``` code block
 
