@@ -73,16 +73,42 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
- * The button strip of a native pane header (`nav-buttons-container`). One per
- * group: arrows on the left, actions on the right, exactly like File explorer.
+ * A clickable element that is NOT a `<button>`.
+ *
+ * Themes style bare buttons — fills, borders, sometimes decorations on `::after`
+ * — and a calendar cell, a chip or a list row must never pick any of that up: a
+ * day cell is a surface, not a button. These carry `role="button"`, `tabindex`
+ * and the keyboard contract (`Enter` / `Space`) instead, so they still behave
+ * like one for the keyboard and for assistive tech, on a transparent box.
  */
-export function navButtons(parent: HTMLElement, cls?: string): HTMLElement {
-	return el(parent, "div", cls ? `nav-buttons-container ${cls}` : "nav-buttons-container");
+export function clickable<K extends keyof HTMLElementTagNameMap>(
+	parent: HTMLElement,
+	tag: K,
+	cls: string,
+	onActivate: (evt: Event) => void,
+	text?: string,
+): HTMLElementTagNameMap[K] {
+	const node = el(parent, tag, cls, text);
+	const target: HTMLElement = node;
+	target.setAttribute("role", "button");
+	target.tabIndex = 0;
+	target.addEventListener("click", (evt) => onActivate(evt));
+	target.addEventListener("keydown", (evt) => {
+		if (evt.key !== "Enter" && evt.key !== " ") return;
+		evt.preventDefault();
+		onActivate(evt);
+	});
+	return node;
 }
 
-/** An icon-only button in Obsidian's own header style (`clickable-icon nav-action-button`). */
+/**
+ * An icon button in Obsidian's own icon style (`clickable-icon`). Deliberately
+ * NOT `nav-header` / `nav-buttons-container`: on mobile Obsidian relocates a
+ * native `nav-header` into the mobile navbar, which would put these buttons
+ * somewhere else than the row they were drawn in.
+ */
 export function iconButton(parent: HTMLElement, icon: string, title: string, onClick: () => void): HTMLButtonElement {
-	const button = el(parent, "button", "clickable-icon nav-action-button");
+	const button = el(parent, "button", "clickable-icon");
 	button.type = "button";
 	button.setAttribute("aria-label", title);
 	button.title = title;
@@ -92,6 +118,22 @@ export function iconButton(parent: HTMLElement, icon: string, title: string, onC
 		onClick();
 	});
 	return button;
+}
+
+/**
+ * The header row both views draw themselves: `‹ range ›` on the left, the
+ * actions on the right, one row. Returns all three boxes so the caller can fill
+ * them — the panel puts the mode switcher between them.
+ */
+export function headerRow(parent: HTMLElement): {
+	header: HTMLElement;
+	start: HTMLElement;
+	actions: HTMLElement;
+} {
+	const header = el(parent, "div", "lam-header");
+	const start = el(header, "div", "lam-header-start");
+	const actions = el(header, "div", "lam-header-actions");
+	return { header, start, actions };
 }
 
 export function formatRange(from: string, to: string): string {
@@ -222,37 +264,34 @@ export function renderDayChips(
 	let shown = 0;
 	for (const event of [...slice.allDay, ...slice.timed]) {
 		if (shown >= max) break;
-		const chip = el(parent, "button", "lam-chip");
+		const chip = clickable(parent, "div", "lam-chip", (evt) => {
+			evt.stopPropagation();
+			showEventPopover(event, evt);
+		});
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
 		el(chip, "span", "lam-chip-title", event.title);
-		chip.addEventListener("click", (evt) => {
-			evt.stopPropagation();
-			showEventPopover(event, evt);
-		});
 		shown++;
 	}
 	for (const instance of slice.tasks) {
 		if (shown >= max) break;
-		const chip = el(parent, "button", "lam-chip lam-chip-task");
+		const chip = clickable(parent, "div", "lam-chip lam-chip-task", (evt) => {
+			evt.stopPropagation();
+			void host.openTask(instance.task);
+		});
 		el(chip, "span", "lam-box").toggleClass("is-done", isDone(instance.task));
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
 		chip.toggleClass("is-overdue", instance.overdue);
-		chip.addEventListener("click", (evt) => {
-			evt.stopPropagation();
-			void host.openTask(instance.task);
-		});
 		shown++;
 	}
 	const count = sliceSize(slice);
 	if (onMore && count > shown) {
-		const more = el(parent, "button", "lam-more", `+${count - shown} more`);
-		more.addEventListener("click", (evt) => {
+		clickable(parent, "div", "lam-more", (evt) => {
 			evt.stopPropagation();
 			onMore();
-		});
+		}, `+${count - shown} more`);
 	}
 }
 
@@ -297,7 +336,7 @@ export function closeEventPopover(): void {
 	activePopover = null;
 }
 
-export function showEventPopover(event: CalendarEvent, evt: MouseEvent): void {
+export function showEventPopover(event: CalendarEvent, evt: Event): void {
 	closeEventPopover();
 	const pop = document.body.createDiv("lam-popover");
 
@@ -318,9 +357,14 @@ export function showEventPopover(event: CalendarEvent, evt: MouseEvent): void {
 	if (event.description) el(pop, "div", "lam-popover-desc", event.description);
 	el(pop, "div", "lam-popover-hint", "Read-only · Làm does not edit events");
 
+	// Anchored at the pointer; a keyboard activation (Enter/Space) has no
+	// coordinates, so it opens at the top-left corner of the pane instead.
+	const pointer = evt instanceof MouseEvent ? evt : null;
+	const px = pointer ? pointer.clientX : 24;
+	const py = pointer ? pointer.clientY : 24;
 	const rect = pop.getBoundingClientRect();
-	const x = Math.min(Math.max(8, evt.clientX - rect.width / 2), window.innerWidth - rect.width - 8);
-	const y = Math.min(Math.max(8, evt.clientY + 12), window.innerHeight - rect.height - 8);
+	const x = Math.min(Math.max(8, px - rect.width / 2), window.innerWidth - rect.width - 8);
+	const y = Math.min(Math.max(8, py + 12), window.innerHeight - rect.height - 8);
 	pop.style.left = `${Math.max(8, x)}px`;
 	pop.style.top = `${Math.max(8, y)}px`;
 
