@@ -557,10 +557,23 @@
 	display: none;
 }
 
-/* ---------------- day rows (agenda, detail, code block) ---------------- */
+/* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
+
+/*
+ * One row per item, one line each, like an Org agenda entry (0.6.8):
+ *
+ *   [ ] 14:00-15:00 [A] Call the plumber ...            Note · Due today
+ *
+ * Columns from the left: the marker (a task checkbox, or empty for an event),
+ * the time (events), the priority letter (tasks), the title, then the source and
+ * the "when" label pushed to the right. No calendar colour bar and no dots: the
+ * source name carries the calendar.
+ *
+ * Rows are separated by a hairline and hover with the theme's own hover wash.
+ */
 
 /* A day heading reads like the "Unlinked mentions" heading in Backlinks:
-   small, muted, nothing around it. */
+   small, muted, nothing around it. Today's is the one accent text in the list. */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -572,7 +585,7 @@
 }
 
 .lam-heading-today {
-	color: var(--text-muted);
+	color: var(--text-accent);
 	font-weight: var(--font-normal);
 }
 
@@ -581,13 +594,12 @@
 	flex-direction: column;
 }
 
-/* A plain row, like one `tree-item-self` line: no box, no fill. Rows are
-   separated by a hairline, and the thin calendar-colour bar sits on the left. */
+/* A plain row, like one `tree-item-self` line: no box, no fill of its own. */
 .lam-row {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-1);
-	min-height: 22px;
+	min-height: 24px;
 	padding: var(--size-4-1) var(--size-4-2);
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: none;
@@ -602,9 +614,8 @@
 	border-bottom: 0;
 }
 
-/* Hover is a colour change, never a grey wash. */
 .lam-row:hover {
-	background: none;
+	background: var(--background-modifier-hover);
 }
 
 .lam-row-event:hover .lam-row-title,
@@ -612,29 +623,90 @@
 	color: var(--text-accent);
 }
 
-.lam-row-bar {
-	flex: 0 0 3px;
-	align-self: stretch;
+/* The marker column: one fixed width for every row, so titles line up whether
+   the marker is a checkbox or the empty box an event leaves. */
+.lam-row-marker {
+	position: relative;
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 1.5em;
+	height: 1.5em;
+}
+
+.lam-row-marker .task-list-item-checkbox,
+.lam-row-marker .lam-check {
+	margin: 0;
+	cursor: pointer;
+}
+
+/* A projected 🔁 occurrence is not tickable, and its box says so. */
+.lam-row-marker.is-projected .task-list-item-checkbox {
+	cursor: default;
+	opacity: 0.5;
+}
+
+/*
+ * Lam's own glyphs, for the states a theme often leaves as a bare tick.
+ *
+ * The marker carries `data-task-type`, so the glyph follows what the character
+ * MEANS rather than which character it is — a custom "Waiting" symbol still gets
+ * the in-progress glyph. To do keeps the theme's empty box (it is unchecked);
+ * done keeps the theme's tick (it is checked). In progress and cancelled hide
+ * the theme's tick and draw Lam's own mark in theme colours.
+ */
+.lam-row-marker[data-task-type="IN_PROGRESS"] .task-list-item-checkbox,
+.lam-row-marker[data-task-type="CANCELLED"] .task-list-item-checkbox {
+	background-image: none;
+	background-color: transparent;
+}
+
+.lam-row-marker[data-task-type="IN_PROGRESS"]::after,
+.lam-row-marker[data-task-type="CANCELLED"]::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	pointer-events: none;
+}
+
+/* In progress: a half-filled box. */
+.lam-row-marker[data-task-type="IN_PROGRESS"]::after {
+	width: calc(var(--checkbox-size, 16px) * 0.62);
+	height: calc(var(--checkbox-size, 16px) * 0.62);
+	border-radius: 2px;
+	background: linear-gradient(to right, var(--text-muted) 50%, transparent 50%);
+}
+
+/* Cancelled: a dash across the box. */
+.lam-row-marker[data-task-type="CANCELLED"]::after {
+	width: calc(var(--checkbox-size, 16px) * 0.6);
+	height: 2px;
 	border-radius: 1px;
 	background: var(--text-muted);
 }
 
+/* The time column, events only. */
 .lam-row-time {
 	flex: 0 0 auto;
-	min-width: 2.75rem;
+	min-width: 4.5rem;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 }
 
-.lam-row-body {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	min-width: 0;
+/* The priority column, tasks only: Org's `[A]`/`[B]`/`[C]`. */
+.lam-row-prio {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
 }
 
 .lam-row-title {
+	flex: 1 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	color: var(--text-normal);
 	white-space: nowrap;
@@ -646,8 +718,15 @@
 	text-decoration: underline;
 }
 
+/* Done: muted, no strike — it is finished, not deleted. */
 .lam-row-task.is-done .lam-row-title {
 	color: var(--text-muted);
+}
+
+/* Cancelled: struck through and faint, the row saying it never happened. */
+.lam-row-task.is-cancelled .lam-row-title,
+.lam-row-event.is-cancelled .lam-row-title {
+	color: var(--text-faint);
 	text-decoration: line-through;
 }
 
@@ -655,27 +734,42 @@
 	color: var(--text-muted);
 }
 
-.lam-row-task.is-overdue .lam-row-title {
-	color: var(--text-error);
+/* An event's `STATUS` word, after the title. */
+.lam-row-flag {
+	margin-left: var(--size-4-1);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	text-decoration: none;
 }
 
-/* The second line: an event's location, a task's dates. */
-.lam-row-meta {
+/* The right-hand tail: the source, then ` · ` and the "when" label. Faint,
+   smaller, one line — it is the end of the row, never a second line. */
+.lam-row-right {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: baseline;
+	gap: 0;
+	min-width: 0;
+	max-width: 55%;
 	overflow: hidden;
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	white-space: nowrap;
+}
+
+.lam-row-source {
+	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.lam-row-cal {
+.lam-row-sep,
+.lam-row-when {
 	flex: 0 0 auto;
-	max-width: 35%;
-	overflow: hidden;
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	white-space: nowrap;
-	text-overflow: ellipsis;
+}
+
+/* An overdue task's "N d. late" is the one thing in the row that is an alarm. */
+.lam-row-when.is-late {
+	color: var(--text-error);
 }
 
 .lam-check {
@@ -1242,6 +1336,19 @@
 	margin-bottom: var(--size-4-2);
 }
 
+/* The High priority section that opens a list starting at today. A hairline
+   under it, and its title reads like every other section title, so it is a
+   heading in the list rather than a boxed callout. */
+.lam-agenda-priority {
+	margin-bottom: var(--size-4-2);
+	padding-bottom: var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-sidebar-agenda .lam-agenda-priority {
+	margin-bottom: var(--size-4-1);
+}
+
 /* ---------------- sidebar: one compact month + agenda ---------------- */
 
 /* Everything under the header and the search row (0.6.5 put them in a box of
@@ -1382,23 +1489,10 @@
 	color: var(--text-normal);
 }
 
-.lam-upcoming-items {
-	display: flex;
-	flex-direction: column;
-	gap: 0;
+/* Upcoming holds the same list rows as the agenda below the grid (0.6.8), so
+   the heading ends on the same hairline the first row carries. */
+.lam-upcoming-day .lam-day-rows {
 	overflow: hidden;
-}
-
-/* Items line up with the heading above them and are separated by the same
-   hairline the heading ends on — no fills, no boxes. */
-.lam-upcoming-items .lam-chip {
-	padding: 0 var(--size-4-2);
-	border-bottom: 1px solid var(--background-modifier-border);
-	border-radius: 0;
-}
-
-.lam-upcoming-items .lam-chip:last-child {
-	border-bottom: 0;
 }
 
 /* ---------------- year: all twelve months at once ---------------- */

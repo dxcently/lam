@@ -26,9 +26,17 @@
  * view-level query that narrows what that view draws; the matching itself is the
  * pure `search.ts`) and the "Go to date" modal (`GoToDateModal`) a tap on a
  * header's range label opens.
+ *
+ * Since 0.6.8 the LIST rows are shared here too: one renderer draws the sidebar's
+ * day agenda and Upcoming list, the panel's Agenda and every ```lam``` block as
+ * Org-agenda-like lines (`[marker] [time] [priority] title … source · when`),
+ * with a real Obsidian task checkbox as the marker. What a checkbox character
+ * means, which glyph it gets and what a tap does all come from the user's Tasks
+ * status table (`statuses.ts`) via `LamHost`; the labels are the pure
+ * `agenda.ts`. The Week/Day grids, Month and Year are untouched by any of it.
  */
 
-import { ItemView, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
 	formatTime,
@@ -37,10 +45,11 @@ import {
 	monthName,
 	todayYmd,
 } from "./dates";
+import { highPriorityTasks, priorityLetter, taskWhenLabel, type WhenLabel } from "./agenda";
 import { EventIndex, daySlice, type DaySlice } from "./model";
-import { parseQuery, type SearchQuery } from "./search";
+import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { isDone } from "./tasks";
-import type { CalendarEvent, EventSeed, LamData, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
 export const VIEW_TYPE_LAM = "lam-view";
@@ -74,6 +83,17 @@ export interface LamHost {
 	/** `last synced HH:MM`, or "" before the first successful server fetch. */
 	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
+	/**
+	 * The status table in force — the user's Obsidian Tasks statuses (or Tasks'
+	 * defaults). A row's right-click menu lists these, by name, in this order.
+	 */
+	taskStatuses(): TaskStatus[];
+	/**
+	 * Put one status character on a task's line, for the row's status menu. A
+	 * DONE-type status goes through the Tasks toggle when that toggle is what
+	 * lands there, so recurrence and the ✅ date still happen.
+	 */
+	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
@@ -519,53 +539,217 @@ function eventTimeLabel(event: CalendarEvent): string {
 /* Shared row renderers (views and the code block)                     */
 /* ------------------------------------------------------------------ */
 
+/*
+ * ONE row renderer for every LIST surface (0.6.8): the sidebar's day agenda,
+ * its Upcoming list, the panel's Agenda view and every ```lam``` block. Week /
+ * Day grids, Month and Year are untouched.
+ *
+ * A row is one plain line built from columns, like an Org agenda entry:
+ *
+ *   [✓] 14:00–15:00 [A] Call the plumber ……………… 2026-01-12 · Due today
+ *    │       │        │          │                        │        └ "when"
+ *    │       │        │          │                        └ source
+ *    │       │        │          └ title (ellipsis)
+ *    │       │        └ priority, tasks only
+ *    │       └ time, events only
+ *    └ marker: a real task checkbox, or empty for an event
+ *
+ * The calendar colour is NOT drawn here — the source name carries it, and a
+ * colour bar per row would be a second calendar in the margin.
+ */
+
+/** The marker column's class, shared by tasks (a checkbox) and events (nothing). */
+const MARKER_CLASS = "lam-row-marker";
+
+/** An event's time column: `HH:MM–HH:MM`, or `all day`. */
+function rowTime(parent: HTMLElement, text: string): void {
+	el(parent, "span", "lam-row-time", text);
+}
+
+/**
+ * The right-hand side: the source, then ` · ` and the "when" label. Faint and
+ * smaller than the title, never wrapping — it is the tail of the line, not a
+ * second line.
+ */
+function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null): void {
+	const right = el(parent, "span", "lam-row-right");
+	if (source !== "") el(right, "span", "lam-row-source", source);
+	if (when) {
+		if (source !== "") el(right, "span", "lam-row-sep", " · ");
+		el(right, "span", when.error ? "lam-row-when is-late" : "lam-row-when", when.text);
+	}
+}
+
+/** The note a task lives in, without its path or `.md` — the row's source. */
+function taskSource(task: VaultTask): string {
+	const name = task.file.split("/").pop() ?? "";
+	return name.replace(/\.md$/i, "");
+}
+
+/** Two checkbox characters naming the same status — `[X]` is `[x]`. */
+function sameStatusSymbol(a: string, b: string): boolean {
+	return a === b || a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * Watch an element for the two gestures that open a MENU on it — a right click,
+ * and a press-and-hold on touch — and hand back a predicate reporting the click
+ * that ends a long press, so one gesture never also fires the tap.
+ */
+function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
+	let armed = false;
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	target.addEventListener("contextmenu", (evt) => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		onOpen({ x: evt.clientX, y: evt.clientY });
+	});
+
+	target.addEventListener("pointerdown", (evt) => {
+		if (evt.pointerType === "mouse") return;
+		clear();
+		armed = false;
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(() => {
+			timer = null;
+			armed = true;
+			onOpen({ x: evt.clientX, y: evt.clientY });
+		}, LONG_PRESS_MS);
+	});
+
+	target.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) clear();
+	});
+	target.addEventListener("pointerup", clear);
+	target.addEventListener("pointercancel", clear);
+
+	return (): boolean => {
+		if (!armed) return false;
+		armed = false;
+		return true;
+	};
+}
+
+/**
+ * The task's state menu: every status the user's Tasks settings define, by
+ * NAME and in Tasks' own order, with the task's current one ticked. Choosing a
+ * status writes that character (or, for a DONE status the toggle lands on, goes
+ * through the Tasks toggle so recurrence and the ✅ date happen).
+ */
+function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: number }): void {
+	const menu = new Menu();
+	let any = false;
+	for (const status of host.taskStatuses()) {
+		// A NON_TASK symbol is not a task state; it cannot be chosen here.
+		if (status.type === "NON_TASK") continue;
+		any = true;
+		menu.addItem((item) =>
+			item
+				.setTitle(status.name === "" ? `[${status.symbol}]` : status.name)
+				.setChecked(sameStatusSymbol(status.symbol, task.statusSymbol))
+				.onClick(() => void host.setTaskStatus(task, status.symbol)),
+		);
+	}
+	if (!any) return;
+	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
+/**
+ * One task row: a real Obsidian task checkbox (so the theme styles it), its
+ * priority letter, the title, then the source note and the "when" label.
+ *
+ * The row carries `data-task` (the character) and `data-task-type` (`TODO`,
+ * `IN_PROGRESS`, `DONE`, `CANCELLED`), so Lam's own glyphs are chosen by what
+ * the character MEANS rather than by which character it is — a custom status
+ * still gets a sensible box.
+ */
 function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstance): void {
 	const { task } = instance;
+	const type = task.statusType;
 	const classes = ["lam-row", "lam-row-task"];
 	if (instance.future) classes.push("is-future");
 	if (instance.overdue) classes.push("is-overdue");
-	if (isDone(task)) classes.push("is-done");
+	if (instance.deadline) classes.push("is-deadline");
+	if (type === "DONE") classes.push("is-done");
+	if (type === "CANCELLED") classes.push("is-cancelled");
 	const row = el(parent, "div", classes.join(" "));
+	row.dataset.task = task.statusSymbol;
+	row.dataset.taskType = type;
 
-	const box = el(row, "input", "lam-check");
+	// The marker column, holding a real task checkbox. `checked` is set for
+	// every state except to do; Lam's CSS picks the glyph from the type.
+	const marker = el(row, "span", `${MARKER_CLASS} task-list-item`);
+	marker.dataset.task = task.statusSymbol;
+	marker.dataset.taskType = type;
+	if (instance.future) marker.addClass("is-projected");
+
+	const box = el(marker, "input", "task-list-item-checkbox");
 	box.type = "checkbox";
-	box.checked = isDone(task);
+	box.dataset.task = task.statusSymbol;
+	box.checked = type !== "TODO";
 	box.disabled = instance.future;
-	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Toggle task");
-	if (instance.future) box.title = "Projected 🔁 occurrence — tick the task on its own day";
+	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
+	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
+
+	const consumePress = watchMenuPress(marker, (at) => {
+		if (instance.future) return;
+		openStatusMenu(host, task, at);
+	});
 	box.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		if (instance.future) return;
+		// The click that ends a long press already opened the menu.
+		if (consumePress()) return;
 		box.disabled = true;
 		void host.toggleTask(task);
 	});
 
-	const body = el(row, "div", "lam-row-body");
-	const title = el(body, "span", "lam-row-title", task.text);
+	const letter = priorityLetter(task.priority);
+	if (letter) el(row, "span", "lam-row-prio", letter);
+
+	const title = el(row, "span", "lam-row-title", task.text);
 	title.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		void host.openTask(task);
 	});
 
-	const meta: string[] = [];
-	if (task.due && task.due !== task.placement) meta.push(`📅 ${task.due}`);
-	if (task.scheduled && task.scheduled !== task.placement) meta.push(`⏳ ${task.scheduled}`);
-	if (task.recurrence) meta.push(`🔁 ${task.recurrence}`);
-	if (instance.overdue) meta.push(`overdue from ${task.placement}`);
-	if (meta.length > 0) el(body, "span", "lam-row-meta", meta.join(" · "));
-
-	el(row, "span", "lam-row-cal", task.file.split("/").pop()?.replace(/\.md$/, "") ?? "");
+	rowRight(row, taskSource(task), taskWhenLabel(task, todayYmd(), host.settings.deadlineWarningDays));
 }
 
+/**
+ * One event row: an empty marker (so titles line up with tasks), the time, the
+ * title, then the calendar's name. A cancelled event is struck through and says
+ * so; a tentative one just says so. No checkbox — Lam does not tick an event.
+ */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
-	const row = el(parent, "div", "lam-row lam-row-event");
-	const bar = el(row, "span", "lam-row-bar");
-	bar.style.backgroundColor = event.color;
-	el(row, "span", "lam-row-time", eventTimeLabel(event));
-	const body = el(row, "div", "lam-row-body");
-	el(body, "span", "lam-row-title", event.title);
-	if (event.location) el(body, "span", "lam-row-meta", event.location);
-	el(row, "span", "lam-row-cal", event.calendarName);
+	const status = event.status ?? "confirmed";
+	const classes = ["lam-row", "lam-row-event"];
+	if (status === "cancelled") classes.push("is-cancelled");
+	if (status === "tentative") classes.push("is-tentative");
+	const row = el(parent, "div", classes.join(" "));
+
+	// An empty marker keeps an event's title aligned with a task's.
+	const marker = el(row, "span", MARKER_CLASS);
+	marker.setAttribute("aria-hidden", "true");
+
+	rowTime(row, eventTimeLabel(event));
+
+	const title = el(row, "span", "lam-row-title", event.title);
+	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
+	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
+
+	rowRight(row, event.calendarName, null);
 	row.addEventListener("click", () => showEventModal(host, event));
 }
 
@@ -579,7 +763,46 @@ function dayHeading(parent: HTMLElement, day: string): void {
 	if (day === todayYmd()) el(heading, "span", "lam-heading-today", "Today");
 }
 
-/** One day's rows: all-day events, then timed events, then tasks. */
+/**
+ * The **High priority** section, at the top of a list that starts at today: the
+ * open `🔺`/`⏫` tasks that are dated today or earlier or due inside the
+ * deadline window. It answers "high priority" without the rest of the list
+ * having to be read.
+ *
+ * Returns the tasks it drew, so the day list below can leave them out — a task
+ * shown here is not repeated there.
+ */
+export function renderHighPrioritySection(
+	host: LamHost,
+	parent: HTMLElement,
+	query?: SearchQuery,
+): Set<VaultTask> {
+	if (host.settings.showTasks === false) return new Set();
+	const today = todayYmd();
+	const tasks = highPriorityTasks(host.getTasks(), today, host.settings.deadlineWarningDays).filter((task) =>
+		query ? matchesTask(query, { date: task.placement, task, future: false, overdue: task.placement < today }) : true,
+	);
+	if (tasks.length === 0) return new Set();
+
+	const box = el(parent, "div", "lam-agenda-priority");
+	el(box, "div", "lam-section-title", "High priority");
+	const list = el(box, "div", "lam-day-rows");
+	for (const task of tasks) {
+		renderTaskRow(host, list, {
+			date: task.placement,
+			task,
+			future: false,
+			overdue: task.placement < today,
+			deadline: false,
+		});
+	}
+	return new Set(tasks);
+}
+
+/**
+ * One day's rows: all-day events, then timed events, then tasks. `skip` is what
+ * the High priority section already drew, so nothing appears twice.
+ */
 export function renderDayRows(
 	host: LamHost,
 	parent: HTMLElement,
@@ -587,14 +810,20 @@ export function renderDayRows(
 	events: EventIndex,
 	tasks: Map<string, TaskInstance[]>,
 	withHeading: boolean,
+	skip?: ReadonlySet<VaultTask>,
 ): void {
 	const slice = daySlice(day, events, tasks);
 	if (withHeading) dayHeading(parent, day);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
 	for (const event of slice.timed) renderEventRow(host, list, event);
-	for (const instance of slice.tasks) renderTaskRow(host, list, instance);
-	if (sliceSize(slice) === 0) {
+	for (const instance of slice.tasks) {
+		if (skip?.has(instance.task)) continue;
+		renderTaskRow(host, list, instance);
+	}
+	// "Nothing scheduled" only when the day really holds nothing: a task drawn
+	// in the High priority section above is not a blank day.
+	if (slice.allDay.length + slice.timed.length + slice.tasks.length === 0) {
 		el(list, "div", "lam-empty", "Nothing scheduled.");
 	}
 }
@@ -989,9 +1218,7 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	const events = host.getEventIndex({ from: day, to: day });
 	const tasks = host.getTaskIndex();
 	const body = el(container, "div", "lam-block-body");
-	const slice = daySlice(day, events, tasks);
-	for (const event of slice.allDay) renderEventRow(host, body, event);
-	for (const event of slice.timed) renderEventRow(host, body, event);
-	for (const instance of slice.tasks) renderTaskRow(host, body, instance);
-	if (sliceSize(slice) === 0) el(body, "div", "lam-empty", "Nothing scheduled.");
+	// The same row renderer as every other list surface (the block draws its own
+	// heading, so the day heading is left out).
+	renderDayRows(host, body, day, events, tasks, false);
 }
