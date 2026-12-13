@@ -229,6 +229,11 @@ export class LamSettingTab extends PluginSettingTab {
 
 	private renderSources(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Sources");
+		// What a calendar row's deadline switch means, said once instead of per row.
+		group.listEl.createDiv({
+			cls: "lam-settings-note",
+			text: "Deadlines: events count as due dates — shown as Due, and overdue once passed.",
+		});
 		const sources = this.plugin.settings.sources;
 		const vaultPaths = this.plugin.vaultPaths();
 		const folders = new Set(vaultFolders(this.app));
@@ -261,6 +266,11 @@ export class LamSettingTab extends PluginSettingTab {
 		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars, [
 			this.plugin.ownCalendarPath(),
 		]);
+		// The three control columns, named once over the rows that carry them.
+		if (entries.length > 0) {
+			const columns = group.listEl.createDiv({ cls: "lam-settings-cols" });
+			for (const label of ["Colour", "Show", "Deadlines"]) columns.createSpan({ text: label });
+		}
 		for (const entry of entries) {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
@@ -327,17 +337,19 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/** The colour picker, show toggle and deadline switch every vault calendar row carries. */
 	private calendarControls(setting: Setting, entry: CalendarEntry): void {
-		setting.addColorPicker((picker) =>
+		setting.addColorPicker((picker) => {
 			picker.setValue(entry.color).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[entry.path];
 				if (!calendar) return;
 				calendar.color = value;
 				await this.plugin.saveSettings();
 				this.plugin.renderViews();
-			}),
-		);
+			});
+			// The row shows a swatch and two switches: named for a screen reader.
+			setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
+		});
 
-		setting.addToggle((toggle) =>
+		setting.addToggle((toggle) => {
 			toggle
 				.setTooltip("Show this calendar")
 				.setValue(entry.show)
@@ -347,23 +359,25 @@ export class LamSettingTab extends PluginSettingTab {
 					calendar.show = value;
 					await this.plugin.saveSettings();
 					this.plugin.renderViews();
-				}),
-		);
+				});
+			toggle.toggleEl.setAttribute("aria-label", "Show calendar");
+		});
 
 		this.addDeadlineToggle(setting, entry.path);
 	}
 
 	private addDeadlineToggle(setting: Setting, key: string, saved?: CalendarSettings): void {
 		const current = saved ?? this.plugin.settings.calendars[key];
-		setting.addToggle((toggle) =>
+		setting.addToggle((toggle) => {
 			toggle.setValue(current?.deadline === true).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[key];
 				if (!calendar) return;
 				calendar.deadline = value;
 				await this.plugin.saveSettings();
 				this.plugin.renderViews();
-			}),
-		);
+			});
+			toggle.toggleEl.setAttribute("aria-label", "Events are deadlines");
+		});
 	}
 
 	/* ---------------- Lam calendar ---------------- */

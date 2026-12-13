@@ -1061,7 +1061,7 @@ class EventModal extends Modal {
 
 		const editable = canEditEvent(this.host, this.event);
 		if (!(cancelled && !editable)) {
-			const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
+			const buttons = el(contentEl, "div", "lam-modal-buttons");
 			if (editable) this.renderActions(buttons, cancelled);
 			else this.renderDoneAction(buttons);
 		}

@@ -51,6 +51,8 @@ function trimModalGap(modal: Modal): void {
 		important(node, "min-height", "0");
 		important(node, "height", "auto");
 		important(node, "flex-grow", "0");
+		// A margin the platform's phone rules hang under the row is empty space too.
+		important(node, "margin-bottom", "0");
 		important(node, "padding-bottom", node === content ? CONTENT_PAD : "0");
 	}
 	important(card, "min-height", "0");
@@ -77,16 +79,36 @@ function dropTrailingEmpties(last: HTMLElement): void {
  */
 export function stretchModalTitle(modal: Modal, titleEl: HTMLElement): void {
 	const pad = window.getComputedStyle(modal.contentEl).paddingLeft || "16px";
-	for (let node: HTMLElement | null = titleEl; node !== null && node !== modal.modalEl; node = node.parentElement) {
+	// The phone's own `.modal-title` rule caps itself at 70vw behind an ellipsis.
+	for (const [prop, value] of [
+		["max-width", "none"],
+		["width", "100%"],
+		["white-space", "normal"],
+		["overflow", "visible"],
+		["text-overflow", "clip"],
+		["display", "block"],
+		["box-sizing", "border-box"],
+	] as const) {
+		important(titleEl, prop, value);
+	}
+	important(titleEl, "text-align", "left");
+	important(titleEl, "margin", "0");
+	important(titleEl, "padding-left", pad);
+	// The phone's close button, and the gutter either side of it, and nothing more.
+	important(titleEl, "padding-right", "calc(var(--touch-size-m, 44px) + var(--size-4-4) + var(--size-4-2))");
+	for (let node: HTMLElement | null = titleEl.parentElement; node !== null && node !== modal.modalEl; node = node.parentElement) {
 		important(node, "text-align", "left");
 		important(node, "margin", "0");
-		important(node, "width", "auto");
+		important(node, "width", "100%");
 		important(node, "justify-content", "flex-start");
-	}
-	important(titleEl, "padding-left", pad);
-	important(titleEl, "padding-right", `calc(${pad} + 44px)`);
-	for (let node = titleEl.parentElement; node !== null && node !== modal.modalEl; node = node.parentElement) {
 		important(node, "padding-left", "0");
 	}
+	// The header is a centred flex run of its own on a phone: made a plain box.
+	const header = modal.modalEl.querySelector<HTMLElement>(".modal-header");
+	if (header === null) return;
+	important(header, "padding", "var(--size-4-4) 0 var(--size-4-2) 0");
+	important(header, "align-items", "flex-start");
+	important(header, "width", "100%");
+	important(header, "height", "auto");
 }
 
