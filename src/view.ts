@@ -65,7 +65,8 @@ import {
 	taskWhenLabel,
 	type WhenLabel,
 } from "./agenda";
-import { hideDoneEvents } from "./done";
+import { filterSlice, listFilter, overdueInstances, type ListFilter, type WhenFilter } from "./filter";
+import type { FilterMenuView } from "./filterMenu";
 import { MARK_SLOTS, dayMarkPlan } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
@@ -92,8 +93,14 @@ export interface LamHost {
 	getEventIndex(range: { from: string; to: string }): EventIndex;
 	/** The one task index (real lines, 🔁 projections, overdue pulls). */
 	getTaskIndex(): Map<string, TaskInstance[]>;
-	/** Re-read the calendar files — and any CalDAV server — now (the reload button). */
+	/** Re-read the calendar files — and any CalDAV server — now. */
 	refreshCalendars(): Promise<void>;
+	/**
+	 * Run a publish round now (0.6.16): the own calendar is still published
+	 * automatically, but the filter menu's "Refresh" is the manual nudge the old
+	 * "Publish now" settings row used to be.
+	 */
+	publishOwn(): Promise<void>;
 	/**
 	 * Tell the plugin which days are on screen, so optional server calendars are
 	 * fetched to cover them (and never fetched when no server is configured).
@@ -622,10 +629,10 @@ export function compactDayLabel(day: string): string {
  * leading column. An event is still marked done from the row — by tapping its
  * TIME or its CALENDAR NAME at the right, the two things on the line that are
  * not the title (0.6.15); the title and the rest of the row open the details
- * modal, as they always have. A done event reads as it did in 0.6.13: a small
- * green ✓ before the time, the title muted and struck through, the time and the
- * calendar's name faded. "Show done items" still decides whether a done event is
- * drawn in a list at all.
+ * modal, as they always have. Since 0.6.16 a done row is crossed out by ONE
+ * continuous hairline across the whole row (no `✓`, no `line-through` on the
+ * title), with its text faded; the filter menu's "Status → Done" decides whether
+ * a done event is drawn in a list at all.
  *
  * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
  * before an event's source): what a row IS shows in its TEXT — the calendar's
@@ -673,10 +680,11 @@ function doneLabel(done: boolean): string {
  * something to tap, and the row underneath stays what opens the details. It stops
  * its own click, so one tap never does both.
  *
- * A done occurrence carries a small `✓` in the theme's green IMMEDIATELY before
- * the time — no box, no tick box to tick (0.6.15). It is absolutely positioned,
- * so it never widens the leading column: the times of every row, done or not,
- * start at the same offset and so do the titles beside them.
+ * A done occurrence carries NO mark here (0.6.16 removed the small `✓` that used
+ * to sit before the time, and with it the trick that kept it out of the flow):
+ * the row itself says it is done, with the one continuous cross-out line
+ * `styles.css` draws across it, and its faded text colours. The time is the
+ * first thing in the leading cell, at the list's left edge, as before.
  */
 function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 	const time = target
@@ -686,10 +694,6 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 				target.toggle();
 			})
 		: el(lead, "span", "lam-row-time");
-	if (target?.done) {
-		const tick = el(time, "span", "lam-row-tick", "✓");
-		tick.setAttribute("aria-hidden", "true");
-	}
 	el(time, "span", "lam-row-time-text", text);
 	if (target) {
 		time.setAttribute("aria-label", doneLabel(target.done));
@@ -935,12 +939,14 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
  * plain text and it stays struck through and labelled; a tentative one just says
  * so.
  *
- * A DONE event keeps the reading 0.6.13 gave it, minus the box: a small `✓` in
- * the theme's green immediately before the time, the title `--text-muted` and
- * struck through, the time and the calendar's name faded. The calendar's colour
- * stays in the row's TEXT (its source name is drawn in it, 0.6.9); 0.6.10 removed
- * the small dot that used to lead the source, because on a list row the name in
- * colour already says which calendar it is.
+ * A DONE event is marked by the ROW, not by a glyph (0.6.16): one continuous
+ * hairline crosses it from the list's left padding to its right padding, and its
+ * title, time and calendar's name fade. (0.6.15's green `✓` before the time is
+ * gone — on a phone it was clipped at the pane's edge, and a done row does not
+ * need two signals.) The calendar's colour stays in the row's TEXT (its source
+ * name is drawn in it, 0.6.9); 0.6.10 removed the small dot that used to lead
+ * the source, because on a list row the name in colour already says which
+ * calendar it is.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
@@ -1073,38 +1079,60 @@ export function renderHighPrioritySection(
 }
 
 /**
- * A day's slice as a LIST surface draws it: a done event is left out while "Show
- * done items" is off (0.6.13). The grids — the month's dots, the Week/Day blocks
- * — never come through here, because a calendar with holes in it is not a
- * calendar: they draw a done event faded instead.
+ * A day's slice as a LIST surface draws it: narrowed by the header filter — the
+ * Status ticks ("Open", "Done") and, for "Overdue", to the overdue tasks — and
+ * emptied altogether when the "When" choice does not reach this day (0.6.16; the
+ * rules are the pure ones in `filter.ts`).
+ *
+ * The grids — the month's dots, the Week/Day blocks — never come through here,
+ * because a calendar with holes in it is not a calendar: they draw a done event
+ * faded and ignore "When" entirely. A caller that passes no filter gets All with
+ * the saved status flags, which is what the ```lam``` block and the High priority
+ * section ask for.
  */
 function listSlice(
 	host: LamHost,
 	day: string,
 	events: EventIndex,
 	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
 ): DaySlice {
-	const slice = daySlice(day, events, tasks);
-	if (host.settings.showDone) return slice;
-	const done = host.settings.doneEvents;
-	return {
-		day,
-		allDay: hideDoneEvents(slice.allDay, done, false),
-		timed: hideDoneEvents(slice.timed, done, false),
-		tasks: slice.tasks,
-	};
+	const applied = filter ?? defaultFilter(host);
+	return filterSlice(daySlice(day, events, tasks), applied, host.settings.doneEvents);
+}
+
+/** The filter a list surface uses when it has no header of its own. */
+export function defaultFilter(host: LamHost): ListFilter {
+	return listFilter(host.settings, "all", todayYmd());
 }
 
 /**
- * The event index a LIST surface should be handed, with the done events already
- * gone when "Show done items" is off. `renderDayRows` filters each day itself, so
- * this is only for the callers that have to know in advance whether a day holds
- * anything at all — Upcoming's `upcomingDays` scan and the Agenda view's list of
- * days — which would otherwise show a heading over an empty day.
+ * The task index a LIST surface reads. Every "When" choice keeps the day index
+ * except **Overdue**, which is not a day at all: it is the vault's overdue open
+ * tasks, placed on today so the list draws them as rows — whatever the "Overdue
+ * tasks on today" setting says, since asking for Overdue is asking for them.
  */
-export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
-	if (host.settings.showDone) return index;
-	return new EventIndex(hideDoneEvents(index.all(), host.settings.doneEvents, false));
+export function listTasks(
+	host: LamHost,
+	tasks: Map<string, TaskInstance[]>,
+	filter: ListFilter,
+): Map<string, TaskInstance[]> {
+	if (filter.when !== "overdue") return tasks;
+	return new Map([[filter.today, overdueInstances(host.getTasks(), filter.today)]]);
+}
+
+/**
+ * True when a day holds anything at all that the filter lets through — what the
+ * day-scanning lists (Upcoming, the Agenda) ask before drawing a heading.
+ */
+export function dayHasRows(
+	host: LamHost,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
+): boolean {
+	return sliceSize(listSlice(host, day, events, tasks, filter)) > 0;
 }
 
 /**
@@ -1116,8 +1144,9 @@ export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
  * `firstShownWeek` (0.6.14) says this day is the first one of its week that the
  * list has drawn, which is what earns the " · W50" note in its heading.
  *
- * Done events are filtered per day (`listSlice`, 0.6.13), so every list surface
- * obeys "Show done items" without each one having to remember to.
+ * The header filter's Status ticks and "When" choice are applied per day
+ * (`listSlice`, 0.6.16), so every list surface obeys them without each one having
+ * to remember to.
  */
 export function renderDayRows(
 	host: LamHost,
@@ -1129,8 +1158,9 @@ export function renderDayRows(
 	skip?: ReadonlySet<VaultTask>,
 	distance = false,
 	firstShownWeek = false,
+	filter?: ListFilter,
 ): void {
-	const slice = listSlice(host, day, events, tasks);
+	const slice = listSlice(host, day, events, tasks, filter);
 	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
@@ -1257,9 +1287,9 @@ export function renderDayMarks(
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
- * colour dot and the event's TITLE are in the modal's own title bar
- * (`Modal.titleEl`), on the line with the close `×` and wrapping to at most two
- * lines with an ellipsis — so the body no longer opens with a title block of its
+ * colour dot (10px since 0.6.16) and the event's TITLE are in the modal's own
+ * title bar (`Modal.titleEl`), on the line with the close `×` and wrapping to at
+ * most two lines with an ellipsis — so the body no longer opens with a title block of its
  * own and starts with what the modal is FOR: When, Where, Calendar. Those are one
  * two-column grid — labels in `--text-muted` at a fixed width, values aligned
  * beside them, one `--size-4-2` gap between rows — then the description clamped
@@ -1269,12 +1299,12 @@ export function renderDayMarks(
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
- * notes as real links and **Edit** / **Delete** buttons (Delete asks first), plus
- * a line saying where a change goes. A recurring server event offers **Edit
- * series** / **Delete series** instead, because this version does not edit a
- * single occurrence; an occurrence that IS a `RECURRENCE-ID` override is shown
- * read-only. Every other event keeps the faint "Read-only · Lam does not edit
- * events" line, because for every other event that is still exactly true.
+ * notes as real links and **Edit** / **Delete** buttons (Delete asks first), and
+ * NO footer note (0.6.16: the buttons say what happens to it). A recurring server
+ * event offers **Edit series** / **Delete series** instead, because this version
+ * does not edit a single occurrence; an occurrence that IS a `RECURRENCE-ID`
+ * override is shown read-only. Every other event says so, in one faint word:
+ * "Read-only".
  *
  * Since 0.6.13 EVERY event that is not cancelled also offers **Mark done** /
  * **Mark not done**, read-only ones included and beside Edit/Delete where those
@@ -1284,7 +1314,7 @@ export function renderDayMarks(
  * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
  * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
  * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
- * them. The faint line above them says where a change would go.
+ * them.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1301,6 +1331,11 @@ class EventModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 
+		// The title goes through Obsidian's own `setTitle` first, and the dot and
+		// the status word are drawn into the element AFTER it: on mobile a modal's
+		// title element is rebuilt when the modal opens, so anything written into
+		// `titleEl` before that is thrown away.
+		this.setTitle(this.event.title);
 		this.renderTitleBar();
 
 		// The body opens with what the modal is FOR (0.6.15): the title lives in the
@@ -1328,18 +1363,13 @@ class EventModal extends Modal {
 		// What the footer says, and which buttons follow it: an event Lam may change
 		// gets Edit and Delete; anything else can still be marked done (Lam's own
 		// data, 0.6.13); a cancelled one has nothing left to do.
-		let hint: string;
-		let editable = false;
-		if (override) hint = "One occurrence changed on its own · read-only here";
-		else if (own) {
-			hint = "Lam's own calendar · stored in the vault";
-			editable = true;
-		} else if (writable) {
-			hint = "On the server · changes are written back to it";
-			editable = true;
-		} else hint = "Read-only · Lam does not edit events";
-
-		el(contentEl, "div", "lam-modal-hint", hint);
+		//
+		// Since 0.6.16 there is NO footer note for an event Lam can edit — the
+		// buttons say what happens to it. A read-only one still says so, in ONE
+		// faint word. A RECURRENCE-ID override is read-only too, even on a calendar
+		// Lam may write: this version does not edit one occurrence of a series.
+		const editable = (own || writable) && !override;
+		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
 		if (cancelled && !editable) return;
 		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
 		if (editable) this.renderActions(buttons, cancelled);
@@ -1347,18 +1377,22 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * The calendar's colour dot and the event's title, in the modal's OWN title bar
-	 * (0.6.15) — the line the close `×` sits on. Two lines at most, with an
-	 * ellipsis: an event title can be a sentence, and a modal should not open on a
-	 * paragraph. A cancelled or tentative event says so here too, faintly, since
-	 * the body no longer has a title block to carry the word.
+	 * The event's calendar COLOUR and its title, in the modal's OWN title bar (0.6.15)
+	 * — the line the close `×` sits on. Since 0.6.16 the colour is a 10px round dot
+	 * at the very start of that bar, in the calendar's own colour, and the title
+	 * wraps beside it rather than pushing it away (`styles.css`: the bar is an
+	 * inline-flex run with a non-shrinking dot).
+	 *
+	 * The element is read fresh from the modal each time instead of trusting the
+	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
 	 */
 	private renderTitleBar(): void {
-		const titleEl = this.titleEl;
+		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
-		const dot = el(titleEl, "span", "lam-dot");
+		const dot = el(titleEl, "span", "lam-modal-dot");
 		dot.style.backgroundColor = this.event.color;
+		dot.setAttribute("aria-hidden", "true");
 		el(titleEl, "span", "lam-modal-title", this.event.title);
 		const status = this.event.status ?? "confirmed";
 		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
@@ -1517,15 +1551,40 @@ function allDayLabel(event: CalendarEvent): string {
  * An ItemView that owns nothing but the pane: it measures the container,
  * empties it and hands it to the subclass, and redraws when the data changes.
  * The data itself lives in the plugin — see `LamHost`.
+ *
+ * It also owns the one filter the header menu cannot save (0.6.16): the "When"
+ * choice, which is view-level by design and is back on All every time the view
+ * opens.
  */
-export abstract class LamViewBase extends ItemView {
+export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
 	private resizeObserver: ResizeObserver | null = null;
+	/** The "When" choice on screen — never written to settings. */
+	private whenChoice: WhenFilter = "all";
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf);
 		this.host = host;
+	}
+
+	/** The header filter menu's "When" (see `FilterMenuView`). */
+	get when(): WhenFilter {
+		return this.whenChoice;
+	}
+
+	setWhen(when: WhenFilter): void {
+		if (this.whenChoice === when) return;
+		this.whenChoice = when;
+		this.redraw();
+	}
+
+	/**
+	 * The filter every LIST surface in this view draws with: the saved status
+	 * flags, today, the week start, and this view's "When".
+	 */
+	protected rowFilter(): ListFilter {
+		return listFilter(this.host.settings, this.whenChoice, todayYmd());
 	}
 
 	abstract getViewType(): string;
@@ -1536,6 +1595,8 @@ export abstract class LamViewBase extends ItemView {
 	protected abstract renderView(root: HTMLElement): void;
 
 	async onOpen(): Promise<void> {
+		// "When" is view-level: a freshly opened view starts on All.
+		this.whenChoice = "all";
 		this.contentEl.addClass("lam-root");
 		this.narrow = this.contentEl.clientWidth < NARROW_WIDTH;
 		this.contentEl.toggleClass("is-narrow", this.narrow);

@@ -1,0 +1,322 @@
+     1	/** Shared types for Lam. */
+     2	
+     3	import type { IcsOccurrence } from "./ics";
+     4	
+     5	/**
+     6	 * Per-calendar settings. One `.ics` file in the calendar folder is one
+     7	 * calendar, keyed by that file's vault path; one collection on a CalDAV server
+     8	 * is one calendar too, keyed by `caldav:<server id>:<collection path>`.
+     9	 */
+    10	export interface CalendarSettings {
+    11		/** CSS colour of this calendar's bar/dot. */
+    12		color: string;
+    13		/** False hides every event read from this calendar. */
+    14		show: boolean;
+    15		/**
+    16		 * Display name, kept for server calendars: the collection's `displayname`
+    17		 * at discovery time. Vault calendars are named after their file, so they
+    18		 * leave it unset.
+    19		 */
+    20		name?: string;
+    21		/**
+    22		 * Server calendars only: true when the collection's
+    23		 * `DAV:current-user-privilege-set` granted `write`/`write-content` at the last
+    24		 * Discover or refresh, so Lam may create, edit and delete events on it. A
+    25		 * missing privilege set reads as `false`, and a vault `.ics` file calendar
+    26		 * leaves it unset — those are read-only, always.
+    27		 */
+    28		writable?: boolean;
+    29	}
+    30	
+    31	/**
+    32	 * Which of the three sources a calendar, and every event it yields, comes from:
+    33	 * a read-only `.ics` file in the calendar folder, a CalDAV collection (writable
+    34	 * only when its server grants it — see `CalendarSettings.writable`), or Lam's
+    35	 * OWN calendar — the one Lam writes itself.
+    36	 */
+    37	export type CalendarSource = "vault" | "caldav" | "own";
+    38	
+    39	/**
+    40	 * One CalDAV server the user added. The password is deliberately absent: it
+    41	 * lives in Obsidian's secret storage and `secretId` is only its name. An empty
+    42	 * `servers` list means Lam never touches the network.
+    43	 */
+    44	export interface CalDavServer {
+    45		/** Stable id, also the middle segment of its calendars' keys. */
+    46		id: string;
+    47		/** Label the user sees, e.g. "Home". */
+    48		name: string;
+    49		/** Base URL, e.g. `https://radicale.example.com`. */
+    50		url: string;
+    51		/** The account used to log in. */
+    52		username: string;
+    53		/**
+    54		 * The principal whose calendars are listed — the path segment under the
+    55		 * base URL. Empty means "the username". Logging in as `magi` to read
+    56		 * `khoa`'s calendars is `username: magi, owner: khoa`.
+    57		 */
+    58		owner: string;
+    59		/** Name of the password inside Obsidian's secret storage; empty when unset. */
+    60		secretId: string;
+    61		/** How often to re-fetch this server's calendars, in minutes. */
+    62		refreshMinutes: number;
+    63	}
+    64	
+    65	/**
+    66	 * The last successful fetch of one server calendar. Occurrences only — no
+    67	 * response bodies, no etags, no credentials — and rewritten only when the fetch
+    68	 * changed something, so an offline start still shows the calendar. The raw
+    69	 * iCalendar of each resource (href, etag, body) is what an edit starts from; it
+    70	 * is kept in memory for the session, not here.
+    71	 */
+    72	export interface CalDavCacheEntry {
+    73		/** When the fetch that produced this entry succeeded (ms since epoch). */
+    74		fetchedAt: number;
+    75		/** `YYYY-MM-DD` window actually requested. */
+    76		from: string;
+    77		to: string;
+    78		/** The occurrences that window produced, as parsed by `ical.js`. */
+    79		events: IcsOccurrence[];
+    80	}
+    81	
+    82	/**
+    83	 * How the marks under a day number are drawn (0.6.14) — the "Marker style"
+    84	 * setting. `dots` is the 5px round dot (event) and 5px round ring (task) that
+    85	 * Month, Year and the sidebar have drawn since 0.6.13; `squares` is the same two
+    86	 * at the same size with square corners.
+    87	 */
+    88	export type MarkerStyle = "dots" | "squares";
+    89	
+    90	/** Everything persisted in data.json. Holds no credentials: only secret ids. */
+    91	export interface LamData {
+    92		/** Vault folder the `.ics` files are read from; empty means the vault root. */
+    93		calendarFolder: string;
+    94		/**
+    95		 * Vault folder Lam writes its OWN events into; empty means
+    96		 * `<calendar folder>/lam`. One file per event, named after its UID.
+    97		 */
+    98		ownCalendarFolder: string;
+    99		/**
+   100		 * Per-calendar settings for every calendar Lam lists — vault paths for `.ics`
+   101		 * files, `caldav:<server id>:<collection path>` for server calendars, the one
+   102		 * own calendar under the key `own`, and the vault's tasks under `tasks`
+   103		 * (0.6.12 — a calendar Lam only ever reads from the notes).
+   104		 */
+   105		calendars: Record<string, CalendarSettings>;
+   106		/** CalDAV servers; empty (the default) means no network requests at all. */
+   107		servers: CalDavServer[];
+   108		/** Last successful fetch per server calendar, keyed like `calendars`. */
+   109		cache: Record<string, CalDavCacheEntry>;
+   110		/** Server id the own calendar is published to; empty means "do not publish". */
+   111		publishServer: string;
+   112		/** Collection path on that server; empty means "do not publish". */
+   113		publishPath: string;
+   114		/**
+   115		 * True (the default) when the publish also mirrors the vault's dated OPEN
+   116		 * tasks (0.6.12) into that same collection, one all-day `VEVENT` each, so a
+   117		 * calendar app that subscribed to Lam's calendar sees them. One-way, like the
+   118		 * events: ticking still happens in Obsidian.
+   119		 */
+   120		publishTasks: boolean;
+   121		/**
+   122		 * Content hash of every own event Lam itself published to
+   123		 * `publishServer`/`publishPath`, keyed by UID. It is the ONLY thing Lam is
+   124		 * ever allowed to delete from — anything else in the collection is not ours.
+   125		 * Since 0.6.12 it holds the published TASKS too, keyed `lam-task-…`, so the
+   126		 * same rule covers them: only what Lam put there is ever removed.
+   127		 */
+   128		published: Record<string, string>;
+   129		/**
+   130		 * Every event OCCURRENCE the user has marked done from Lam (0.6.13), keyed by
+   131		 * `<uid>\u0000<start>` with an ISO timestamp as the value — see `done.ts`. It is
+   132		 * Lam's own data and never reaches a calendar: an event Lam cannot edit (any
+   133		 * read-only `.ics` file) can still be marked, and publishing ignores it.
+   134		 */
+   135		doneEvents: Record<string, string>;
+   136		/**
+   137		 * The week's first day, 0 = Sunday … 6 = Saturday (0.6.14 replaced the
+   138		 * `weekStartsMonday` toggle with this dropdown). Every week-shaped surface
+   139		 * follows it: the weekday headers, the month grids (Month, Year, sidebar), the
+   140		 * Week view's range and label, the start-of-week step, and the week numbers.
+   141		 */
+   142		weekStart: number;
+   143		/**
+   144		 * How the marks under a day number are drawn (0.6.14): 5px round dots for
+   145		 * events and 5px round rings for tasks (`dots`, the default), or the same two
+   146		 * as squares and square outlines (`squares`). It reaches the views as ONE
+   147		 * class on the view root — `lam-markers-squares` — so the shapes are pure CSS.
+   148		 * It covers Month, Year and the sidebar mini-month, and a done mark's fade and
+   149		 * an out-of-month day's dimming apply to both styles.
+   150		 */
+   151		markerStyle: MarkerStyle;
+   152		/**
+   153		 * The Week/Day time grid's hour row height, in px (0.6.14): one value shared
+   154		 * by Week and Day, wide and narrow, clamped to 24–120. Two fingers (touch) or
+   155		 * Ctrl/⌘ + wheel (desktop) change it, and the view saves it once the gesture
+   156		 * settles — there is no settings row for it. See `zoom.ts`.
+   157		 */
+   158		hourHeight: number;
+   159		/**
+   160		 * "Show week numbers" (0.6.14), off by default. On: Month and the sidebar
+   161		 * mini-month grow a narrow leading column holding each row's week number; the
+   162		 * Week view's header label appends " · W50"; day headings in the lists append
+   163		 * it for the first day of each week they show. The Year mini-months never get
+   164		 * the column — too dense. ISO-8601 numbering when the week starts on Monday,
+   165		 * otherwise week 1 is the week containing 1 January (`weekNumber`).
+   166		 */
+   167		showWeekNumbers: boolean;
+   168		/**
+   169		 * "Show day numbers" (0.6.14), off by default: the day of the year (1–366)
+   170		 * appended to the day headings in the lists and to the Day view's header
+   171		 * ("· day 347"), faint. The event and task rows below are untouched.
+   172		 */
+   173		showDayNumbers: boolean;
+   174		/**
+   175		 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
+   176		 * done events in the LISTS. The grids still draw a done event, faded.
+   177		 */
+   178		showDone: boolean;
+   179		overdueOnToday: boolean;
+   180		/**
+   181		 * How many days before its 📅 due date an unscheduled task is also shown
+   182		 * under today (the deadline warning). 0 disables it. Default 3.
+   183		 */
+   184		deadlineWarningDays: number;
+   185		/**
+   186		 * How many days ahead the sidebar's **Upcoming** list looks (0.6.9) — it
+   187		 * lists only the days in that window that hold something, so a longer range
+   188		 * finds a quiet week's first item. Clamped to 1–90; default 14.
+   189		 */
+   190		upcomingRangeDays: number;
+   191		excludedFolders: string[];
+   192		/**
+   193		 * `.ics` files read as read-only calendars from ANYWHERE in the vault, in
+   194		 * addition to the ones sitting directly in `calendarFolder`. Vault paths; a
+   195		 * path whose file is gone is kept (its row says so) and simply not read.
+   196		 */
+   197		extraFiles: string[];
+   198	}
+   199	
+   200	/** One expanded event occurrence, already placed on the local calendar. */
+   201	export interface CalendarEvent {
+   202		uid: string;
+   203		title: string;
+   204		allDay: boolean;
+   205		/** All-day: `YYYY-MM-DD` (inclusive). Timed: local `YYYY-MM-DDTHH:mm`. */
+   206		start: string;
+   207		/** All-day: `YYYY-MM-DD` (inclusive, multi-day supported). Timed: local start+end. */
+   208		end: string;
+   209		location: string;
+   210		description: string;
+   211		/**
+   212		 * The event's `CATEGORIES`, when it has any. The header search matches them
+   213		 * as `#tags` (`#sch` finds `#school`); nothing else reads them.
+   214		 */
+   215		categories?: string[];
+   216		/** Vault path of the `.ics` file, or the server calendar's key. */
+   217		calendarPath: string;
+   218		/** The file name without `.ics`, or the collection's display name. */
+   219		calendarName: string;
+   220		color: string;
+   221		/** Which source produced it; the own-calendar copy wins when two agree. */
+   222		source: CalendarSource;
+   223		/**
+   224		 * The event's `STATUS`: a cancelled event is drawn struck through and
+   225		 * labelled, a tentative one is labelled. Missing (an older cached
+   226		 * occurrence) reads as confirmed.
+   227		 */
+   228		status?: EventStatus;
+   229		/**
+   230		 * Vault paths of the notes an editable event links to (`X-LAM-NOTE`). Set for
+   231		 * Lam's own events and for events on a writable server calendar; absent for
+   232		 * every event Lam cannot edit.
+   233		 */
+   234		notes?: string[];
+   235		/** True when the occurrence came from a repeating series (`RRULE`/`RDATE`). */
+   236		recurring?: boolean;
+   237		/**
+   238		 * True when this occurrence is itself a `RECURRENCE-ID` override — one instance
+   239		 * of a series that was changed separately. Server overrides are read-only.
+   240		 */
+   241		recurrenceOverride?: boolean;
+   242	}
+   243	
+   244	/** Where a new own event should start: the day (and, for a slot, the hour). */
+   245	export interface EventSeed {
+   246		/** `YYYY-MM-DD`. */
+   247		day: string;
+   248		allDay: boolean;
+   249		/** `HH:mm`, for a timed event created from an empty hour slot. */
+   250		time?: string;
+   251	}
+   252	
+   253	/** The full panel's switcher; the sidebar shows one compact month instead. */
+   254	export type ViewMode = "year" | "month" | "week" | "day" | "agenda";
+   255	
+   256	/** A `VEVENT`'s `STATUS`. A missing `STATUS` reads as confirmed. */
+   257	export type EventStatus = "confirmed" | "tentative" | "cancelled";
+   258	
+   259	/**
+   260	 * What a task's checkbox character MEANS — one of the five types Obsidian Tasks
+   261	 * uses. Lam takes these from the user's Tasks settings and never invents one;
+   262	 * see `statuses.ts`.
+   263	 */
+   264	export type TaskStatusType = "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED" | "NON_TASK";
+   265	
+   266	/** One entry of the status table: a checkbox character and what it means. */
+   267	export interface TaskStatus {
+   268		/** The single character inside `[ ]`. */
+   269		symbol: string;
+   270		/** Its name in Tasks' settings, e.g. "Waiting". */
+   271		name: string;
+   272		/** What a tap writes next — Tasks' own cycle. */
+   273		nextStatusSymbol: string;
+   274		type: TaskStatusType;
+   275	}
+   276	
+   277	/** Obsidian Tasks' priority emoji, strongest first. */
+   278	export type Priority = "highest" | "high" | "medium" | "low" | "lowest";
+   279	
+   280	/** A task as it appears on one calendar day. */
+   281	export interface TaskInstance {
+   282		date: string;
+   283		task: VaultTask;
+   284		/** True when this occurrence comes from a 🔁 rule rather than the line itself. */
+   285		future: boolean;
+   286		/** True when this is an unfinished past task pulled onto today. */
+   287		overdue: boolean;
+   288		/**
+   289		 * True when the task is shown on this day only because its 📅 due date is
+   290		 * close (the deadline warning) rather than because it is placed on it.
+   291		 */
+   292		deadline?: boolean;
+   293	}
+   294	
+   295	/** A task line parsed from the vault. */
+   296	export interface VaultTask {
+   297		/** Vault-relative path of the file holding the line. */
+   298		file: string;
+   299		/** 0-based line number. */
+   300		line: number;
+   301		/** The exact line text, re-checked before any write. */
+   302		raw: string;
+   303		/** The line without list marker, checkbox and emoji fields. */
+   304		text: string;
+   305		/** `⏳` when present, else `📅` — the day the task is placed on. */
+   306		placement: string;
+   307		scheduled?: string;
+   308		due?: string;
+   309		startDate?: string;
+   310		doneDate?: string;
+   311		recurrence?: string;
+   312		completed: boolean;
+   313		cancelled: boolean;
+   314		/** The checkbox character as written, so a write-back keeps it. */
+   315		statusSymbol: string;
+   316		/** What that character means in the user's Tasks settings. */
+   317		statusType: TaskStatusType;
+   318		/** That status's name ("Waiting", "In Progress", …), or "" when it has none. */
+   319		statusName: string;
+   320		/** Obsidian Tasks' priority emoji, when the line carries one. */
+   321		priority?: Priority;
+   322	}

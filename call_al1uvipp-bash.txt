@@ -1,0 +1,126 @@
+src/done.test.ts:34:		calendarName: "Personal",
+src/icsFiles.test.ts:3:	calendarEntries,
+src/icsFiles.test.ts:4:	calendarName,
+src/icsFiles.test.ts:5:	DEFAULT_CALENDAR_FOLDER,
+src/icsFiles.test.ts:6:	extraEntries,
+src/icsFiles.test.ts:8:	isCalendarFile,
+src/icsFiles.test.ts:10:	listIcsFiles,
+src/icsFiles.test.ts:12:	paletteColor,
+src/icsFiles.test.ts:14:	reconcileCalendarSettings,
+src/icsFiles.test.ts:17:const FOLDER = DEFAULT_CALENDAR_FOLDER;
+src/icsFiles.test.ts:32:		expect(DEFAULT_CALENDAR_FOLDER).toBe("02 ◇ BALTHASAR/Calendar");
+src/icsFiles.test.ts:42:		expect(listIcsFiles(PATHS, FOLDER)).toEqual([at("Birthdays.ics"), at("Personal.ics"), at("Work.ICS")]);
+src/icsFiles.test.ts:46:		expect(isCalendarFile(at("archive/Old.ics"), FOLDER)).toBe(false);
+src/icsFiles.test.ts:47:		expect(isCalendarFile("Other/Calendar/Foreign.ics", FOLDER)).toBe(false);
+src/icsFiles.test.ts:48:		expect(isCalendarFile(at("notes.md"), FOLDER)).toBe(false);
+src/icsFiles.test.ts:49:		expect(isCalendarFile(at("Work.ICS"), FOLDER)).toBe(true);
+src/icsFiles.test.ts:53:		expect(listIcsFiles(["A.ics", "nested/B.ics"], "")).toEqual(["A.ics"]);
+src/icsFiles.test.ts:57:		expect(calendarName(at("Work.ics"))).toBe("Work");
+src/icsFiles.test.ts:58:		expect(calendarName(at("UPPER.ICS"))).toBe("UPPER");
+src/icsFiles.test.ts:59:		expect(calendarName(at("2026, Q1 calendar.ics"))).toBe("2026, Q1 calendar");
+src/icsFiles.test.ts:65:		expect(paletteColor(0)).toBe(PALETTE[0]);
+src/icsFiles.test.ts:66:		expect(paletteColor(PALETTE.length)).toBe(PALETTE[0]);
+src/icsFiles.test.ts:67:		expect(paletteColor(-1)).toBe(PALETTE[PALETTE.length - 1]);
+src/icsFiles.test.ts:71:		const entries = calendarEntries(PATHS, FOLDER, {});
+src/icsFiles.test.ts:79:		const entries = calendarEntries(PATHS, FOLDER, stored);
+src/icsFiles.test.ts:86:		const next = reconcileCalendarSettings(calendarEntries(PATHS, FOLDER, stored), stored);
+src/icsFiles.test.ts:92:		const entries = calendarEntries(PATHS, FOLDER, {});
+src/icsFiles.test.ts:94:		expect(reconcileCalendarSettings(calendarEntries(PATHS, FOLDER, stored), stored)).toBeNull();
+src/icsFiles.test.ts:113:		const entries = extraEntries([extra, at("archive/Old.ics")], {}, 3);
+src/icsFiles.test.ts:119:		const folder = calendarEntries(PATHS, FOLDER, {});
+src/icsFiles.test.ts:120:		const extras = extraEntries([extra], {}, folder.length);
+src/icsFiles.test.ts:121:		expect(extras[0].color).toBe(paletteColor(folder.length));
+src/icsFiles.test.ts:126:		const entries = extraEntries([extra], { [extra]: { color: "#abcdef", show: false } }, 0);
+src/icsFiles.test.ts:131:		const entries = [...calendarEntries(PATHS, FOLDER, {}), ...extraEntries([extra], {}, 3)];
+src/icsFiles.test.ts:132:		const next = reconcileCalendarSettings(entries, {}) ?? {};
+src/icsFiles.ts:19:export const DEFAULT_CALENDAR_FOLDER = "02 ◇ BALTHASAR/Calendar";
+src/icsFiles.ts:45:export function isCalendarFile(path: string, folder: string): boolean {
+src/icsFiles.ts:55:export function listIcsFiles(paths: readonly string[], folder: string): string[] {
+src/icsFiles.ts:56:	return paths.filter((path) => isCalendarFile(path, folder)).sort((a, b) => a.localeCompare(b));
+src/icsFiles.ts:60:export function calendarName(path: string): string {
+src/icsFiles.ts:66:export function paletteColor(index: number): string {
+src/icsFiles.ts:76:export function calendarEntries(
+src/icsFiles.ts:81:	const files = listIcsFiles(paths, folder);
+src/icsFiles.ts:86:			name: calendarName(path),
+src/icsFiles.ts:87:			color: known?.color || paletteColor(index),
+src/icsFiles.ts:99:	return isCalendarFile(path, folder) || extras.includes(path);
+src/icsFiles.ts:122:		: listIcsFiles(vaultPaths, path);
+src/icsFiles.ts:135:export function extraEntries(
+src/icsFiles.ts:144:			name: calendarName(path),
+src/icsFiles.ts:145:			color: known?.color || paletteColor(offset + index),
+src/icsFiles.ts:159:export function reconcileCalendarSettings(
+src/main.ts:111:	calendarEntries,
+src/main.ts:112:	calendarName,
+src/main.ts:114:	extraEntries,
+src/main.ts:115:	isCalendarFile,
+src/main.ts:116:	listIcsFiles,
+src/main.ts:117:	paletteColor,
+src/main.ts:118:	reconcileCalendarSettings,
+src/main.ts:129:	ownFolderFrom,
+src/main.ts:446:					color: typeof entry.color === "string" && entry.color !== "" ? entry.color : paletteColor(0),
+src/main.ts:1021:				[OWN_KEY]: { color: paletteColor(paths.length), show: true },
+src/main.ts:1033:				[TASKS_KEY]: { color: paletteColor(paths.length + 1), show: true },
+src/main.ts:1039:				[TASKS_KEY]: { ...tasks, color: paletteColor(paths.length + 1) },
+src/main.ts:1046:		const folderEntries = calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars);
+src/main.ts:1047:		const nextSettings = reconcileCalendarSettings(
+src/main.ts:1050:				...extraEntries(this.settings.extraFiles, this.settings.calendars, folderEntries.length),
+src/main.ts:1076:		const paths = listIcsFiles(vaultPaths, this.settings.calendarFolder);
+src/main.ts:1085:	private isExtraCalendar(path: string): boolean {
+src/main.ts:1134:			const name = calendarName(path);
+src/main.ts:1135:			const color = settings?.color ?? paletteColor(0);
+src/main.ts:1149:					calendarName: name,
+src/main.ts:1176:						calendarName: OWN_CALENDAR_NAME,
+src/main.ts:1177:						color: own?.color ?? paletteColor(0),
+src/main.ts:1208:					calendarName: name,
+src/main.ts:1227:			isCalendarFile(file.path, this.settings.calendarFolder) || this.isExtraCalendar(file.path);
+src/main.ts:1244:			isCalendarFile(oldPath, this.settings.calendarFolder) ||
+src/main.ts:1245:			isCalendarFile(file.path, this.settings.calendarFolder) ||
+src/main.ts:1246:			this.isExtraCalendar(oldPath) ||
+src/main.ts:1247:			this.isExtraCalendar(file.path);
+src/main.ts:1269:		return ownFolderFrom(this.settings.calendarFolder, this.settings.ownCalendarFolder);
+src/model.test.ts:30:		calendarName: "Personal",
+src/openFile.test.ts:2:import { DEFAULT_CALENDAR_FOLDER } from "./icsFiles";
+src/openFile.test.ts:5:import { ownFolderFrom } from "./own";
+src/openFile.test.ts:7:const FOLDER = DEFAULT_CALENDAR_FOLDER;
+src/openFile.test.ts:8:const OWN = ownFolderFrom(FOLDER, "");
+src/openFile.test.ts:119:			calendarName: "Work",
+src/openFile.ts:29:import { calendarName, isCalendarFile } from "./icsFiles";
+src/openFile.ts:52: * resolved own-calendar folder (`ownFolderFrom(calendarFolder, ownCalendarFolder)`),
+src/openFile.ts:67:	const name = calendarName(path);
+src/openFile.ts:68:	if (isCalendarFile(path, calendarFolder) || extras.includes(path)) return { kind: "calendar", path, name };
+src/openFile.ts:99:		calendarName: session.name,
+src/own.test.ts:11:	ownFolderFrom,
+src/own.test.ts:58:		expect(ownFolderFrom("Calendar", "")).toBe("Calendar/lam");
+src/own.test.ts:59:		expect(ownFolderFrom("Calendar", " Calendar/Own/ ")).toBe("Calendar/Own");
+src/own.ts:75:export function ownFolderFrom(calendarFolder: string, ownCalendarFolder: string): string {
+src/panel.ts:87:import { paletteColor } from "./icsFiles";
+src/panel.ts:91:import { ownFolderFrom, parseOwnEvent } from "./own";
+src/panel.ts:365:			ownFolderFrom(this.host.settings.calendarFolder, this.host.settings.ownCalendarFolder),
+src/panel.ts:425:		return this.host.settings.calendars[path]?.color ?? paletteColor(0);
+src/search.test.ts:18:		calendarName: "Personal",
+src/search.ts:124:		event.calendarName,
+src/settings.ts:48:	calendarEntries,
+src/settings.ts:49:	DEFAULT_CALENDAR_FOLDER,
+src/settings.ts:50:	extraEntries,
+src/settings.ts:83:	calendarFolder: DEFAULT_CALENDAR_FOLDER,
+src/settings.ts:297:		const next = normalizeFolder(value) || DEFAULT_CALENDAR_FOLDER;
+src/settings.ts:339:		for (const entry of extraEntries(extras, this.plugin.settings.calendars, folderEntryCount)) {
+src/settings.ts:405:		const entries = calendarEntries(vaultPaths, folder, this.plugin.settings.calendars);
+src/settings.ts:420:				placeholder: DEFAULT_CALENDAR_FOLDER,
+src/settings.ts:442:							...calendarEntries(this.plugin.vaultPaths(), folder, {}),
+src/settings.ts:443:							...extraEntries(this.plugin.settings.extraFiles, {}, 0),
+src/sources.test.ts:34:		calendarName: "Personal",
+src/sources.test.ts:195:			calendarName: "personal",
+src/sources.test.ts:218:			calendarName: "Lam",
+src/sources.test.ts:225:			calendarName: "Lam",
+src/sources.ts:29:import { calendarEntries, extraEntries, paletteColor } from "./icsFiles";
+src/sources.ts:142:	return stored[TASKS_KEY]?.color || paletteColor(1);
+src/sources.ts:256:	const folderEntries = calendarEntries(input.vaultPaths, input.calendarFolder, input.stored);
+src/sources.ts:257:	const extraEntriesList = extraEntries(input.extraFiles, input.stored, folderEntries.length);
+src/sources.ts:265:	for (const entry of extraEntriesList) {
+src/sources.ts:286:				color: own?.color || paletteColor(vaultEntries.length),
+src/sources.ts:292:				color: tasks?.color || paletteColor(vaultEntries.length + 1),
+src/types.ts:219:	calendarName: string;
+src/view.ts:974:	rowSource(row, event.calendarName, null, event.color, target);
+src/view.ts:1311:		rows.push(["Calendar", this.event.calendarName]);
+src/view.ts:1436:		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;

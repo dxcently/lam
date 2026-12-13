@@ -37,10 +37,10 @@
  *
  * The header is ours, not a native `nav-header` (Obsidian moves one of those
  * into the mobile navbar): arrows and the range on the left, the view switcher
- * as a compact segmented control and the Today/reload/filter icons on the right
- * — and every grid is flat: hairlines between days, no fills. Since 0.6.4 the
- * filter icon opens the calendar show/hide menu (`filterMenu.ts`), the same one
- * the sidebar has.
+ * as a compact segmented control and the new/today/search/filter icons on the
+ * right (0.6.16 removed the reload icon — Refresh is in the filter menu) — and
+ * every grid is flat: hairlines between days, no fills. The filter icon opens
+ * the one filter menu (`filterMenu.ts`), the same one the sidebar has.
  *
  * Since 0.6.5 the panel holds ONE focus date (`focus`, the day last selected or
  * navigated to) across all five modes: switching Year → Month → Week → Day no
@@ -101,16 +101,16 @@ import {
 	clickable,
 	el,
 	formatRange,
+	dayHasRows,
 	headerRow,
+	listTasks,
 	iconButton,
-	listEventIndex,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
 	renderHighPrioritySection,
 	renderSyncNote,
 	showEventModal,
-	sliceSize,
 	todayIcon,
 	watchLongPress,
 	type LamHost,
@@ -251,11 +251,10 @@ export class LamPanelView extends LamViewBase {
 	private detailEl: HTMLElement | null = null;
 	/**
 	 * The temporary, view-level filter: only one calendar is drawn, and the header
-	 * shows a chip to clear it. It is set by opening an `.ics` file — that
-	 * calendar's events, and no tasks — or by "Show only" in the filter menu, which
-	 * is how TASKS can be shown alone (0.6.12: the Tasks calendar is a calendar, so
-	 * a filter can name it). Never written to settings, and cleared when the panel
-	 * closes.
+	 * shows a chip to clear it. Opening an `.ics` file is the ONE thing that sets
+	 * it (0.6.16 removed the "Show only …" rows the filter menu used to offer):
+	 * that calendar's events, and no tasks. Never written to settings, and cleared
+	 * when the panel closes.
 	 */
 	private filter: { key: string; name: string } | null = null;
 	/**
@@ -361,9 +360,8 @@ export class LamPanelView extends LamViewBase {
 	async openIcsFile(path: string): Promise<void> {
 		const target = resolveIcsTarget(
 			path,
-			this.host.settings.calendarFolder,
-			ownFolderFrom(this.host.settings.calendarFolder, this.host.settings.ownCalendarFolder),
-			this.host.settings.extraFiles,
+			this.host.settings.sources,
+			ownFolderFrom(this.host.settings.sources, this.host.settings.ownCalendarFolder),
 		);
 		if (target.kind === "none") return;
 		if (target.kind === "event") {
@@ -517,10 +515,10 @@ export class LamPanelView extends LamViewBase {
 	 * mode switcher and the icons on the right (the switcher wraps to a second
 	 * line on a narrow pane).
 	 *
-	 * The filter icon (`filterMenu.ts`) sits beside the reload button and lists
-	 * every calendar with a tick for its saved show/hide flag. While the
-	 * temporary one-calendar filter is on it says `Showing only: <name>` first
-	 * and offers **Clear** — that filter decides what is drawn, not the flags.
+	 * The filter icon (`filterMenu.ts`) is the whole filter now (0.6.16): kinds,
+	 * the list-only "When" choice, the status ticks and every calendar's saved
+	 * show/hide flag — plus Refresh and Reset filters. The reload icon that used
+	 * to sit beside it is gone.
 	 *
 	 * Since 0.6.5 the range label is a control: tapping it opens "Go to date"
 	 * (`GoToDateModal`), which moves the focus date and keeps the view. And the
@@ -547,20 +545,8 @@ export class LamPanelView extends LamViewBase {
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent(this.newEventSeed()));
 		iconButton(actions, todayIcon(), "Today", () => this.goToday());
-		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
-			void this.host.refreshCalendars();
-		});
 		this.search.button(actions);
-		// While the temporary file filter is on it decides what is drawn, so the
-		// menu says so first and offers Clear instead. "Show only" is the panel's
-		// own affordance: a temporary filter naming one calendar — the Tasks one
-		// included — never a saved flag.
-		calendarFilterButton(
-			actions,
-			this.host,
-			() => (this.filter ? { name: this.filter.name, clear: () => this.clearFilter() } : null),
-			(entry) => this.showOnly(entry.key, entry.name),
-		);
+		calendarFilterButton(actions, this.host, this);
 	}
 
 	/**
@@ -583,19 +569,6 @@ export class LamPanelView extends LamViewBase {
 	private clearFilter(): void {
 		if (!this.filter) return;
 		this.filter = null;
-		this.session = null;
-		this.filterCache = null;
-		this.redraw();
-	}
-
-	/**
-	 * Show ONLY one calendar, from the filter menu's "Show only" — the same
-	 * temporary filter an opened `.ics` file sets, and never a saved show/hide
-	 * flag. Naming the Tasks calendar shows the vault's tasks and no events
-	 * (0.6.12), which is the one way to look at them on their own.
-	 */
-	showOnly(key: string, name: string): void {
-		this.filter = { key, name };
 		this.session = null;
 		this.filterCache = null;
 		this.redraw();
@@ -865,7 +838,18 @@ export class LamPanelView extends LamViewBase {
 		const detail = this.detailEl;
 		if (!detail) return;
 		detail.empty();
-		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true, undefined, false, true);
+		renderDayRows(
+			this.host,
+			detail,
+			this.focus,
+			this.eventIndex(),
+			this.taskIndex(),
+			true,
+			undefined,
+			false,
+			true,
+			this.rowFilter(),
+		);
 	}
 
 	/** A horizontal swipe steps the view, exactly like the header arrows. */
@@ -1456,16 +1440,17 @@ export class LamPanelView extends LamViewBase {
 	/* ---------------- agenda ---------------- */
 
 	private renderAgenda(body: HTMLElement): void {
-		// "Show done items" is off: a day holding nothing but a done event is not a
-		// day this list has anything to say about, so the index is narrowed BEFORE
-		// the scan (0.6.13) and the headings never stand over an empty day.
-		const events = listEventIndex(this.host, this.eventIndex());
-		const tasks = this.taskIndex();
+		// The filter narrows the scan itself (0.6.16): a day holding nothing the
+		// filter lets through is not a day this list has anything to say about, so
+		// the headings never stand over an empty day.
+		const filter = this.rowFilter();
+		const events = this.eventIndex();
+		const tasks = listTasks(this.host, this.taskIndex(), filter);
 		const list = el(body, "div", "lam-scroll lam-agenda");
 		const days: string[] = [];
 		for (let i = 0; i < 30; i++) {
 			const day = addDays(this.focus, i);
-			if (sliceSize(daySlice(day, events, tasks)) > 0) days.push(day);
+			if (dayHasRows(this.host, day, events, tasks, filter)) days.push(day);
 		}
 		if (days.length === 0) {
 			el(list, "div", "lam-empty", "Nothing scheduled in these 30 days.");
@@ -1475,7 +1460,9 @@ export class LamPanelView extends LamViewBase {
 		// The High priority section, at the top — and only when this list starts
 		// at today. Whatever it draws is left out of today's rows below.
 		const skip =
-			this.focus === todayYmd() ? renderHighPrioritySection(this.host, list, this.search.query) : undefined;
+			this.focus === todayYmd() && filter.when !== "overdue"
+				? renderHighPrioritySection(this.host, list, this.search.query)
+				: undefined;
 
 		let shownWeek = -1;
 		for (const day of days) {
@@ -1487,7 +1474,7 @@ export class LamPanelView extends LamViewBase {
 			const firstShownWeek = week !== shownWeek;
 			shownWeek = week;
 			// Each day after today also says how far off it is ("· in 3 d.", 0.6.9).
-			renderDayRows(this.host, group, day, events, tasks, true, skip, true, firstShownWeek);
+			renderDayRows(this.host, group, day, events, tasks, true, skip, true, firstShownWeek, filter);
 		}
 	}
 

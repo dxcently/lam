@@ -9,16 +9,16 @@
  *
  *   - `<own folder>/<uid>.ics` — ONE event of Lam's own calendar: open the panel
  *     on that event's day and its details modal, with no filter;
- *   - `<calendar folder>/<name>.ics`, or any file on the additional-files list —
- *     one read-only calendar file: open the panel filtered to it. The saved
- *     show/hide toggles are not touched, so a calendar hidden in settings is
- *     still shown while the filter is on;
+ *   - a file covered by the calendar SOURCES (in one of their folders, or named
+ *     by one of them) — one read-only calendar file: open the panel filtered to
+ *     it. The saved show/hide toggles are not touched, so a calendar hidden in
+ *     settings is still shown while the filter is on;
  *   - any other `.ics` in the vault — the same filtered view, parsed for this
  *     session only and never added to the settings;
  *   - anything else — not ours.
  *
- * The own folder is checked FIRST: a user may point `ownCalendarFolder` at the
- * calendar folder itself, and those files must still read as single events.
+ * The own folder is checked FIRST: a user may point `ownCalendarFolder` at a
+ * source folder itself, and those files must still read as single events.
  *
  * `sessionEvents` turns one such session-parsed file into the events the panel
  * draws while filtered. They never reach `data.json` and never touch
@@ -26,7 +26,7 @@
  * closes, and is gone with the session.
  */
 
-import { calendarName, isCalendarFile } from "./icsFiles";
+import { calendarName, isCoveredCalendar } from "./icsFiles";
 import { IcsCalendar } from "./ics";
 import { isOwnEventFile } from "./own";
 import type { CalendarEvent } from "./types";
@@ -49,23 +49,23 @@ export function isIcsPath(path: string): boolean {
 
 /**
  * Which calendar — or which single event — `path` means. `ownFolder` is the
- * resolved own-calendar folder (`ownFolderFrom(calendarFolder, ownCalendarFolder)`),
- * never the configured value, so an unset setting is already `<calendar folder>/lam`.
- * `extras` is the additional-files list: those are configured calendars too, even
- * when they live somewhere else in the vault.
+ * resolved own-calendar folder (`ownFolderFrom(sources, ownCalendarFolder)`),
+ * never the configured value, so an unset setting is already
+ * `<first source folder>/lam`. `sources` is the calendar-sources list: a file in
+ * one of its folders, or one it names on its own, is a configured calendar even
+ * when it lives somewhere else in the vault.
  */
 export function resolveIcsTarget(
 	path: string,
-	calendarFolder: string,
+	sources: readonly string[],
 	ownFolder: string,
-	extras: readonly string[] = [],
 ): IcsOpenTarget {
 	if (!isIcsPath(path)) return { kind: "none" };
-	// First: an own event file is `<uid>.ics`, and the own folder may even be the
-	// calendar folder itself, where the calendar rule would otherwise claim it.
+	// First: an own event file is `<uid>.ics`, and the own folder may even be a
+	// source folder itself, where the calendar rule would otherwise claim it.
 	if (isOwnEventFile(path, ownFolder)) return { kind: "event", path };
 	const name = calendarName(path);
-	if (isCalendarFile(path, calendarFolder) || extras.includes(path)) return { kind: "calendar", path, name };
+	if (isCoveredCalendar(path, sources)) return { kind: "calendar", path, name };
 	return { kind: "file", path, name };
 }
 

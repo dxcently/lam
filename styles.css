@@ -748,10 +748,6 @@
 	flex: 0 0 auto;
 }
 
-.lam-day-detail.is-empty {
-	display: none;
-}
-
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
 /*
@@ -840,6 +836,9 @@
    of the first line. A name that needs more than that does not share the line at
    all — it goes below it (see the two blocks after `.lam-row-when`). */
 .lam-row {
+	--lam-row-cross-shift: 0px;
+	--lam-row-below-shift: calc((var(--font-ui-smaller) * 1.2 + var(--size-2-1)) / 2);
+	position: relative;
 	display: grid;
 	grid-template-columns: max-content minmax(0, 1fr) fit-content(40%);
 	align-items: center;
@@ -849,6 +848,22 @@
 	padding: var(--size-2-3) var(--size-4-2);
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: none;
+}
+
+/* A done or cancelled row (0.6.16): ONE continuous hairline across it, from the
+   row's left padding to its right, instead of a `line-through` that stopped at the
+   title. `--lam-row-cross-shift` keeps it on the row's FIRST line: 0 for a
+   one-line row, half of what sits under the first line when the source is below. */
+.lam-row.is-done::after,
+.lam-row.is-cancelled::after {
+	content: "";
+	position: absolute;
+	left: var(--size-4-2);
+	right: var(--size-4-2);
+	top: calc(50% - var(--lam-row-cross-shift));
+	height: 1px;
+	background: var(--text-faint);
+	pointer-events: none;
 }
 
 .lam-row-event,
@@ -1011,19 +1026,6 @@
 	background: var(--background-modifier-hover);
 }
 
-/* The done mark on an event row (0.6.15): a small `✓` in the theme's green,
-   immediately before the time and OUT of the flow — absolutely placed at the
-   time's left edge, in the row's own padding — so a done row's time is not
-   pushed right and every title in the list still starts at one offset. It is not
-   a box: 0.6.13's checkbox is gone. */
-.lam-row-tick {
-	position: absolute;
-	right: 100%;
-	margin-right: var(--size-2-1);
-	color: var(--color-green);
-	line-height: 1;
-}
-
 /* The priority letter, tasks only: Org's `[A]`/`[B]`/`[C]`, in front of the
    title inside the title cell, so it never widens the leading column. Its rank
    is its colour (0.6.9) — red, orange, faint — and the title stays normal text,
@@ -1077,14 +1079,14 @@
 	color: var(--text-muted);
 }
 
-/* Cancelled: struck through and faint, the row saying it never happened. */
-/* A DONE event (0.6.13) reads like a done task: the box is ticked in the theme's
-   green (`.lam-row-marker[data-task-type="DONE"]`), the title is muted and struck
-   through, and what is left — the time and the calendar's name — fades behind it.
-   A cancelled event keeps its own, fainter treatment above. */
+/* A cancelled event is crossed out by the ROW (`.lam-row.is-cancelled::after`)
+   and faint, and its "cancelled" word stays readable beside the title. */
+/* A DONE event reads like a done task: the box is ticked in the theme's green
+   (`.lam-row-marker[data-task-type="DONE"]`), the title is muted, the row is
+   crossed out, and what is left — the time and the calendar's name — fades
+   behind it. A cancelled event keeps its own, fainter treatment above. */
 .lam-row-event.is-done .lam-row-title {
 	color: var(--text-muted);
-	text-decoration: line-through;
 }
 
 .lam-row-event.is-done .lam-row-time-text,
@@ -1095,7 +1097,6 @@
 .lam-row-task.is-cancelled .lam-row-title,
 .lam-row-event.is-cancelled .lam-row-title {
 	color: var(--text-faint);
-	text-decoration: line-through;
 }
 
 .lam-row-task.is-future .lam-row-title {
@@ -1207,6 +1208,15 @@
 	grid-template-columns: max-content minmax(0, 1fr);
 }
 
+.lam-row.is-source-below {
+	--lam-row-cross-shift: var(--lam-row-below-shift);
+}
+
+.lam-row.is-source-below .lam-row-right {
+	/* The same 1.2 the cross-out's shift is computed from (see `.lam-row`). */
+	line-height: 1.2;
+}
+
 .lam-row.is-source-below .lam-row-lead {
 	grid-row: 1 / span 2;
 	align-self: center;
@@ -1247,6 +1257,7 @@
  */
 @container lam-rows (max-width: 300px) {
 	.lam-row {
+		--lam-row-cross-shift: var(--lam-row-below-shift);
 		grid-template-columns: max-content minmax(0, 1fr);
 	}
 
@@ -1419,13 +1430,8 @@
 	font-weight: var(--font-bold);
 }
 
-/* The focus date in Week/Day keeps a subtle accent hairline UNDER its number —
-   never an outlined box around the day (0.6.5). Square, like every other outline
-   a calendar surface draws (0.6.10), so no theme radius can soften it. */
-.lam-tg-head.is-selected {
-	border-radius: 0;
-	box-shadow: inset 0 -1px 0 var(--interactive-accent);
-}
+/* No underline under a Week/Day column header (0.6.16): today's day NUMBER, in
+   the accent and bold (above), is the only thing that marks today here. */
 
 .lam-strip-col {
 	display: flex;
@@ -2263,12 +2269,15 @@
 	padding-inline-end: var(--size-4-6, 28px);
 }
 
-/* The calendar's dot, aligned with the first line of the title. */
-.lam-modal-titlebar .lam-dot {
+/* The calendar's colour dot (0.6.16): 10px, FIRST in the bar and never shrunk
+   away from the title, centred on its first line. */
+.lam-modal-dot {
 	flex: 0 0 auto;
-	width: 8px;
-	height: 8px;
-	margin-top: 0.5em;
+	width: 10px;
+	height: 10px;
+	margin-top: calc((1em * 1.3 - 10px) / 2);
+	border-radius: 50%;
+	background: var(--text-faint);
 }
 
 /* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
@@ -2653,6 +2662,21 @@ textarea.lam-input {
  */
 .lam-missing-note {
 	color: var(--text-faint);
+}
+
+/* The folder/file icon a "Calendar sources" row opens with (0.6.16): an inline
+   Obsidian icon, then the path. */
+.lam-source-icon {
+	display: inline-flex;
+	align-items: center;
+	margin-inline-end: var(--size-4-1);
+	vertical-align: -0.15em;
+	color: var(--text-muted);
+}
+
+.lam-source-icon .svg-icon {
+	width: var(--icon-s, 16px);
+	height: var(--icon-s, 16px);
 }
 
 /* The row under a list that adds an item: no name of its own, so the field takes

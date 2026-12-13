@@ -2,13 +2,14 @@
  * Lam — a read-only calendar for Obsidian, in two views over one data layer.
  *
  * Two sources, one agenda:
- *   - events from the `.ics` files in the calendar folder: one file is one
+ *   - events from the `.ics` files the calendar SOURCES cover: one file is one
  *     calendar, read with the vault adapter (so non-Markdown files work on
- *     mobile) and re-parsed only when its mtime moves. This is the default
- *     source and the only one that exists until a server is added. Since 0.6.3
- *     an additional `.ics` file from anywhere in the vault can be read as one
- *     more read-only calendar (`settings.extraFiles`): same mtime check, same
- *     parser, same watcher, same de-duplication — only the folder rule differs;
+ *     mobile) and re-parsed only when its mtime moves. The default source is one
+ *     folder, and it is the only one that exists until the user adds another or a
+ *     server. Since 0.6.16 those sources are ONE list (`settings.sources`,
+ *     `icsFiles.ts`): any number of vault folders, whose `.ics` files are read
+ *     directly inside them, mixed with single `.ics` files from anywhere in the
+ *     vault — same mtime check, same parser, same watcher, same de-duplication;
  *   - OPTIONALLY, events from CalDAV servers, fetched with Obsidian's
  *     `requestUrl` and cached per calendar in plugin data. With no server
  *     configured there is no client, no timer and no request at all;
@@ -110,11 +111,11 @@ import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
 	calendarName,
+	calendarPaths,
 	CALENDAR_POLL_MS,
-	extraEntries,
-	isCalendarFile,
-	listIcsFiles,
+	isCoveredCalendar,
 	paletteColor,
+	readSources,
 	reconcileCalendarSettings,
 } from "./icsFiles";
 import { clampUpcomingRange, EventIndex, buildTaskIndex } from "./model";
@@ -147,6 +148,7 @@ import {
 	occursWithin,
 	OWN_KEY,
 	sameOccurrence,
+	serverSectionTitle,
 	TASKS_KEY,
 	tasksShown,
 	withTasksCalendar,
@@ -453,15 +455,20 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			}
 		}
 
-		const folder = typeof stored.calendarFolder === "string" ? stored.calendarFolder.trim() : "";
+		// 0.6.16: the calendar folder and the additional files became ONE list of
+		// sources (folders and `.ics` files alike). `readSources` migrates a 0.6.15
+		// data.json on the way in — the old folder first, the old additional files
+		// after it — so nothing the user configured is lost and every stored colour
+		// still applies to its file path.
+		const sources = readSources(stored.sources, stored.calendarFolder, stored.extraFiles);
 
 		// 0.6.12: the separate `showTasks` flag became the Tasks CALENDAR's own
-		// show/hide flag, so it is shown, hidden and coloured with the rest of the
-		// list. `withTasksCalendar` migrates the old value in, once.
+		// show/hide flag, which since 0.6.16 is the filter menu's "Show → Tasks"
+		// kind switch. `withTasksCalendar` migrates the old value in, once.
 		const migrated = withTasksCalendar(calendars, stored.showTasks);
 
 		this.settings = {
-			calendarFolder: folder === "" ? DEFAULT_SETTINGS.calendarFolder : folder,
+			sources,
 			ownCalendarFolder:
 				typeof stored.ownCalendarFolder === "string" ? stored.ownCalendarFolder.trim() : "",
 			calendars: migrated.calendars,
@@ -479,15 +486,16 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			hourHeight: clampHourHeight(stored.hourHeight),
 			showWeekNumbers: stored.showWeekNumbers === true,
 			showDayNumbers: stored.showDayNumbers === true,
+			// The filter menu's saved ticks (0.6.16). `showDone` is the old "Show done
+			// items" setting under the menu's "Status → Done".
+			showEvents: stored.showEvents !== false,
+			showOpen: stored.showOpen !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),
 			upcomingRangeDays: clampUpcomingRange(stored.upcomingRangeDays),
 			excludedFolders: Array.isArray(stored.excludedFolders)
 				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
-				: [],
-			extraFiles: Array.isArray(stored.extraFiles)
-				? stored.extraFiles.filter((value): value is string => typeof value === "string")
 				: [],
 		};
 	}
@@ -734,8 +742,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 						// there: refuse rather than fetch anonymously.
 						failures++;
 						if (announce) {
-							console.warn("Lam: no password in secret storage for", server.name, parts.path);
-							new Notice(`Lam: ${label} — no password is stored for ${server.name}.`);
+							console.warn("Lam: no password in secret storage for", server.url, parts.path);
+							new Notice(`Lam: ${label} — no password is stored for ${serverSectionTitle(server)}.`);
 						}
 						continue;
 					}
@@ -975,7 +983,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 */
 	async syncCalendars(force: boolean): Promise<void> {
 		const vaultPaths = this.vaultPaths();
-		const paths = this.readableCalendarPaths(vaultPaths);
+		// Every `.ics` file the calendar sources cover right now. A source whose
+		// path is gone is left out — its settings row says "(missing)" and its
+		// events stop being served, rather than lingering in memory.
+		const paths = calendarPaths(this.settings.sources, vaultPaths);
 		// The own folder is watched exactly like the read-only files: vault events
 		// plus the mtime poll, so an event another device wrote shows up here too.
 		const ownPaths = await this.listOwnPaths();
@@ -1041,14 +1052,11 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			dirty = true;
 		}
 
-		// The additional files are calendars like the folder's: same entries, same
-		// colour bookkeeping, continuing the folder's palette.
-		const folderEntries = calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars);
+		// Every `.ics` file the sources cover is a calendar like any other: same
+		// entries, same colour bookkeeping, in source order.
+		const entries = calendarEntries(paths, this.settings.sources, this.settings.calendars);
 		const nextSettings = reconcileCalendarSettings(
-			[
-				...folderEntries,
-				...extraEntries(this.settings.extraFiles, this.settings.calendars, folderEntries.length),
-			],
+			entries,
 			this.settings.calendars,
 			// Server calendars are keyed `caldav:…` and the own one `own`: neither is
 			// this function's business, so both are carried over untouched.
@@ -1065,26 +1073,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.renderViews();
 	}
 
-	/**
-	 * Every `.ics` path Lam reads right now: the files directly in the calendar
-	 * folder, plus the additional files chosen by hand that still exist. A chosen
-	 * file that is gone is left out — its settings row says "(missing)" and its
-	 * events stop being served, rather than lingering in memory.
-	 */
-	private readableCalendarPaths(vaultPaths: readonly string[]): string[] {
-		const present = new Set(vaultPaths);
-		const paths = listIcsFiles(vaultPaths, this.settings.calendarFolder);
-		for (const path of this.settings.extraFiles) {
-			if (!present.has(path) || paths.includes(path)) continue;
-			paths.push(path);
-		}
-		return paths;
-	}
-
-	/** True when `path` is one of the additional `.ics` files chosen by hand. */
-	private isExtraCalendar(path: string): boolean {
-		return this.settings.extraFiles.includes(path);
-	}
 
 	/**
 	 * The file's mtime, via `adapter.stat` — the one signal that a `.ics` file
@@ -1121,9 +1109,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 * files just parsed, and each server calendar's cache sliced to the window.
 	 * Occurrences that both sources know about are collapsed to one — see
 	 * `dedupeEvents`.
+	 *
+	 * The filter menu's "Show → Events" tick (0.6.16) is answered here, with no
+	 * events at all: it is a KIND switch, so it hides events in the grids as well
+	 * as in the lists, exactly as the Tasks kind hides tasks.
 	 */
 	private buildEvents(from: string, to: string): CalendarEvent[] {
 		const out: CalendarEvent[] = [];
+		if (!this.settings.showEvents) return out;
 		// A source may be the collection Lam publishes its own calendar to. Anything
 		// carrying a published TASK (`X-LAM-TASK`, or a `lam-task-` UID) is Lam's
 		// own mirror of a note line, never an event, so it is dropped on the way in
@@ -1223,8 +1216,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	}
 
 	private handleVaultChange(file: TAbstractFile): void {
-		const calendar =
-			isCalendarFile(file.path, this.settings.calendarFolder) || this.isExtraCalendar(file.path);
+		const calendar = isCoveredCalendar(file.path, this.settings.sources);
 		const own = isOwnEventFile(file.path, this.ownFolderPath());
 		if (!calendar && !own) return;
 		this.scheduleCalendarSync();
@@ -1241,10 +1233,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 */
 	private handleRename(file: TAbstractFile, oldPath: string): void {
 		const calendar =
-			isCalendarFile(oldPath, this.settings.calendarFolder) ||
-			isCalendarFile(file.path, this.settings.calendarFolder) ||
-			this.isExtraCalendar(oldPath) ||
-			this.isExtraCalendar(file.path);
+			isCoveredCalendar(oldPath, this.settings.sources) ||
+			isCoveredCalendar(file.path, this.settings.sources);
 		const own =
 			isOwnEventFile(oldPath, this.ownFolderPath()) || isOwnEventFile(file.path, this.ownFolderPath());
 		if (calendar || own) {
@@ -1266,7 +1256,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 	/** The folder Lam writes its own events into. */
 	ownFolderPath(): string {
-		return ownFolderFrom(this.settings.calendarFolder, this.settings.ownCalendarFolder);
+		return ownFolderFrom(this.settings.sources, this.settings.ownCalendarFolder);
 	}
 
 	/** The vault's name, for the `obsidian://open?vault=…` links in event files. */
@@ -1744,7 +1734,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		try {
 			const password = this.serverPassword(target.server);
 			if (password === null) {
-				console.warn("Lam: no password in secret storage for", target.server.name);
+				console.warn("Lam: no password in secret storage for", target.server.url);
 				failed = true;
 			} else {
 				const local = await this.localPublishSet();
@@ -2316,7 +2306,8 @@ function readServers(raw: unknown): CalDavServer[] {
 		const minutes = Number(entry.refreshMinutes);
 		out.push({
 			id,
-			name: typeof entry.name === "string" && entry.name.trim() !== "" ? entry.name.trim() : url,
+			// No label: 0.6.16 removed the "Name" field and identifies a server by
+			// its host, so an older data.json's name is simply not read again.
 			url,
 			username: typeof entry.username === "string" ? entry.username.trim() : "",
 			owner: typeof entry.owner === "string" ? entry.owner.trim() : "",

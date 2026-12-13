@@ -40,12 +40,13 @@ export type CalendarSource = "vault" | "caldav" | "own";
  * One CalDAV server the user added. The password is deliberately absent: it
  * lives in Obsidian's secret storage and `secretId` is only its name. An empty
  * `servers` list means Lam never touches the network.
+ *
+ * There is no user-set label (0.6.16 removed it): a server is identified by its
+ * host, which is what every surface heading it says (`serverSectionTitle`).
  */
 export interface CalDavServer {
 	/** Stable id, also the middle segment of its calendars' keys. */
 	id: string;
-	/** Label the user sees, e.g. "Home". */
-	name: string;
 	/** Base URL, e.g. `https://radicale.example.com`. */
 	url: string;
 	/** The account used to log in. */
@@ -89,11 +90,16 @@ export type MarkerStyle = "dots" | "squares";
 
 /** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {
-	/** Vault folder the `.ics` files are read from; empty means the vault root. */
-	calendarFolder: string;
+	/**
+	 * The calendar sources (0.6.16 replaced `calendarFolder` + `extraFiles` with
+	 * this one list): vault paths, each either a FOLDER whose `.ics` files are
+	 * read-only calendars, or a single `.ics` FILE anywhere in the vault. See
+	 * `icsFiles.ts`; a path that is gone keeps its row and is simply not read.
+	 */
+	sources: string[];
 	/**
 	 * Vault folder Lam writes its OWN events into; empty means
-	 * `<calendar folder>/lam`. One file per event, named after its UID.
+	 * `<first source folder>/lam`. One file per event, named after its UID.
 	 */
 	ownCalendarFolder: string;
 	/**
@@ -172,8 +178,25 @@ export interface LamData {
 	 */
 	showDayNumbers: boolean;
 	/**
-	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
-	 * done events in the LISTS. The grids still draw a done event, faded.
+	 * The header filter menu's **Show → Events** tick (0.6.16), on by default.
+	 * False hides every event, in the grids as well as in the lists — the events
+	 * half of the "kinds" switch, with the Tasks calendar's own `show` flag as the
+	 * other half. It is a saved flag, like the two below, so the filter menu's
+	 * "Reset filters" is what turns it back on.
+	 */
+	showEvents: boolean;
+	/**
+	 * The header filter menu's **Status → Open** tick (0.6.16), on by default:
+	 * open tasks and events with no done mark, in the LISTS (a grid still draws
+	 * every event, faded when done). Off hides them, so "Done" alone shows what
+	 * has been finished.
+	 */
+	showOpen: boolean;
+	/**
+	 * The header filter menu's **Status → Done** tick (0.6.16), off by default —
+	 * it IS the old "Show done items" setting, migrated over unchanged: done tasks
+	 * (a DONE or CANCELLED status) and events marked done, in the LISTS. The grids
+	 * still draw a done event, faded.
 	 */
 	showDone: boolean;
 	overdueOnToday: boolean;
@@ -189,12 +212,6 @@ export interface LamData {
 	 */
 	upcomingRangeDays: number;
 	excludedFolders: string[];
-	/**
-	 * `.ics` files read as read-only calendars from ANYWHERE in the vault, in
-	 * addition to the ones sitting directly in `calendarFolder`. Vault paths; a
-	 * path whose file is gone is kept (its row says so) and simply not read.
-	 */
-	extraFiles: string[];
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */
