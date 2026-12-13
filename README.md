@@ -181,7 +181,13 @@ The filter icon is in both headers, and it is the whole filter:
 - **Status** — Open and Done. Done covers finished and cancelled tasks, and events
   that read done — marked done, or passed with nothing said about them. The grids
   keep drawing a done event, faded.
-- **Calendars** — every calendar Lam reads, grouped by source, with a tick each.
+- **Calendars** — every calendar Lam reads, with a tick each, grouped by **origin**:
+  each server (its host and the account it reads), then **Vault files** for the
+  `.ics` files no server also holds, then **Lam**. A calendar Lam finds in both a
+  server and a vault export is the same calendar when at least half of the file's
+  event UIDs are among the server calendar's cached events, and it is listed
+  **once**, under the server, in the server's colour, with the file's path under
+  its name (*also in `Calendars/personal.ics`*): ticking it shows or hides both.
 
 The icon turns accent-coloured whenever anything differs from the defaults.
 **Refresh** re-reads every calendar and runs a publish round; **Reset filters**

@@ -393,6 +393,11 @@ export class IcsCalendar {
 		return groups.size === 0 ? null : new IcsCalendar(groups);
 	}
 
+	/** Every UID the file holds — what says whether another calendar is this one. */
+	uids(): string[] {
+		return Array.from(this.groups.keys());
+	}
+
 	/** Every occurrence overlapping `from`..`to` (inclusive `YYYY-MM-DD` bounds). */
 	occurrences(from: string, to: string): IcsOccurrence[] {
 		if (!isValidYmd(from) || !isValidYmd(to)) return [];

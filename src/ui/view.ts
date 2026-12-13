@@ -85,6 +85,8 @@ export interface LamHost {
 	deleteEvent(event: CalendarEvent): Promise<void>;
 	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
 	vaultPaths(): string[];
+	/** The event UIDs one vault `.ics` file holds, as last read — its fingerprint. */
+	calendarUids(path: string): readonly string[];
 	saveSettings(): Promise<void>;
 	/** Redraw every open view — and every ```lam``` block — in place. */
 	renderViews(): void;

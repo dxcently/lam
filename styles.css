@@ -150,6 +150,21 @@
 	font-size: var(--font-ui-smaller);
 }
 
+/* ---------------- the filter menu's own rows ---------------- */
+
+/* A calendar that is read from two places is one row: its name, and where else. */
+.lam-menu-row {
+	display: flex;
+	flex-direction: column;
+	white-space: normal;
+}
+
+.lam-menu-note {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.3;
+}
+
 .lam-search {
 	display: flex;
 	flex: 0 0 auto;

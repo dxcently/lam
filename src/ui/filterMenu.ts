@@ -44,13 +44,21 @@ function positionFor(anchor: HTMLElement): MenuPositionDef {
 	return { x: rect.left, y: rect.bottom, width: rect.width, overlap: false };
 }
 
-/** `● <name>`, the dot in the calendar's own colour. */
+/** `● <name>`, the dot in the calendar's own colour, and where else it lives. */
 function titleWithDot(entry: FilterEntry): DocumentFragment {
 	const fragment = createFragment();
+	const line = createDiv({ cls: "lam-menu-row" });
+	line.style.setProperty("white-space", "normal");
 	const dot = createSpan({ text: "● " });
 	dot.style.color = entry.color;
-	fragment.appendChild(dot);
-	fragment.appendChild(document.createTextNode(entry.name));
+	line.appendChild(dot);
+	line.appendChild(document.createTextNode(entry.name));
+	if (entry.note) {
+		const note = createDiv({ cls: "lam-menu-note", text: entry.note });
+		note.style.setProperty("white-space", "normal");
+		line.appendChild(note);
+	}
+	fragment.appendChild(line);
 	return fragment;
 }
 
@@ -67,6 +75,9 @@ function openFilterMenu(host: LamHost, view: FilterMenuView, position: MenuPosit
 			servers: host.settings.servers,
 			// Lam's own file is its own section, never one of the vault files.
 			ownFile: ownFilePath(host.settings.ownCalendarFile),
+			// A vault export of a server calendar is that same calendar, not a second one.
+			vaultUids: (path) => host.calendarUids(path),
+			cache: host.settings.cache,
 		});
 	}
 

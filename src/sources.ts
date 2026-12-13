@@ -2,7 +2,13 @@
 
 import { calendarEntries, paletteColor } from "./icsFiles";
 import { OWN_CALENDAR_NAME } from "./own";
-import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } from "./types";
+import type {
+	CalendarEvent,
+	CalendarSettings,
+	CalendarSource,
+	CalDavCacheEntry,
+	CalDavServer,
+} from "./types";
 
 /** Marks a `data.json` key as belonging to a CalDAV collection. */
 const CALDAV_PREFIX = "caldav:";
@@ -151,6 +157,10 @@ export interface FilterEntry {
 	color: string;
 	/** The saved show/hide flag: `false` hides the calendar's events. */
 	show: boolean;
+	/** The vault file this row also stands for — one calendar living in two places. */
+	twinKey?: string;
+	/** The muted second line: where else this calendar is read from. */
+	note?: string;
 }
 
 /** The heading over the `.ics` files: the calendar folder plus the additional files. */
@@ -164,6 +174,13 @@ export interface FilterSection {
 	title: string;
 	/** The calendars under it, in the settings page's order. */
 	entries: FilterEntry[];
+}
+
+/** A server's heading in the filter menu: the host it lives on, then the account. */
+export function filterServerTitle(server: CalDavServer): string {
+	const account = server.owner.trim() || server.username.trim();
+	const name = serverSectionTitle(server);
+	return account === "" ? name : `${name} · ${account}`;
 }
 
 export function serverSectionTitle(server: CalDavServer): string {
@@ -188,6 +205,42 @@ export function accountLabel(server: CalDavServer): string {
 	return `${owner} (login ${login})`;
 }
 
+/** A vault file and a server calendar are the same calendar when at least HALF of
+    the file's own UIDs (at least one) are among the server calendar's events. */
+export function isSameCalendar(vaultUids: readonly string[], serverUids: Iterable<string>): boolean {
+	const file = new Set(vaultUids);
+	if (file.size === 0) return false;
+	const server = new Set(serverUids);
+	let shared = 0;
+	for (const uid of file) if (server.has(uid)) shared++;
+	return shared * 2 >= file.size;
+}
+
+/** How many of a vault file's UIDs a server calendar's events hold. */
+function sharedUids(fileUids: ReadonlySet<string>, serverUids: Iterable<string>): number {
+	const server = new Set(serverUids);
+	let shared = 0;
+	for (const uid of fileUids) if (server.has(uid)) shared++;
+	return shared;
+}
+
+/** The rows one server's calendars make, in name order. */
+function serverEntries(stored: Record<string, CalendarSettings>, server: CalDavServer): FilterEntry[] {
+	const rows: FilterEntry[] = [];
+	for (const [key, value] of Object.entries(stored)) {
+		const parts = caldavKeyParts(key);
+		if (!parts || parts.serverId !== server.id) continue;
+		rows.push({
+			key,
+			name: value.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path,
+			color: value.color,
+			show: value.show !== false,
+		});
+	}
+	rows.sort((a, b) => a.name.localeCompare(b.name));
+	return rows;
+}
+
 export function filterSections(input: {
 	/** The calendar sources: folders and single `.ics` files, in order. */
 	sources: readonly string[];
@@ -198,6 +251,10 @@ export function filterSections(input: {
 	/** The configured servers, in the order they were added. */
 	servers: readonly CalDavServer[];
 	ownFile?: string;
+	/** The event UIDs one vault `.ics` file holds — what spots a live twin. */
+	vaultUids?: (path: string) => readonly string[];
+	/** The last fetched events of each server calendar, keyed like `calendars`. */
+	cache?: Record<string, CalDavCacheEntry>;
 }): FilterSection[] {
 	const vaultEntries: FilterEntry[] = calendarEntries(
 		input.vaultPaths,
@@ -206,10 +263,47 @@ export function filterSections(input: {
 		input.ownFile ? [input.ownFile] : [],
 	).map((entry) => ({ key: entry.path, name: entry.name, color: entry.color, show: entry.show }));
 
-	const sections: FilterSection[] = [];
-	if (vaultEntries.length > 0) {
-		sections.push({ title: VAULT_SECTION_TITLE, entries: vaultEntries });
+	// Each server's calendars, as the rows the menu draws under that server.
+	const serverSections = input.servers.map((server) => ({
+		server,
+		entries: serverEntries(input.stored, server),
+	}));
+
+	// A calendar read from both a server and a vault export is ONE row: it stays
+	// under its server, and its vault twin is not listed a second time.
+	const uidsOf = (key: string): string[] => (input.cache?.[key]?.events ?? []).map((event) => event.uid);
+	const taken = new Set<string>();
+	const twinned = new Set<string>();
+	for (const entry of vaultEntries) {
+		const fileUids = new Set(input.vaultUids?.(entry.key) ?? []);
+		if (fileUids.size === 0) continue;
+		let best: { row: FilterEntry; shared: number } | null = null;
+		for (const section of serverSections) {
+			for (const row of section.entries) {
+				if (taken.has(row.key)) continue;
+				const shared = sharedUids(fileUids, uidsOf(row.key));
+				if (shared === 0) continue;
+				if (best === null || shared > best.shared) best = { row, shared };
+			}
+		}
+		if (best === null || !isSameCalendar([...fileUids], uidsOf(best.row.key))) continue;
+		best.row.twinKey = entry.key;
+		best.row.note = `also in ${entry.key}`;
+		taken.add(best.row.key);
+		twinned.add(entry.key);
 	}
+
+	// Origins in order: each server, then the vault files with no live twin, then Lam.
+	const sections: FilterSection[] = [];
+	for (const section of serverSections) {
+		// A server with no calendar ticked yet has nothing to draw, and an empty
+		// heading is worse than no heading at all.
+		if (section.entries.length === 0) continue;
+		sections.push({ title: filterServerTitle(section.server), entries: section.entries });
+	}
+
+	const alone = vaultEntries.filter((entry) => !twinned.has(entry.key));
+	if (alone.length > 0) sections.push({ title: VAULT_SECTION_TITLE, entries: alone });
 
 	// The own calendar is always listed: it is the one Lam writes, and settings
 	// offers it before it has a single event in it.
@@ -226,38 +320,27 @@ export function filterSections(input: {
 		],
 	});
 
-	for (const server of input.servers) {
-		const rows: FilterEntry[] = [];
-		for (const [key, value] of Object.entries(input.stored)) {
-			const parts = caldavKeyParts(key);
-			if (!parts || parts.serverId !== server.id) continue;
-			rows.push({
-				key,
-				name: value.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path,
-				color: value.color,
-				show: value.show !== false,
-			});
-		}
-		rows.sort((a, b) => a.name.localeCompare(b.name));
-		// A server with no calendar ticked yet has nothing to draw, and an empty
-		// heading is worse than no heading at all.
-		if (rows.length === 0) continue;
-		sections.push({ title: serverSectionTitle(server), entries: rows });
-	}
-
 	return sections;
 }
 
-export function setCalendarShown(
+function setOneShown(
 	stored: Record<string, CalendarSettings>,
-	entry: Pick<FilterEntry, "key" | "color">,
+	key: string,
+	color: string,
 	show: boolean,
 ): Record<string, CalendarSettings> {
-	const existing = stored[entry.key];
-	return {
-		...stored,
-		[entry.key]: { ...(existing ?? { color: entry.color, show }), show },
-	};
+	const existing = stored[key];
+	return { ...stored, [key]: { ...(existing ?? { color, show }), show } };
+}
+
+/** Flip one row's saved flag — and its vault twin's, when the row stands for both. */
+export function setCalendarShown(
+	stored: Record<string, CalendarSettings>,
+	entry: Pick<FilterEntry, "key" | "color"> & { twinKey?: string },
+	show: boolean,
+): Record<string, CalendarSettings> {
+	const next = setOneShown(stored, entry.key, entry.color, show);
+	return entry.twinKey ? setOneShown(next, entry.twinKey, entry.color, show) : next;
 }
 
 /** `stored` with EVERY listed calendar shown, or every one hidden — "Show all" / "Hide all". */

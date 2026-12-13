@@ -249,6 +249,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		return this.app.vault.getFiles().map((file) => file.path);
 	}
 
+	calendarUids(path: string): readonly string[] {
+		return this.calendars.get(path)?.calendar?.uids() ?? [];
+	}
+
 	getEventIndex(range: { from: string; to: string }): EventIndex {
 		const key = `${range.from}..${range.to}`;
 		const cached = this.eventIndexCache;
