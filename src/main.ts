@@ -473,7 +473,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			// The done marks are Lam's own data, so they are pruned here — once, on
 			// load — rather than on every render: nothing older than 400 days is kept.
 			doneEvents: pruneDoneEvents(readDoneEvents(stored.doneEvents), todayYmd()),
-			weekStartsMonday: stored.weekStartsMonday !== false,
+			weekStart: readWeekStart(stored.weekStart, stored.weekStartsMonday),
 			markerStyle: stored.markerStyle === "squares" ? "squares" : "dots",
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -2262,6 +2262,20 @@ function isExcluded(path: string, folders: string[]): boolean {
 
 function message(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The week's first day as stored: 0 = Sunday … 6 = Saturday (0.6.14). The
+ * `weekStartsMonday` boolean of 0.6.13 and earlier is migrated once — true →
+ * Monday, false → Sunday — and anything unusable falls back to Monday.
+ */
+function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
+	if (raw !== undefined && raw !== null) {
+		const value = Number(raw);
+		if (Number.isInteger(value) && value >= 0 && value <= 6) return value;
+	}
+	if (typeof legacyMondayStart === "boolean") return legacyMondayStart ? 1 : 0;
+	return DEFAULT_SETTINGS.weekStart;
 }
 
 /**

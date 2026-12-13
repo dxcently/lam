@@ -23,8 +23,9 @@
  * optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
  * stays the default source; servers are OPTIONAL and each is a group of its own,
  * and a collection whose privilege set does not grant write carries a faint
- * "read-only" tag) and "Tasks" (how vault tasks are placed). Long explanations
- * live in the README, not under the rows.
+ * "read-only" tag), "Tasks" (how vault tasks are placed) and "Display" (0.6.14:
+ * how the calendar looks — the marker style, the week's first day, week numbers
+ * and day numbers). Long explanations live in the README, not under the rows.
  *
  * The password is the one thing that must never land in data.json: it lives in
  * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
@@ -52,6 +53,7 @@ import {
 	PALETTE,
 	type CalendarEntry,
 } from "./icsFiles";
+import { weekdayName } from "./dates";
 import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
@@ -62,6 +64,19 @@ import type { CalDavServer, CalendarSettings, LamData } from "./types";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;
+
+/**
+ * The seven days of the "Week starts on" dropdown, in the order a week is
+ * usually read: Monday first, Sunday last. The VALUE is the weekday number
+ * (0 = Sunday … 6 = Saturday), which is what the date helpers take.
+ */
+const WEEK_START_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** A dropdown's value as a week start; anything unusable stays Monday. */
+function readWeekStartValue(value: string): number {
+	const index = Number(value);
+	return Number.isInteger(index) && index >= 0 && index <= 6 ? index : 1;
+}
 
 export const DEFAULT_SETTINGS: LamData = {
 	calendarFolder: DEFAULT_CALENDAR_FOLDER,
@@ -75,7 +90,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	published: {},
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
-	weekStartsMonday: true,
+	weekStart: 1,
 	/** 0.6.14: round dots and rings, as 0.6.13 drew them. */
 	markerStyle: "dots",
 	showDone: false,
@@ -1038,19 +1053,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Week starts on Monday")
-				.setDesc("Off: weeks start on Sunday.")
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.weekStartsMonday).onChange(async (value) => {
-						this.plugin.settings.weekStartsMonday = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
 				.setName("Upcoming range (days)")
 				.setDesc(
 					"How many days ahead the sidebar's Upcoming list looks. It lists only " +
@@ -1160,6 +1162,26 @@ export class LamSettingTab extends PluginSettingTab {
 							this.plugin.renderViews();
 						}),
 				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Week starts on")
+				.setDesc(
+					"Which day a week begins on. Every week-shaped surface follows it: " +
+						"the weekday headers, the month grids, the Week view's range and " +
+						"label, and the week numbers.",
+				)
+				.addDropdown((dropdown) => {
+					for (const index of WEEK_START_ORDER) {
+						dropdown.addOption(String(index), weekdayName(index));
+					}
+					dropdown.setValue(String(this.plugin.settings.weekStart)).onChange(async (value) => {
+						this.plugin.settings.weekStart = readWeekStartValue(value);
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					});
+				}),
 		);
 	}
 

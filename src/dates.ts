@@ -4,6 +4,12 @@
  * Calendar days are plain `YYYY-MM-DD` strings. Month arithmetic is done on UTC
  * midnight so a daylight-saving jump can never shift a day, and so that a date
  * string round-trips exactly. Timed values use local `YYYY-MM-DDTHH:mm`.
+ *
+ * A week's first day is a NUMBER since 0.6.14 — `weekStart`, 0 = Sunday … 6 =
+ * Saturday, the "Week starts on" setting — where the helpers used to take a
+ * `mondayStart` boolean. Every layout of a week (the weekday headers, the month
+ * grids, the Week view's range, the step "start of week") follows it, so the two
+ * start days are not two code paths any more.
  */
 
 export function pad2(n: number): string {
@@ -66,11 +72,13 @@ export function weekday(ymd: string): number {
 	return d ? d.getUTCDay() : 0;
 }
 
-/** First day of the week containing `ymd`. */
-export function startOfWeek(ymd: string, mondayStart: boolean): string {
+/**
+ * First day of the week containing `ymd`. `weekStart` is the week's first day,
+ * 0 = Sunday … 6 = Saturday — the "Week starts on" setting (0.6.14).
+ */
+export function startOfWeek(ymd: string, weekStart: number): string {
 	const wd = weekday(ymd);
-	const back = mondayStart ? (wd + 6) % 7 : wd;
-	return addDays(ymd, -back);
+	return addDays(ymd, -((wd - weekStart + 7) % 7));
 }
 
 /** `YYYY-MM` key for a day. */
@@ -109,8 +117,8 @@ export function lastOfMonth(ym: string): string {
  * The 6×7 grid of days for a month, starting on the week's first day and
  * covering the whole visible span (leading/trailing days included).
  */
-export function monthGrid(ym: string, mondayStart: boolean): string[] {
-	const start = startOfWeek(firstOfMonth(ym), mondayStart);
+export function monthGrid(ym: string, weekStart: number): string[] {
+	const start = startOfWeek(firstOfMonth(ym), weekStart);
 	const out: string[] = [];
 	for (let i = 0; i < 42; i++) out.push(addDays(start, i));
 	return out;
@@ -200,10 +208,16 @@ export function longDayLabel(ymd: string): string {
 	)} ${ymd.slice(0, 4)}`;
 }
 
-/** Weekday header cells in display order. */
-export function weekdayHeaders(mondayStart: boolean): string[] {
-	const order = mondayStart ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6];
-	return order.map((i) => WEEKDAY_NAMES[i].slice(0, 3));
+/** Weekday header cells in display order, from the week's first day (0.6.14). */
+export function weekdayHeaders(weekStart: number): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < 7; i++) out.push(WEEKDAY_NAMES[(weekStart + i) % 7].slice(0, 3));
+	return out;
+}
+
+/** A weekday's name — `0 Sunday … 6 Saturday` — for the "Week starts on" list. */
+export function weekdayName(index: number): string {
+	return WEEKDAY_NAMES[((index % 7) + 7) % 7] ?? "";
 }
 
 /** `HH:mm` from minutes since midnight. */

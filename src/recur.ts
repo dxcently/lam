@@ -200,7 +200,9 @@ export function expandOccurrences(
 					if (out.length >= maxOccurrences) break;
 				}
 			} else {
-				const weekStart = startOfWeek(start, true);
+				// ISO weeks, always from Monday: this is the recurrence rule's own
+				// arithmetic, not the display's "Week starts on" (0.6.14).
+				const weekStart = startOfWeek(start, 1);
 				for (let k = 0; k <= MAX_STEPS; k++) {
 					const block = addDays(weekStart, 7 * parsed.interval * k);
 					if (block > until) break;

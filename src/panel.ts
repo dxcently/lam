@@ -443,7 +443,7 @@ export class LamPanelView extends LamViewBase {
 
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
-		return focusRange(this.mode, this.focus, this.host.settings.weekStartsMonday);
+		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
 	}
 
 	/**
@@ -598,7 +598,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	private weekDays(day: string): string[] {
-		return weekDays(day, this.host.settings.weekStartsMonday);
+		return weekDays(day, this.host.settings.weekStart);
 	}
 
 	/* ---------------- data ---------------- */
@@ -679,7 +679,7 @@ export class LamPanelView extends LamViewBase {
 
 		const wrap = el(box, "div", "lam-month");
 		const weekdays = el(wrap, "div", "lam-weekday-row");
-		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+		for (const label of weekdayHeaders(this.host.settings.weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
@@ -688,7 +688,7 @@ export class LamPanelView extends LamViewBase {
 		// cell-widths tall and the day's agenda follows them — never rows bent to the
 		// pane's height. Wide: the grid fills the pane as before.
 		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
-		for (const day of monthGrid(month, this.host.settings.weekStartsMonday)) {
+		for (const day of monthGrid(month, this.host.settings.weekStart)) {
 			this.renderMonthCell(grid, day, month, events, tasks);
 		}
 
@@ -821,12 +821,12 @@ export class LamPanelView extends LamViewBase {
 			title.title = `Open ${monthLabel(ym)}`;
 
 			const weekdays = el(box, "div", "lam-mini-weekdays");
-			for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+			for (const label of weekdayHeaders(this.host.settings.weekStart)) {
 				el(weekdays, "div", "lam-mini-weekday", label.slice(0, 1));
 			}
 
 			const days = el(box, "div", "lam-mini-grid");
-			for (const day of monthGrid(ym, this.host.settings.weekStartsMonday)) {
+			for (const day of monthGrid(ym, this.host.settings.weekStart)) {
 				this.renderMiniDay(days, ym, day, events, tasks);
 			}
 		}

@@ -92,7 +92,7 @@ export class LamSidebarView extends LamViewBase {
 
 	/** The month grid plus the span Upcoming looks ahead — the events needed. */
 	visibleRange(): { from: string; to: string } {
-		const days = monthGrid(this.month, this.host.settings.weekStartsMonday);
+		const days = monthGrid(this.month, this.host.settings.weekStart);
 		const last = days[days.length - 1];
 		const upcoming = addDays(this.selectedDay, this.host.settings.upcomingRangeDays);
 		return { from: days[0], to: upcoming > last ? upcoming : last };
@@ -245,12 +245,12 @@ export class LamSidebarView extends LamViewBase {
 		tasks: Map<string, TaskInstance[]>,
 	): void {
 		const weekdays = el(parent, "div", "lam-weekday-row");
-		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+		for (const label of weekdayHeaders(this.host.settings.weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
 		const grid = el(parent, "div", "lam-month-grid lam-compact-grid");
-		for (const day of monthGrid(this.month, this.host.settings.weekStartsMonday)) {
+		for (const day of monthGrid(this.month, this.host.settings.weekStart)) {
 			// A tap selects the day; a double click — or a press-and-hold on touch —
 			// makes an all-day event on it. `consumePress` swallows the click that
 			// ends the press, so one gesture never does both.
