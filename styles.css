@@ -1344,11 +1344,22 @@
  *
  * `border-left`, not a pseudo-element: it is part of the row's own box, so it is
  * the row's full height whatever the row holds and square whatever radius a theme
- * gives `.lam-row`, and the row's own `--size-4-2` left padding is the gap between
- * the edge and the row's content.
+ * gives `.lam-row`. The row's left padding is reduced by the edge's width, so the
+ * edge eats into the row's own inset rather than shifting every title 3px away
+ * from the day heading above it — what is left of that inset is the small gap
+ * between the edge and the row's content.
  */
 .lam-rows-edged .lam-row {
 	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
+	padding-left: calc(var(--size-4-2) - 3px);
+}
+
+/* …and the one hairline across a done or cancelled row still starts where that
+   inset used to (see `.lam-row.is-done::after`), so it spans the row's content and
+   not part of the edge. */
+.lam-rows-edged .lam-row.is-done::after,
+.lam-rows-edged .lam-row.is-cancelled::after {
+	left: calc(var(--size-4-2) - 3px);
 }
 
 /* …and the calendar's NAME goes with it (0.6.20): an event row in the sidebar shows
