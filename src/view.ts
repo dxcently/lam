@@ -76,6 +76,7 @@ import {
 } from "./dates";
 import {
 	dayDistanceLabel,
+	dayHeadingSeparator,
 	highPriorityTasks,
 	isWithinWarningWindow,
 	priorityLetter,
@@ -1194,13 +1195,17 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
  * semibold instead — the same signal a task's "Due today" carries, so a list of
  * days says what is nearly here (0.6.9's warning window). `lead` is the space
  * a plain-label parent (Upcoming's) needs before the dot.
+ *
+ * The dot itself comes from `dayHeadingSeparator` (0.6.21), where every day
+ * heading's separator and the "Today" suffix take theirs, so the character and
+ * the spacing cannot drift between one heading and the next.
  */
 export function distanceSuffix(parent: HTMLElement, day: string, warningDays: number, lead = ""): void {
 	const today = todayYmd();
 	const away = dayDistanceLabel(day, today);
 	if (!away) return;
 	const near = isWithinWarningWindow(day, today, warningDays);
-	el(parent, "span", near ? "lam-heading-away is-near" : "lam-heading-away", `${lead}· ${away}`);
+	el(parent, "span", near ? "lam-heading-away is-near" : "lam-heading-away", `${dayHeadingSeparator(lead)}${away}`);
 }
 
 /**
@@ -1221,9 +1226,11 @@ export function dayHeadingNotes(
 ): void {
 	const { showWeekNumbers, showDayNumbers, weekStart } = host.settings;
 	if (showWeekNumbers && (firstShownWeek || weekday(day) === weekStart)) {
-		el(parent, "span", "lam-heading-note", `${lead}· W${weekNumber(day, weekStart)}`);
+		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}W${weekNumber(day, weekStart)}`);
 	}
-	if (showDayNumbers) el(parent, "span", "lam-heading-note", `${lead}· day ${dayOfYear(day)}`);
+	if (showDayNumbers) {
+		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}day ${dayOfYear(day)}`);
+	}
 }
 
 /**
@@ -1234,19 +1241,38 @@ export function dayHeadingNotes(
  * contents do; today's heading is the same accent, bold (styles.css).
  *
  * With `distance` (0.6.9), a heading that is not today also carries how far off
- * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today". With the
- * 0.6.14 settings on, the week number and the day of the year come first
- * (`dayHeadingNotes`).
+ * it is: "Friday, 11 December 2026 · in 3 d." Today says "· Today" the same way
+ * (`todaySuffix`, 0.6.21 — before that the word followed the date with only a
+ * space, so it read as part of the date). With the 0.6.14 settings on, the week
+ * number and the day of the year come first (`dayHeadingNotes`).
  */
 function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false, firstShownWeek = false): void {
 	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
 	dayHeadingNotes(host, heading, day, firstShownWeek);
 	if (day === todayYmd()) {
-		el(heading, "span", "lam-heading-today", "Today");
+		todaySuffix(heading);
 	} else if (distance) {
 		distanceSuffix(heading, day, host.settings.deadlineWarningDays);
 	}
+}
+
+/**
+ * The word **Today** after a day heading's date (0.6.14 — it names the day the
+ * user is reading), separated the way every other day heading separates its
+ * distance (0.6.21): "Sunday, 13 December 2026 · Today", against "· in 3 d."
+ * beside it. Before 0.6.21 the word followed the date with only a space, so
+ * today's heading read as one long date.
+ *
+ * The dot and the word are ONE child of the heading, exactly as a distance
+ * suffix is, so the heading's flex `gap` spaces them the way it spaces every
+ * other suffix; the dot is `--text-faint` (`.lam-heading-away`, the class the
+ * distance suffix wears, so the two read identically) and only the word itself
+ * wears the darker `--lam-today` (`.lam-heading-today`).
+ */
+function todaySuffix(parent: HTMLElement): void {
+	const suffix = el(parent, "span", "lam-heading-away", dayHeadingSeparator());
+	el(suffix, "span", "lam-heading-today", "Today");
 }
 
 /**
@@ -2175,7 +2201,9 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	// A block shows one day, so that day is always the first of its week.
 	dayHeadingNotes(host, head, day, true);
-	if (day === todayYmd()) el(head, "span", "lam-heading-today", "Today");
+	// The same "· Today" a day heading draws (0.6.21): the block's head is the
+	// same flex row of date, notes and suffix.
+	if (day === todayYmd()) todaySuffix(head);
 
 	host.ensureRange({ from: day, to: day });
 	const events = host.getEventIndex({ from: day, to: day });

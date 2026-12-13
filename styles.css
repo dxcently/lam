@@ -802,7 +802,9 @@
    purple-accent vault the headings are purple, not a palette blue that clashes
    with it. Today's heading is the same accent, one weight heavier, and carries
    the word "Today" in the darker --lam-today (0.6.14: the shade belongs to that
-   word, not to the whole heading as it did in 0.6.13). */
+   word, not to the whole heading as it did in 0.6.13). Since 0.6.21 the word is
+   a child of the "· " suffix span below, so the dot is faint like every other
+   heading's and only the word is darker — nothing here had to change for that. */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -824,7 +826,9 @@
 
 /* How far off a day is, after its date (0.6.9): "Wed 16 Dec · in 3 d.". Faint
    and no bolder than its date, until the day is inside the deadline-warning
-   window — then it is the same orange semibold a due task's label uses. */
+   window — then it is the same orange semibold a due task's label uses. Since
+   0.6.21 the "· Today" suffix wears this class too, so today's dot is faint like
+   this one and only the word after it is darker. */
 .lam-heading-away {
 	color: var(--text-faint);
 	font-weight: var(--font-normal);

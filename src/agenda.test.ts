@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	dayDistanceLabel,
+	dayHeadingSeparator,
 	hasDeadlineWarning,
 	highPriorityTasks,
 	isHighPriority,
@@ -194,6 +195,25 @@ describe("dayDistanceLabel", () => {
 	it("counts backwards too, for a day that has passed", () => {
 		expect(dayDistanceLabel("2026-01-09", TODAY)).toBe("1 d. ago");
 		expect(dayDistanceLabel("2026-01-04", TODAY)).toBe("6 d. ago");
+	});
+});
+
+describe("dayHeadingSeparator", () => {
+	// One character for every day heading (0.6.21): the distance, the week number,
+	// the day of the year and the word "Today" all open with it, so today's
+	// heading cannot go back to being "Sunday, 13 December 2026 Today".
+	it("is a middle dot and a space", () => {
+		expect(dayHeadingSeparator()).toBe("· ");
+	});
+
+	it("brings the space a plain label needs before it", () => {
+		expect(dayHeadingSeparator(" ")).toBe(" · ");
+	});
+
+	it("reads as the suffix a heading's words follow", () => {
+		expect(`${dayHeadingSeparator()}in 3 d.`).toBe("· in 3 d.");
+		expect(`${dayHeadingSeparator()}W50`).toBe("· W50");
+		expect(`${dayHeadingSeparator()}Today`).toBe("· Today");
 	});
 });
 

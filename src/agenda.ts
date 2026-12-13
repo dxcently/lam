@@ -182,6 +182,29 @@ export function dayDistanceLabel(day: string, today: string): string | null {
 }
 
 /**
+ * The character a day heading puts between its date and whatever it says next
+ * (0.6.21): a middle dot and a space, `· `. `dayHeadingSeparator` is the ONE
+ * place it is written, so a distance, a week number, a day of the year and the
+ * word "Today" all separate their date the same way — before 0.6.21 "Today" was
+ * the odd one out, following the date with only a space ("Sunday, 13 December
+ * 2026 Today") while every other heading had the dot ("· in 3 d.").
+ */
+export const HEADING_SEPARATOR = "·";
+
+/**
+ * That separator, ready to open a heading's suffix text (0.6.21) — the pure half
+ * of what `distanceSuffix`, `dayHeadingNotes` and the "Today" suffix draw, so a
+ * test can pin the character without a DOM.
+ *
+ * `lead` is the space a heading that is not a flex row needs before the dot: a
+ * day heading's own `gap` already spaces its children, while Upcoming's label is
+ * inline text, where the dot would otherwise touch the date.
+ */
+export function dayHeadingSeparator(lead = ""): string {
+	return `${lead}${HEADING_SEPARATOR} `;
+}
+
+/**
  * The tasks the High priority section lists, in the order it lists them: open
  * (to do / in progress) tasks with `🔺` or `⏫` that are dated today or earlier,
  * or whose 📅 due date falls inside the deadline-warning window.
