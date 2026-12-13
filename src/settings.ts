@@ -1016,11 +1016,10 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Deadline warning days")
+				.setName("Warning days")
 				.setDesc(
-					"A task due within this many days, with no ⏳ scheduled date, also " +
-						"shows under today as `In N d.` and counts as urgent in High priority. " +
-						"0 turns the warning off.",
+					"Tasks and days this close to today are highlighted, and due tasks " +
+						"start showing on today. 0 turns the warning off.",
 				)
 				.addSlider((slider) =>
 					slider

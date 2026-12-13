@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hasDeadlineWarning, highPriorityTasks, isHighPriority, priorityLetter, taskWhenLabel } from "./agenda";
+import {
+	hasDeadlineWarning,
+	highPriorityTasks,
+	isHighPriority,
+	isWithinWarningWindow,
+	priorityLetter,
+	taskWhenLabel,
+} from "./agenda";
 import { buildTaskIndex } from "./model";
 import { makeTask } from "./tasks";
 import { normaliseStatuses } from "./statuses";
@@ -36,15 +43,15 @@ describe("isHighPriority", () => {
 
 describe("taskWhenLabel", () => {
 	it("says Sched. for a task placed on today by its ⏳ date", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-10"), TODAY, 3)).toEqual({ text: "Sched.", error: false });
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-10"), TODAY, 3)).toEqual({ text: "Sched.", kind: "sched" });
 	});
 
 	it("says Due today for a task due today", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toEqual({ text: "Due today", error: false });
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toEqual({ text: "Due today", kind: "due" });
 	});
 
 	it("says In N d. for a deadline inside the warning window", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toEqual({ text: "In 2 d.", error: false });
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toEqual({ text: "In 2 d.", kind: "soon" });
 	});
 
 	it("says nothing for a deadline outside the window", () => {
@@ -56,7 +63,7 @@ describe("taskWhenLabel", () => {
 	});
 
 	it("says N d. late, as an error, for an overdue task", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-07"), TODAY, 3)).toEqual({ text: "3 d. late", error: true });
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-07"), TODAY, 3)).toEqual({ text: "3 d. late", kind: "late" });
 	});
 
 	it("names a custom status when there is no date label", () => {
@@ -64,7 +71,7 @@ describe("taskWhenLabel", () => {
 			customStatuses: [{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" }],
 		});
 		const waiting = task("- [w] call 📅 2026-01-20", statuses);
-		expect(taskWhenLabel(waiting, TODAY, 3)).toEqual({ text: "Waiting", error: false });
+		expect(taskWhenLabel(waiting, TODAY, 3)).toEqual({ text: "Waiting", kind: "status" });
 	});
 
 	it("does not name a core status, which would be noise beside the title", () => {
@@ -74,6 +81,35 @@ describe("taskWhenLabel", () => {
 	it("says nothing for a finished task", () => {
 		expect(taskWhenLabel(task("- [x] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
 		expect(taskWhenLabel(task("- [-] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
+	});
+});
+
+describe("isWithinWarningWindow", () => {
+	it("holds today and the days inside the window", () => {
+		expect(isWithinWarningWindow(TODAY, TODAY, 3)).toBe(true);
+		expect(isWithinWarningWindow("2026-01-11", TODAY, 3)).toBe(true);
+		expect(isWithinWarningWindow("2026-01-13", TODAY, 3)).toBe(true);
+	});
+
+	it("excludes the day after the window, and every day of the past", () => {
+		expect(isWithinWarningWindow("2026-01-14", TODAY, 3)).toBe(false);
+		expect(isWithinWarningWindow("2026-01-09", TODAY, 3)).toBe(false);
+		expect(isWithinWarningWindow("2025-12-01", TODAY, 30)).toBe(false);
+	});
+
+	it("holds nothing when the warning is switched off", () => {
+		expect(isWithinWarningWindow(TODAY, TODAY, 0)).toBe(false);
+		expect(isWithinWarningWindow("2026-01-11", TODAY, 0)).toBe(false);
+	});
+
+	it("agrees with the deadline warning about a due date, day for day", () => {
+		const due = (date: string): VaultTask => task(`- [ ] call 📅 ${date}`);
+		for (const date of ["2026-01-09", "2026-01-10", "2026-01-11", "2026-01-13", "2026-01-14"]) {
+			// The warning is about days AFTER today, and skips today's own tasks.
+			const warned = hasDeadlineWarning(due(date), TODAY, 3);
+			const inside = isWithinWarningWindow(date, TODAY, 3);
+			expect(warned).toBe(inside && date !== TODAY);
+		}
 	});
 });
 

@@ -703,20 +703,34 @@
 	pointer-events: none;
 }
 
-/* In progress: a half-filled box. */
+/* In progress: a half-filled box, in the theme's blue. */
 .lam-row-marker[data-task-type="IN_PROGRESS"]::after {
 	width: calc(var(--checkbox-size, 16px) * 0.62);
 	height: calc(var(--checkbox-size, 16px) * 0.62);
 	border-radius: 2px;
-	background: linear-gradient(to right, var(--text-muted) 50%, transparent 50%);
+	background: linear-gradient(to right, var(--color-blue) 50%, transparent 50%);
 }
 
-/* Cancelled: a dash across the box. */
+/* Cancelled: a dash across the box, faint — something that will not happen. */
 .lam-row-marker[data-task-type="CANCELLED"]::after {
 	width: calc(var(--checkbox-size, 16px) * 0.6);
 	height: 2px;
 	border-radius: 1px;
-	background: var(--text-muted);
+	background: var(--text-faint);
+}
+
+/* Done: the theme's own tick, on the theme's green (0.6.9). The row's TITLE
+   stays muted — the box is what says "finished", not a green line of text. */
+.lam-row-marker[data-task-type="DONE"] .task-list-item-checkbox:checked {
+	border-color: var(--color-green);
+	background-color: var(--color-green);
+}
+
+/* A custom status ("Waiting"): the box is edged in yellow, and its label with
+   it (`.lam-row-when.is-status`), so a state that is not one of Tasks' four is
+   visible without reading its name. */
+.lam-row.is-custom-status .lam-row-marker .task-list-item-checkbox {
+	border-color: var(--color-yellow);
 }
 
 /* An event's time, inside the leading cell: small, muted, tabular so the
@@ -728,12 +742,26 @@
 }
 
 /* The priority letter, tasks only: Org's `[A]`/`[B]`/`[C]`, in front of the
-   title inside the title cell, so it never widens the leading column. */
+   title inside the title cell, so it never widens the leading column. Its rank
+   is its colour (0.6.9) — red, orange, faint — and the title stays normal text,
+   so a list of rows keeps one voice. */
 .lam-row-prio {
 	flex: 0 0 auto;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
+}
+
+.lam-row-prio[data-prio="A"] {
+	color: var(--color-red);
+}
+
+.lam-row-prio[data-prio="B"] {
+	color: var(--color-orange);
+}
+
+.lam-row-prio[data-prio="C"] {
+	color: var(--text-faint);
 }
 
 /* The title cell: the priority letter (a task), then the title. It is the grid's
@@ -777,12 +805,17 @@
 	color: var(--text-muted);
 }
 
-/* An event's `STATUS` word, after the title. */
+/* An event's `STATUS` word, after the title: faint for cancelled, the theme's
+   yellow for tentative (0.6.9). */
 .lam-row-flag {
 	margin-left: var(--size-4-1);
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	text-decoration: none;
+}
+
+.lam-row-event.is-tentative .lam-row-flag {
+	color: var(--color-yellow);
 }
 
 /* The right-hand tail: the source, then ` · ` and the "when" label. Faint and
@@ -801,8 +834,23 @@
 	white-space: nowrap;
 }
 
+/* An event's calendar colour: one 6px dot immediately before the source name
+   (0.6.9), not a bar down the row. Its colour is set per row from the calendar,
+   and it travels with the source onto the second line of a narrow row. */
+.lam-row-dot {
+	flex: 0 0 auto;
+	align-self: center;
+	width: 6px;
+	height: 6px;
+	margin-right: var(--size-4-1);
+	border-radius: 50%;
+	background-color: var(--text-faint);
+}
+
 /* Up to 12 characters of source, then an ellipsis: a name that does not fit is
-   shortened in a readable way, and only beyond that. */
+   shortened in a readable way, and only beyond that. A task's source (its note's
+   name) is faint; an EVENT's source is the calendar's own colour, set inline per
+   row (0.6.9) — the calendar name is the calendar, so it says it in colour. */
 .lam-row-source {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -816,9 +864,37 @@
 	flex: 0 0 auto;
 }
 
-/* An overdue task's "N d. late" is the one thing in the row that is an alarm. */
+/*
+ * The "when" label, coloured by what it says (0.6.9) and only ever with the
+ * theme's own colour variables:
+ *
+ *   N d. late   --color-red                    the one alarm in the row
+ *   Due today   --color-orange, semibold       inside the warning window
+ *   In N d.     --color-orange, semibold       inside the warning window
+ *   Sched.      --text-muted, normal           placed here, nothing due
+ *   Waiting     --color-yellow                 a custom STATUS, not a date
+ *
+ * Everything inside the warning window is orange and semibold — the same signal
+ * a day heading's countdown gets — so "nearly due" reads the same everywhere and
+ * nothing further out competes with it.
+ */
 .lam-row-when.is-late {
-	color: var(--text-error);
+	color: var(--color-red);
+}
+
+.lam-row-when.is-due,
+.lam-row-when.is-soon {
+	color: var(--color-orange);
+	font-weight: var(--font-semibold);
+}
+
+.lam-row-when.is-sched {
+	color: var(--text-muted);
+	font-weight: var(--font-normal);
+}
+
+.lam-row-when.is-status {
+	color: var(--color-yellow);
 }
 
 /*

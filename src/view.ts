@@ -546,10 +546,11 @@ function eventTimeLabel(event: CalendarEvent): string {
  *
  * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *   14:00–15:00  Stand-up ………………………………………………………………… Personal
+ *   14:00–15:00  Stand-up …………………………………………………… ● Personal
  *   [✓]          [A] Call the plumber ……………………………… Notes · Due today
  *    │            │    │                                  │        └ "when"
- *    │            │    │                                  └ source
+ *    │            │    │                                  └ source (an event's
+ *    │            │    │                                    calendar dot leads it)
  *    │            │    └ title (ellipsis)
  *    │            └ priority letter, tasks only
  *    └ leading cell: the time (events) or the checkbox (tasks)
@@ -561,8 +562,10 @@ function eventTimeLabel(event: CalendarEvent): string {
  * one `max-content` column — a task's box, an event's time, at least `11ch` so
  * titles line up — and the source keeps `max-width: 12ch` of its own.
  *
- * The calendar colour is NOT drawn here — the source name carries it, and a
- * colour bar per row would be a second calendar in the margin.
+ * The calendar colour is one small DOT before an event's source (0.6.9: not a
+ * bar down the row) — it says which calendar without turning a list of rows into
+ * a second calendar. Task rows carry no dot: a task belongs to a note, not a
+ * calendar. Everything else about a row's colour is a status (see styles.css).
  */
 
 /** A task's marker: the real Obsidian checkbox, inside the leading cell. */
@@ -585,13 +588,28 @@ function rowTime(parent: HTMLElement, text: string): void {
  * the TITLE is what shrinks first, so a calendar name is never cut to one
  * letter. In a narrow list (under ~300px) a container query drops this whole
  * cell to a second line under the title instead (styles.css).
+ *
+ * An event's calendar colour is one small DOT before the source (0.6.9), not a
+ * bar down the row: it says which calendar without turning the list into a
+ * second calendar, and it stays with the source on the second line.
  */
-function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null): void {
+function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null, color?: string): void {
 	const right = el(parent, "span", "lam-row-right");
-	if (source !== "") el(right, "span", "lam-row-source", source);
+	if (color) {
+		const dot = el(right, "span", "lam-row-dot");
+		dot.style.backgroundColor = color;
+	}
+	if (source !== "") {
+		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
+		// which the month grid and the dot already use — no second colour scheme.
+		const name = el(right, "span", "lam-row-source", source);
+		if (color) name.style.color = color;
+	}
 	if (when) {
 		if (source !== "") el(right, "span", "lam-row-sep", " · ");
-		el(right, "span", when.error ? "lam-row-when is-late" : "lam-row-when", when.text);
+		// The class is the label's kind (0.6.9): `is-late`, `is-due`, `is-soon`,
+		// `is-sched`, `is-status` — the colour, decided in CSS.
+		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
 	}
 }
 
@@ -735,8 +753,14 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	});
 
 	const main = el(row, "span", MAIN_CLASS);
+	// The priority letter carries its rank, which is its colour (0.6.9):
+	// [A] red, [B] orange, [C] faint.
 	const letter = priorityLetter(task.priority);
-	if (letter) el(main, "span", "lam-row-prio", letter);
+	if (letter) {
+		const prio = el(main, "span", "lam-row-prio", letter);
+		// `[A]` -> `A`, which is all the CSS needs to pick a colour.
+		prio.dataset.prio = letter.charAt(1);
+	}
 
 	const title = el(main, "span", "lam-row-title", task.text);
 	title.addEventListener("click", (evt) => {
@@ -744,7 +768,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.openTask(task);
 	});
 
-	rowRight(row, taskSource(task), taskWhenLabel(task, todayYmd(), host.settings.deadlineWarningDays));
+	const when = taskWhenLabel(task, todayYmd(), host.settings.deadlineWarningDays);
+	// A custom status ("Waiting") is a state, so the row says so quietly: its
+	// label and its box take `--color-yellow` (0.6.9).
+	row.toggleClass("is-custom-status", when?.kind === "status");
+	rowRight(row, taskSource(task), when);
 }
 
 /**
@@ -768,7 +796,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
-	rowRight(row, event.calendarName, null);
+	rowRight(row, event.calendarName, null, event.color);
 	row.addEventListener("click", () => showEventModal(host, event));
 }
 
