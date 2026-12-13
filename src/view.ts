@@ -1496,23 +1496,26 @@ export function renderDayMarks(
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
- * notes as real links and **Edit** / **Delete** buttons (Delete asks first), and
- * NO footer note (0.6.16: the buttons say what happens to it). A recurring server
- * event offers **Edit series** / **Delete series** instead, because this version
- * does not edit a single occurrence; an occurrence that IS a `RECURRENCE-ID`
- * override is shown read-only. Every other event says so, in one faint word:
- * "Read-only".
+ * notes as real links and an **Edit** button, and NO footer note (0.6.16: the
+ * button says what happens to it). A recurring server event offers **Edit series**
+ * instead, because this version does not edit a single occurrence; an occurrence
+ * that IS a `RECURRENCE-ID` override is shown read-only. Every other event says
+ * so, in one faint word: "Read-only".
  *
  * Since 0.6.13 EVERY event that is not cancelled also offers **Mark done** /
- * **Mark not done**, read-only ones included and beside Edit/Delete where those
- * exist: the mark is Lam's own data, so "read-only" (a file Lam never writes) is
- * still not "nothing you can do with it".
+ * **Mark not done**, read-only ones included and beside Edit where it exists: the
+ * mark is Lam's own data, so "read-only" (a file Lam never writes) is still not
+ * "nothing you can do with it".
+ *
+ * 0.6.20 moved **Delete** out of this popup and into the edit form: a popup that
+ * only READS an event — opened by every tap on every row and block — should not
+ * hold a destructive button. The form asks the same question first
+ * (`deleteEventPrompt`), so the wording did not change, only the place.
  *
  * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
- * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
- * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
- * them. Since 0.6.19 the row is the popup's last line, with no bottom margin or
- * padding of its own.
+ * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`,
+ * and no bespoke styling of ours on any of them. Since 0.6.19 the row is the
+ * popup's last line, with no bottom margin or padding of its own.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1554,20 +1557,19 @@ class EventModal extends Modal {
 		const notes = this.event.notes ?? [];
 		if (notes.length > 0) this.renderNotes(rows, notes);
 
-		const own = this.event.source === "own";
-		const writable = own || (this.event.source === "caldav" && this.writable());
 		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
-		const override = this.event.source === "caldav" && this.event.recurrenceOverride === true;
 
 		// What the footer says, and which buttons follow it: an event Lam may change
-		// gets Edit and Delete; anything else can still be marked done (Lam's own
-		// data, 0.6.13); a cancelled one has nothing left to do.
+		// gets Edit; anything else can still be marked done (Lam's own data, 0.6.13);
+		// a cancelled one has nothing left to do. DELETE is not here at all since
+		// 0.6.20 — it lives in the edit form, where a change to the event is what the
+		// user came for.
 		//
 		// Since 0.6.16 there is NO footer note for an event Lam can edit — the
 		// buttons say what happens to it. A read-only one still says so, in ONE
 		// faint word. A RECURRENCE-ID override is read-only too, even on a calendar
 		// Lam may write: this version does not edit one occurrence of a series.
-		const editable = (own || writable) && !override;
+		const editable = canEditEvent(this.host, this.event);
 		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
 		if (cancelled && !editable) return;
 		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
@@ -1620,11 +1622,6 @@ class EventModal extends Modal {
 		el(titleEl, "span", "lam-modal-title", this.event.title);
 		const status = this.event.status ?? "confirmed";
 		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
-	}
-
-	/** True when this event's server calendar granted Lam write at the last read. */
-	private writable(): boolean {
-		return this.host.settings.calendars[this.event.calendarPath]?.writable === true;
 	}
 
 	onClose(): void {
@@ -1691,14 +1688,16 @@ class EventModal extends Modal {
 	/**
 	 * The buttons of an event Lam may change: **Mark done** (unless it is
 	 * cancelled), then **Edit** — the call to action, since it is the one that
-	 * changes the event — and **Delete**, in the theme's warning style.
+	 * changes the event.
+	 *
+	 * 0.6.20 took **Delete** out of here: the popup is where an event is READ, and
+	 * a destructive button in it sat one tap from a stray press. It is in the edit
+	 * form now, behind the same confirmation (`deleteEventPrompt`).
 	 */
 	private renderActions(actions: HTMLElement, cancelled = false): void {
-		// Only a server series gets the "series" wording: a deleting an own event
-		// file already removes the whole event, and its form refuses an RRULE.
+		// Only a server series gets the "series" wording: deleting an own event
+		// removes the whole event from its file, and its form refuses an RRULE.
 		const series = this.event.source === "caldav" && this.event.recurring === true;
-		const own = this.event.source === "own";
-		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;
 
 		if (!cancelled) this.renderDoneAction(actions);
 		const edit = el(actions, "button", "mod-cta", series ? "Edit series" : "Edit");
@@ -1706,23 +1705,6 @@ class EventModal extends Modal {
 		edit.addEventListener("click", () => {
 			this.close();
 			this.host.editEvent(this.event);
-		});
-
-		const remove = el(actions, "button", "mod-warning", series ? "Delete series" : "Delete");
-		remove.type = "button";
-		remove.addEventListener("click", () => {
-			this.close();
-			new ConfirmModal(
-				this.app,
-				series ? "Delete this series?" : "Delete this event?",
-				series
-					? `Every occurrence of “${this.event.title}” will be removed from ${where}. This cannot be undone.`
-					: own
-						? `“${this.event.title}” will be removed from Lam's own calendar. This cannot be undone.`
-						: `“${this.event.title}” will be deleted from ${where}. This cannot be undone.`,
-				series ? "Delete series" : "Delete",
-				() => void this.host.deleteEvent(this.event),
-			).open();
 		});
 	}
 }
@@ -1763,6 +1745,57 @@ class ConfirmModal extends Modal {
 	onClose(): void {
 		this.contentEl.empty();
 	}
+}
+
+/**
+ * What a deletion needs from the plugin — nothing the details popup or the event
+ * form does not already have.
+ */
+export interface DeleteHost {
+	app: App;
+	deleteEvent(event: CalendarEvent): Promise<void>;
+}
+
+/**
+ * What deleting THIS event asks, and the word that does it: a server series loses
+ * every occurrence of it, an own event goes out of Lam's one file, and anything
+ * else is deleted from the collection its calendar names.
+ *
+ * "Delete series" is the server wording only: deleting an own event already
+ * removes the whole event, and its form refuses an RRULE in the first place.
+ */
+export function deleteEventPrompt(event: CalendarEvent): { question: string; message: string; label: string } {
+	const series = event.source === "caldav" && event.recurring === true;
+	const own = event.source === "own";
+	const where = own ? "Lam's own calendar" : `“${event.calendarName}”`;
+	if (series) {
+		return {
+			question: "Delete this series?",
+			message: `Every occurrence of “${event.title}” will be removed from ${where}. This cannot be undone.`,
+			label: "Delete series",
+		};
+	}
+	return {
+		question: "Delete this event?",
+		message: own
+			? `“${event.title}” will be removed from Lam's own calendar. This cannot be undone.`
+			: `“${event.title}” will be deleted from ${where}. This cannot be undone.`,
+		label: "Delete",
+	};
+}
+
+/**
+ * Ask, then delete (0.6.20): the one confirmation and the one call, now that the
+ * edit form owns the button rather than the details popup. `after` runs when the
+ * user has confirmed and before the write starts — the form closes itself with it,
+ * so a cancelled confirmation leaves the form exactly where it was.
+ */
+export function confirmDeleteEvent(host: DeleteHost, event: CalendarEvent, after?: () => void): void {
+	const { question, message, label } = deleteEventPrompt(event);
+	new ConfirmModal(host.app, question, message, label, () => {
+		after?.();
+		void host.deleteEvent(event);
+	}).open();
 }
 
 /** Open one event's details. */
