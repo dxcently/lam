@@ -801,11 +801,13 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 }
 
 /**
- * A day's heading: the date in muted small text, with the word "Today" after it
- * on today. No pill, no background — it reads like "Unlinked mentions".
+ * A day's heading: the date, with the word "Today" after it on today. No pill,
+ * no background. Org-agenda-style colour (0.6.9): the date is `--color-blue` and
+ * semibold, today's is `--text-accent` — the structure of a list reads before
+ * its contents do (styles.css).
  */
 function dayHeading(parent: HTMLElement, day: string): void {
-	const heading = el(parent, "div", "lam-day-heading");
+	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
 	if (day === todayYmd()) el(heading, "span", "lam-heading-today", "Today");
 }

@@ -576,16 +576,22 @@
  * by a hairline and hover with the theme's own hover wash.
  */
 
-/* A day heading reads like the "Unlinked mentions" heading in Backlinks:
-   small, muted, nothing around it. Today's is the one accent text in the list. */
+/* A day heading, Org-agenda-style (0.6.9): the date in the theme's blue and
+   semibold, nothing around it, so the DAYS are what the eye finds first and the
+   rows under them stay quiet. Today's heading is the one accent text in a list.
+   The variables adapt to light and dark, so neither theme needs its own rule. */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
 	gap: var(--size-4-1);
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
-	color: var(--text-muted);
+	color: var(--color-blue);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-semibold);
+}
+
+.lam-day-heading.is-today {
+	color: var(--text-accent);
 }
 
 .lam-heading-today {
@@ -1615,11 +1621,12 @@
 	font-size: var(--font-ui-small);
 }
 
-/* A section heading, like "Unlinked mentions": small and muted, nothing else. */
+/* A section heading ("Upcoming", "High priority"): Org-agenda's cyan, one step
+   up from the day headings' size, nothing else (0.6.9). */
 .lam-section-title {
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--color-cyan);
+	font-size: var(--font-ui-small);
 	font-weight: var(--font-semibold);
 }
 
@@ -1644,7 +1651,7 @@
 	border-radius: 0;
 	background: none;
 	box-shadow: none;
-	color: var(--text-muted);
+	color: var(--color-blue);
 	font: inherit;
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-semibold);
@@ -1654,7 +1661,7 @@
 
 .lam-upcoming-day-label:hover {
 	background: none;
-	color: var(--text-normal);
+	color: var(--text-accent);
 }
 
 /* Upcoming holds the same list rows as the agenda below the grid (0.6.8), so
