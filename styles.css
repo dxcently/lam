@@ -88,6 +88,12 @@
 	box-shadow: none;
 }
 
+/* "A filter is on": the calendar filter icon goes accent-coloured — colour only,
+   no fill, no border, so it reads the same in every theme. */
+.lam-header .clickable-icon.is-active {
+	color: var(--interactive-accent);
+}
+
 /* The month/year title is plain text in the header, not a button. */
 .lam-range {
 	flex: 1 1 auto;

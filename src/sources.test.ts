@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+	anyCalendarHidden,
 	caldavKey,
 	caldavKeyParts,
 	dedupeEvents,
+	filterEntries,
 	isCalDavKey,
 	newServerId,
 	nonVaultSettings,
 	occursWithin,
 	ownSettings,
 	OWN_KEY,
+	setAllCalendarsShown,
+	setCalendarShown,
 } from "./sources";
-import type { CalendarEvent, CalDavServer } from "./types";
+import type { CalendarEvent, CalendarSettings, CalDavServer } from "./types";
 
 function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 	return {
@@ -164,5 +168,167 @@ describe("occursWithin", () => {
 	it("drops an occurrence outside the window", () => {
 		expect(occursWithin({ start: "2026-01-05T09:00", end: "2026-01-05T10:00" }, "2026-02-01", "2026-02-28")).toBe(false);
 		expect(occursWithin({ start: "2025-11-01", end: "2025-11-02" }, "2026-01-01", "2026-01-31")).toBe(false);
+	});
+});
+
+describe("filterEntries", () => {
+	const folder = "Calendar";
+	const vaultPaths = [
+		"Calendar/Personal.ics",
+		"Calendar/Work.ics",
+		"Calendar/notes.md",
+		"Elsewhere/Holidays.ics",
+		"Elsewhere/not-a-calendar.md",
+	];
+
+	/** Two servers, the second one added later, with two calendars each on the first. */
+	const servers = [server("server-1"), server("server-2")];
+
+	function stored(): Record<string, CalendarSettings> {
+		return {
+			// Written out of order on purpose: the key order must decide nothing.
+			[caldavKey("server-1", "/khoa/work/")]: { color: "#b46bff", show: true, name: "Work" },
+			[caldavKey("server-1", "/khoa/family/")]: { color: "#2f9e6f", show: false, name: "Family" },
+			[caldavKey("server-2", "/khoa/todo/")]: { color: "#e0a93d", show: true, name: "Todo" },
+			"Calendar/Work.ics": { color: "#e0533d", show: false },
+			OWN_KEY: { color: "#27a8b5", show: true },
+		};
+	}
+
+	const build = (overrides: Partial<Parameters<typeof filterEntries>[0]> = {}) =>
+		filterEntries({
+			calendarFolder: folder,
+			extraFiles: ["Elsewhere/Holidays.ics"],
+			vaultPaths,
+			stored: stored(),
+			servers,
+			...overrides,
+		});
+
+	it("lists every source in the order the settings page draws them", () => {
+		expect(build().map((entry) => entry.name)).toEqual([
+			// The folder's .ics files, in file order.
+			"Personal",
+			"Work",
+			// The additional files, in the order they were chosen.
+			"Holidays",
+			// The own calendar.
+			"Lam",
+			// Then each server's calendars, by name — server 1 before server 2.
+			"Family",
+			"Work",
+			"Todo",
+		]);
+	});
+
+	it("keys each row the way the settings toggle saves it", () => {
+		expect(build().map((entry) => entry.key)).toEqual([
+			"Calendar/Personal.ics",
+			"Calendar/Work.ics",
+			"Elsewhere/Holidays.ics",
+			OWN_KEY,
+			caldavKey("server-1", "/khoa/family/"),
+			caldavKey("server-1", "/khoa/work/"),
+			caldavKey("server-2", "/khoa/todo/"),
+		]);
+	});
+
+	it("carries each calendar's colour and its saved show flag", () => {
+		const entries = build();
+		const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+		expect(byKey.get("Calendar/Work.ics")).toEqual({
+			key: "Calendar/Work.ics",
+			name: "Work",
+			color: "#e0533d",
+			show: false,
+		});
+		// A calendar with no colour stored yet gets one from the palette, shown.
+		expect(byKey.get("Calendar/Personal.ics")?.color).toBeTruthy();
+		expect(byKey.get("Calendar/Personal.ics")?.show).toBe(true);
+		// A server calendar keeps the name discovery wrote for it.
+		expect(byKey.get(caldavKey("server-1", "/khoa/family/"))?.color).toBe("#2f9e6f");
+		expect(byKey.get(caldavKey("server-1", "/khoa/family/"))?.show).toBe(false);
+	});
+
+	it("invents the own calendar's row before it has any settings", () => {
+		const entries = build({ stored: {}, extraFiles: [], servers: [] });
+		expect(entries.map((entry) => entry.key)).toEqual(["Calendar/Personal.ics", "Calendar/Work.ics", OWN_KEY]);
+		expect(entries[2].show).toBe(true);
+	});
+
+	it("names a server calendar after its collection when discovery stored no name", () => {
+		const withoutName = stored();
+		withoutName[caldavKey("server-2", "/khoa/todo/")] = { color: "#e0a93d", show: true };
+		const todo = build({ stored: withoutName, servers: [server("server-2")] }).find(
+			(entry) => entry.key === caldavKey("server-2", "/khoa/todo/"),
+		);
+		expect(todo?.name).toBe("todo");
+	});
+
+	it("leaves out a server that was removed and a calendar it never ticked", () => {
+		const names = build({ servers: [] }).map((entry) => entry.name);
+		expect(names).not.toContain("Family");
+		expect(names).not.toContain("Todo");
+	});
+});
+
+describe("anyCalendarHidden", () => {
+	it("is true only while some calendar is saved as hidden", () => {
+		expect(anyCalendarHidden({})).toBe(false);
+		expect(anyCalendarHidden({ "Calendar/A.ics": { color: "#4f7cff", show: true } })).toBe(false);
+		expect(anyCalendarHidden({ "Calendar/A.ics": { color: "#4f7cff", show: false } })).toBe(true);
+	});
+});
+
+describe("setCalendarShown", () => {
+	it("flips one calendar's saved flag and leaves the rest alone", () => {
+		const stored: Record<string, CalendarSettings> = {
+			"Calendar/A.ics": { color: "#4f7cff", show: true },
+			"Calendar/B.ics": { color: "#e0533d", show: false },
+		};
+		const next = setCalendarShown(stored, { key: "Calendar/A.ics", color: "#4f7cff" }, false);
+		expect(next["Calendar/A.ics"].show).toBe(false);
+		expect(next["Calendar/B.ics"].show).toBe(false);
+		// A new record: the caller's settings object is never edited in place.
+		expect(stored["Calendar/A.ics"].show).toBe(true);
+		expect(next).not.toBe(stored);
+	});
+
+	it("creates the entry for a calendar that had none, keeping its colour", () => {
+		const next = setCalendarShown({}, { key: OWN_KEY, color: "#2f9e6f" }, true);
+		expect(next[OWN_KEY]).toEqual({ color: "#2f9e6f", show: true });
+	});
+
+	it("keeps a server calendar's name and write flag while hiding it", () => {
+		const key = caldavKey("server-1", "/khoa/family/");
+		const stored: Record<string, CalendarSettings> = {
+			[key]: { color: "#2f9e6f", show: true, name: "Family", writable: true },
+		};
+		const next = setCalendarShown(stored, { key, color: "#2f9e6f" }, false);
+		expect(next[key]).toEqual({ color: "#2f9e6f", show: false, name: "Family", writable: true });
+	});
+});
+
+describe("setAllCalendarsShown", () => {
+	const entries = filterEntries({
+		calendarFolder: "Calendar",
+		extraFiles: [],
+		vaultPaths: ["Calendar/A.ics", "Calendar/B.ics"],
+		stored: { "Calendar/B.ics": { color: "#e0533d", show: false } },
+		servers: [],
+	});
+
+	it("hides every listed calendar at once", () => {
+		const next = setAllCalendarsShown({ "Calendar/A.ics": { color: "#4f7cff", show: true } }, entries, false);
+		expect(entries.map((entry) => entry.key).every((key) => next[key]?.show === false)).toBe(true);
+		expect(anyCalendarHidden(next)).toBe(true);
+	});
+
+	it("shows every listed calendar at once, and keeps colours", () => {
+		const next = setAllCalendarsShown({ "Calendar/B.ics": { color: "#e0533d", show: false } }, entries, true);
+		expect(anyCalendarHidden(next)).toBe(false);
+		expect(next["Calendar/B.ics"].color).toBe("#e0533d");
+		// The own calendar was not in the stored record, so it gets a palette colour.
+		expect(next[OWN_KEY].show).toBe(true);
 	});
 });
