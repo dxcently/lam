@@ -474,6 +474,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			// load — rather than on every render: nothing older than 400 days is kept.
 			doneEvents: pruneDoneEvents(readDoneEvents(stored.doneEvents), todayYmd()),
 			weekStartsMonday: stored.weekStartsMonday !== false,
+			markerStyle: stored.markerStyle === "squares" ? "squares" : "dots",
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),

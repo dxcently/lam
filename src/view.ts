@@ -1441,6 +1441,9 @@ export abstract class LamViewBase extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
+		// "Marker style" (0.6.14) is one class on the view root: dots (the default)
+		// or squares, for every mark Month, Year and the sidebar draw.
+		root.toggleClass("lam-markers-squares", this.host.settings.markerStyle === "squares");
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());

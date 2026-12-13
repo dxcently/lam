@@ -76,6 +76,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
 	weekStartsMonday: true,
+	/** 0.6.14: round dots and rings, as 0.6.13 drew them. */
+	markerStyle: "dots",
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
@@ -143,6 +145,7 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderOwn();
 		this.renderServers();
 		this.renderTasks();
+		this.renderDisplay();
 	}
 
 	/**
@@ -1120,6 +1123,44 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 
 		this.renderExcludedFolders(group);
+	}
+
+	/* ---------------- Display ---------------- */
+
+	/**
+	 * How the calendar LOOKS, as opposed to what it reads. Every row here ends up
+	 * as a class or a value on the views, so the difference is drawn by CSS and
+	 * the data layer never learns about it.
+	 *
+	 * "Marker style" (0.6.14) is the first of these: the shape of the marks under
+	 * a day number, which Month, Year and the sidebar mini-month all draw through
+	 * the one `renderDayMarks`.
+	 */
+	private renderDisplay(): void {
+		const group = new SettingGroup(this.containerEl).setHeading(
+			this.headingWithDesc("Display", "How the calendar looks. Nothing here changes what is read."),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Marker style")
+				.setDesc(
+					"The marks under a day number in Month, Year and the sidebar: 5px dots " +
+						"for events and 5px rings for tasks, or the same two as squares and " +
+						"square outlines.",
+				)
+				.addDropdown((dropdown) =>
+					dropdown
+						.addOption("dots", "Dots")
+						.addOption("squares", "Squares")
+						.setValue(this.plugin.settings.markerStyle)
+						.onChange(async (value) => {
+							this.plugin.settings.markerStyle = value === "squares" ? "squares" : "dots";
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
 	}
 
 	/**

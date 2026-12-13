@@ -610,6 +610,19 @@
 	background: var(--text-faint);
 }
 
+/* "Marker style: Squares" (0.6.14): ONE class on the view root squares both
+   marks — an event's dot and a task's ring — at the same 5px size, in every
+   surface that draws them (Month, the narrow week strip, Year and the sidebar
+   mini-month). Only the shape changes: a done mark's 35% fade and an
+   out-of-month day's dimming are opacity on the marks, so both styles keep them.
+   The event modal's dot is outside `.lam-root` and stays round. */
+.lam-root.lam-markers-squares .lam-dot,
+.lam-root.lam-markers-squares .lam-mini-dot,
+.lam-root.lam-markers-squares .lam-ring,
+.lam-root.lam-markers-squares .lam-mini-ring {
+	border-radius: 0;
+}
+
 /* A narrow month cell is a day number with its marks centred under it, the way
    a phone calendar reads: the head and the row of marks share the cell's centre
    line, so a single-digit number sits exactly above its marks (0.6.10). */

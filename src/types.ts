@@ -79,6 +79,14 @@ export interface CalDavCacheEntry {
 	events: IcsOccurrence[];
 }
 
+/**
+ * How the marks under a day number are drawn (0.6.14) — the "Marker style"
+ * setting. `dots` is the 5px round dot (event) and 5px round ring (task) that
+ * Month, Year and the sidebar have drawn since 0.6.13; `squares` is the same two
+ * at the same size with square corners.
+ */
+export type MarkerStyle = "dots" | "squares";
+
 /** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {
 	/** Vault folder the `.ics` files are read from; empty means the vault root. */
@@ -126,6 +134,15 @@ export interface LamData {
 	 */
 	doneEvents: Record<string, string>;
 	weekStartsMonday: boolean;
+	/**
+	 * How the marks under a day number are drawn (0.6.14): 5px round dots for
+	 * events and 5px round rings for tasks (`dots`, the default), or the same two
+	 * as squares and square outlines (`squares`). It reaches the views as ONE
+	 * class on the view root — `lam-markers-squares` — so the shapes are pure CSS.
+	 * It covers Month, Year and the sidebar mini-month, and a done mark's fade and
+	 * an out-of-month day's dimming apply to both styles.
+	 */
+	markerStyle: MarkerStyle;
 	/**
 	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
 	 * done events in the LISTS. The grids still draw a done event, faded.
