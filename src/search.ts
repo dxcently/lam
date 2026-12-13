@@ -13,12 +13,15 @@
  *
  *  - case-insensitive, and every whitespace-separated term must match (an AND);
  *  - events match on title, location, description, calendar name, their
- *    `CATEGORIES`, and — when the occurrence is marked done here (0.6.13) — the
- *    word `done`, so one term finds the finished work of both kinds;
+ *    `CATEGORIES`, and the words for the state the row is DRAWN in (0.6.17): a
+ *    row that reads done — marked done, or a plain event whose time has passed —
+ *    is found by `done`, and an overdue deadline by `overdue`. Since 0.6.13 that
+ *    is what makes one term find the finished work of both kinds;
  *  - tasks match on their line text (so `#tags` are searchable as plain text
- *    too), on the name of the note they live in, and on their STATE — the
- *    status's own name as Obsidian Tasks defines it ("waiting"), plus the plain
- *    word for its type ("doing", "done", "cancelled");
+ *    too), on the name of the note they live in, on their STATE — the status's
+ *    own name as Obsidian Tasks defines it ("waiting"), plus the plain word for
+ *    its type ("doing", "done", "cancelled") — and on `overdue` when a 📅/⏳ date
+ *    of theirs has passed;
  *  - a term starting with `#` matches TAGS ONLY, by prefix: `#sch` finds
  *    `#school` on a task and the `school` category on an event.
  *
@@ -27,8 +30,22 @@
  * rebuild with it.
  */
 
+import { taskOverdue } from "./filter";
 import { EventIndex } from "./model";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
+
+/**
+ * What the matcher needs to know about one occurrence's state — the same two
+ * facts a row's look comes from (`passed.ts`). `overdue` is a passed deadline not
+ * marked done; `done` is a row drawn crossed out.
+ */
+export interface OccurrenceState {
+	done: boolean;
+	overdue: boolean;
+}
+
+/** The state of an item nothing is known about: neither done nor overdue. */
+export const PLAIN_STATE: OccurrenceState = { done: false, overdue: false };
 
 /** A parsed search field: lowercase terms, in the order they were typed. */
 export interface SearchQuery {
@@ -113,7 +130,7 @@ function matchesTags(terms: string[], tags: string[]): boolean {
  * events and tasks, with one term. It is a parameter rather than a field of the
  * event because the mark is Lam's own data, not part of the calendar.
  */
-export function matchesEvent(query: SearchQuery, event: CalendarEvent, done = false): boolean {
+export function matchesEvent(query: SearchQuery, event: CalendarEvent, state = PLAIN_STATE): boolean {
 	if (isEmptyQuery(query)) return true;
 	const { tags, text } = splitTerms(query.terms);
 	if (!matchesTags(tags, eventTags(event))) return false;
@@ -123,7 +140,8 @@ export function matchesEvent(query: SearchQuery, event: CalendarEvent, done = fa
 		event.description,
 		event.calendarName,
 		...(event.categories ?? []),
-		...(done ? ["done"] : []),
+		...(state.done ? ["done"] : []),
+		...(state.overdue ? ["overdue"] : []),
 	]
 		.join("\n")
 		.toLowerCase();
@@ -158,15 +176,22 @@ export function taskStateWords(task: VaultTask): string[] {
 	return words;
 }
 
-/** True when the task occurrence should stay on screen for this query. */
-export function matchesTask(query: SearchQuery, instance: TaskInstance): boolean {
+/**
+ * True when the task occurrence should stay on screen for this query. `today` is
+ * what makes `overdue` find a LATE task: a task sitting on its own past day
+ * carries no overdue flag of its own, but its 📅/⏳ date is what the row's red
+ * `2 d. late` label is about, so the word has to match it.
+ */
+export function matchesTask(query: SearchQuery, instance: TaskInstance, today: string): boolean {
 	if (isEmptyQuery(query)) return true;
 	const { tags, text } = splitTerms(query.terms);
 	if (!matchesTags(tags, taskTags(instance.task))) return false;
+	const late = instance.overdue || taskOverdue(instance, today);
 	const haystack = [
 		instance.task.text,
 		...noteNames(instance.task.file),
 		...taskStateWords(instance.task),
+		...(late ? ["overdue"] : []),
 	]
 		.join("\n")
 		.toLowerCase();
@@ -181,10 +206,10 @@ export function matchesTask(query: SearchQuery, instance: TaskInstance): boolean
 export function filterEvents(
 	index: EventIndex,
 	query: SearchQuery,
-	done: (event: CalendarEvent) => boolean = () => false,
+	state: (event: CalendarEvent) => OccurrenceState = () => PLAIN_STATE,
 ): EventIndex {
 	if (isEmptyQuery(query)) return index;
-	return new EventIndex(index.all().filter((event) => matchesEvent(query, event, done(event))));
+	return new EventIndex(index.all().filter((event) => matchesEvent(query, event, state(event))));
 }
 
 /**
@@ -194,11 +219,12 @@ export function filterEvents(
 export function filterTasks(
 	tasks: Map<string, TaskInstance[]>,
 	query: SearchQuery,
+	today: string,
 ): Map<string, TaskInstance[]> {
 	if (isEmptyQuery(query)) return tasks;
 	const out = new Map<string, TaskInstance[]>();
 	for (const [day, instances] of tasks) {
-		const matched = instances.filter((instance) => matchesTask(query, instance));
+		const matched = instances.filter((instance) => matchesTask(query, instance, today));
 		if (matched.length > 0) out.set(day, matched);
 	}
 	return out;

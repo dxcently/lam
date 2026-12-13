@@ -200,7 +200,18 @@ export function reconcileCalendarSettings(
 	alsoKeep: Record<string, CalendarSettings> = {},
 ): Record<string, CalendarSettings> | null {
 	const next: Record<string, CalendarSettings> = { ...alsoKeep };
-	for (const entry of entries) next[entry.path] = { color: entry.color, show: entry.show };
+	for (const entry of entries) {
+		// Colour and show are this function's to decide; every OTHER flag a row
+		// carries is the user's, and is carried over rather than flattened away —
+		// "Events are deadlines" (0.6.17) is one of those, and a poll that rebuilt
+		// the entry without it would switch it off behind the user's back.
+		const known = stored[entry.path];
+		next[entry.path] = {
+			color: entry.color,
+			show: entry.show,
+			...(known?.deadline === true ? { deadline: true } : {}),
+		};
+	}
 
 	const before = Object.keys(stored);
 	if (before.length === Object.keys(next).length) {
@@ -208,7 +219,14 @@ export function reconcileCalendarSettings(
 		for (const path of before) {
 			const a = stored[path];
 			const b = next[path];
-			if (!a || !b || a.color !== b.color || a.show !== b.show || a.name !== b.name) {
+			if (
+				!a ||
+				!b ||
+				a.color !== b.color ||
+				a.show !== b.show ||
+				a.name !== b.name ||
+				(a.deadline === true) !== (b.deadline === true)
+			) {
 				same = false;
 				break;
 			}

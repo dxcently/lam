@@ -26,6 +26,15 @@ export interface CalendarSettings {
 	 * leaves it unset — those are read-only, always.
 	 */
 	writable?: boolean;
+	/**
+	 * "Events are deadlines" (0.6.17), off by default and offered for vault `.ics`
+	 * files and server calendars — never for `Lam` (the calendar Lam writes) or
+	 * `Tasks`. On, every event of that calendar is a DEADLINE: one that has passed
+	 * and is not marked done reads as OVERDUE (a red `N d. late` label, a
+	 * full-opacity mark in the grids) instead of being crossed out. A Canvas
+	 * assignment entry is a deadline whether this is on or not — see `passed.ts`.
+	 */
+	deadline?: boolean;
 }
 
 /**

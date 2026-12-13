@@ -699,7 +699,7 @@ export class LamPanelView extends LamViewBase {
 				this.filterCache = { base, key: filter.key, index };
 			}
 		}
-		return filterEvents(index, this.search.query, (event) => this.host.isEventDone(event));
+		return filterEvents(index, this.search.query, (event) => this.host.eventState(event));
 	}
 
 	/**
@@ -711,7 +711,7 @@ export class LamPanelView extends LamViewBase {
 	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
 		if (this.filter && this.filter.key !== TASKS_KEY) return EMPTY_TASKS;
-		return filterTasks(this.host.getTaskIndex(), this.search.query);
+		return filterTasks(this.host.getTaskIndex(), this.search.query, todayYmd());
 	}
 
 	/** True when `event` belongs to the calendar a temporary filter names. */

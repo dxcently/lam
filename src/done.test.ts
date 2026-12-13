@@ -4,8 +4,10 @@ import {
 	DONE_KEY_SEP,
 	doneKeyDay,
 	eventDoneKey,
+	eventDoneMark,
 	hideDoneEvents,
 	isEventDone,
+	NOT_DONE,
 	pruneDoneEvents,
 	readDoneEvents,
 	toggleDoneEvent,
@@ -84,28 +86,63 @@ describe("isEventDone", () => {
 	});
 });
 
+describe("the tri-state mark", () => {
+	it("is null, done or not — never a guess", () => {
+		expect(eventDoneMark({}, occurrence("abc", "2026-01-06"))).toBeNull();
+		expect(eventDoneMark({ [`abc${DONE_KEY_SEP}2026-01-06`]: AT }, occurrence("abc", "2026-01-06"))).toBe("done");
+		expect(eventDoneMark({ [`abc${DONE_KEY_SEP}2026-01-06`]: NOT_DONE }, occurrence("abc", "2026-01-06"))).toBe(
+			"not",
+		);
+	});
+
+	it("reads an older mark — any other string — as done", () => {
+		// A 0.6.13 data.json has ISO timestamps only; nothing else is a version.
+		expect(isEventDone({ [`abc${DONE_KEY_SEP}2026-01-06`]: "2026-01-06T10:00:00.000Z" }, occurrence("abc", "2026-01-06"))).toBe(
+			true,
+		);
+	});
+
+	it("is never done when it was explicitly marked not done", () => {
+		const done: DoneEvents = { [`abc${DONE_KEY_SEP}2026-01-06`]: NOT_DONE };
+		expect(isEventDone(done, occurrence("abc", "2026-01-06"))).toBe(false);
+	});
+});
+
 describe("toggleDoneEvent", () => {
-	it("marks an occurrence with the timestamp it was marked at", () => {
-		const done = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT);
+	it("marks a row that reads open with the timestamp it was marked at", () => {
+		const done = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT, false);
 		expect(done).toEqual({ [`abc${DONE_KEY_SEP}2026-01-06`]: AT });
 	});
 
-	it("clears the mark when it is already there", () => {
-		const marked = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT);
-		expect(toggleDoneEvent(marked, occurrence("abc", "2026-01-06"), AT)).toEqual({});
+	it("stores the NOT-DONE marker on a row that reads done", () => {
+		const marked = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT, false);
+		const unmarked = toggleDoneEvent(marked, occurrence("abc", "2026-01-06"), AT, true);
+		// Not deleted: an explicitly un-done PASSED event has to stay un-crossed.
+		expect(unmarked).toEqual({ [`abc${DONE_KEY_SEP}2026-01-06`]: NOT_DONE });
+		expect(isEventDone(unmarked, occurrence("abc", "2026-01-06"))).toBe(false);
+	});
+
+	it("goes back to done when a not-done row is tapped again", () => {
+		const not: DoneEvents = { [`abc${DONE_KEY_SEP}2026-01-06`]: NOT_DONE };
+		expect(toggleDoneEvent(not, occurrence("abc", "2026-01-06"), AT, false)).toEqual({
+			[`abc${DONE_KEY_SEP}2026-01-06`]: AT,
+		});
 	});
 
 	it("leaves the other occurrences alone", () => {
-		const one = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT);
-		const both = toggleDoneEvent(one, occurrence("abc", "2026-01-13"), AT);
+		const one = toggleDoneEvent({}, occurrence("abc", "2026-01-06"), AT, false);
+		const both = toggleDoneEvent(one, occurrence("abc", "2026-01-13"), AT, false);
 		expect(Object.keys(both)).toHaveLength(2);
-		const back = toggleDoneEvent(both, occurrence("abc", "2026-01-06"), AT);
-		expect(back).toEqual({ [`abc${DONE_KEY_SEP}2026-01-13`]: AT });
+		const back = toggleDoneEvent(both, occurrence("abc", "2026-01-06"), AT, true);
+		expect(back).toEqual({
+			[`abc${DONE_KEY_SEP}2026-01-06`]: NOT_DONE,
+			[`abc${DONE_KEY_SEP}2026-01-13`]: AT,
+		});
 	});
 
 	it("does not mutate the map it was given", () => {
 		const before: DoneEvents = {};
-		const after = toggleDoneEvent(before, occurrence("abc", "2026-01-06"), AT);
+		const after = toggleDoneEvent(before, occurrence("abc", "2026-01-06"), AT, false);
 		expect(before).toEqual({});
 		expect(after).not.toBe(before);
 	});
@@ -151,6 +188,12 @@ describe("pruneDoneEvents", () => {
 		expect(pruneDoneEvents({ [key]: AT }, TODAY, 10)).toEqual({});
 		expect(DONE_KEEP_DAYS).toBe(400);
 	});
+
+	it("prunes a not-done mark by the same rule — the key, never the value", () => {
+		const old = eventDoneKey(occurrence("abc", "2026-01-01"));
+		const recent = eventDoneKey(occurrence("abc", "2026-05-01"));
+		expect(pruneDoneEvents({ [old]: NOT_DONE, [recent]: NOT_DONE }, TODAY)).toEqual({ [recent]: NOT_DONE });
+	});
 });
 
 describe("hideDoneEvents", () => {
@@ -173,8 +216,9 @@ describe("hideDoneEvents", () => {
 });
 
 describe("readDoneEvents", () => {
-	it("reads a stored map", () => {
+	it("reads a stored map, not-done marks included", () => {
 		expect(readDoneEvents({ abc: AT })).toEqual({ abc: AT });
+		expect(readDoneEvents({ abc: NOT_DONE })).toEqual({ abc: NOT_DONE });
 	});
 
 	it("drops what is not a key and a timestamp", () => {

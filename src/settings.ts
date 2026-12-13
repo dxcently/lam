@@ -409,7 +409,7 @@ export class LamSettingTab extends PluginSettingTab {
 		this.calendarControls(setting, entry);
 	}
 
-	/** The colour picker and show toggle every vault calendar row carries. */
+	/** The colour picker, show toggle and deadline switch every vault calendar row carries. */
 	private calendarControls(setting: Setting, entry: CalendarEntry): void {
 		setting.addColorPicker((picker) =>
 			picker.setValue(entry.color).onChange(async (value) => {
@@ -432,6 +432,34 @@ export class LamSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 					this.plugin.renderViews();
 				}),
+		);
+
+		this.addDeadlineToggle(setting, entry.path);
+	}
+
+	/**
+	 * "Events are deadlines" (0.6.17), on every calendar that can carry it — a
+	 * vault `.ics` file and a server collection, never `Lam` (the one Lam writes) or
+	 * `Tasks` (a view of the notes). Off by default.
+	 *
+	 * It says one thing: an event of this calendar that has PASSED and is not marked
+	 * done is OVERDUE — normal text with a red `N d. late` label, its mark in the
+	 * grids at full strength — instead of being crossed out. A Canvas assignment
+	 * entry is a deadline whatever this says (`passed.ts`).
+	 *
+	 * No description: the name is the whole rule, and a row already carrying a
+	 * colour and two switches has no room for a paragraph.
+	 */
+	private addDeadlineToggle(setting: Setting, key: string, saved?: CalendarSettings): void {
+		const current = saved ?? this.plugin.settings.calendars[key];
+		setting.addToggle((toggle) =>
+			toggle.setValue(current?.deadline === true).onChange(async (value) => {
+				const calendar = this.plugin.settings.calendars[key];
+				if (!calendar) return;
+				calendar.deadline = value;
+				await this.plugin.saveSettings();
+				this.plugin.renderViews();
+			}),
 		);
 	}
 
@@ -829,6 +857,9 @@ export class LamSettingTab extends PluginSettingTab {
 							this.plugin.renderViews();
 						}),
 					);
+					// "Events are deadlines" (0.6.17): a server calendar may hold due
+					// dates too, so it gets the same switch a vault file does.
+					this.addDeadlineToggle(setting, key, known);
 				}
 
 				setting.addToggle((toggle) =>
@@ -842,6 +873,8 @@ export class LamSettingTab extends PluginSettingTab {
 									show: true,
 									name: row.name,
 									writable: row.writable,
+									// Re-showing a calendar must not forget its switch.
+									...(known?.deadline === true ? { deadline: true } : {}),
 								};
 							} else {
 								delete this.plugin.settings.calendars[key];

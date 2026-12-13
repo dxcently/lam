@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	dayInWhen,
 	eventPasses,
+	overdueSlice,
 	filterIsActive,
 	filterSlice,
 	listFilter,
@@ -13,9 +14,9 @@ import {
 	type ListFilter,
 	type WhenFilter,
 } from "./filter";
-import type { DaySlice } from "./model";
+import { EventIndex, type DaySlice } from "./model";
 import { makeTask } from "./tasks";
-import type { CalendarEvent, LamData, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, CalendarSettings, LamData, TaskInstance, VaultTask } from "./types";
 
 const TODAY = "2026-01-07"; // a Wednesday
 
@@ -73,6 +74,22 @@ function task(line: string): VaultTask {
 
 function instance(task: VaultTask, date = task.placement, overdue = false): TaskInstance {
 	return { date, task, future: false, overdue };
+}
+
+/**
+ * A fixed "now" for the passed rules: noon on TODAY. `event()` runs 09:00–10:00,
+ * so it has PASSED; `later()` runs 13:00–14:00 and has not.
+ */
+const NOW = new Date(Date.UTC(2026, 0, 7, 12, 0, 0));
+
+/** An event of the same day that is still ahead at NOW. */
+function later(): CalendarEvent {
+	return event({ start: `${TODAY}T13:00`, end: `${TODAY}T14:00` });
+}
+
+/** One `calendars` entry for the fixture's file, with the flags a rule reads. */
+function calendars(entry: Partial<CalendarSettings> = {}): Record<string, CalendarSettings> {
+	return { "Calendar/Personal.ics": { color: "#4f7cff", show: true, ...entry } };
 }
 
 function filter(overrides: Partial<ListFilter> = {}): ListFilter {
@@ -171,13 +188,37 @@ describe("Status: Open and Done", () => {
 	});
 
 	it("passes an event by its done mark", () => {
-		const occurrence = event();
+		const occurrence = later();
 		const done = { [`${occurrence.uid}\u0000${occurrence.start}`]: "2026-01-07T10:00:00Z" };
-		expect(eventPasses(occurrence, done, filter({ open: true, done: false }))).toBe(false);
-		expect(eventPasses(occurrence, done, filter({ open: false, done: true }))).toBe(true);
-		// An unmarked event is open.
-		expect(eventPasses(occurrence, {}, filter({ open: true, done: false }))).toBe(true);
-		expect(eventPasses(occurrence, {}, filter({ open: false, done: true }))).toBe(false);
+		expect(eventPasses(occurrence, {}, done, filter({ open: true, done: false }))).toBe(false);
+		expect(eventPasses(occurrence, {}, done, filter({ open: false, done: true }))).toBe(true);
+		// An unmarked event that has not passed yet is open.
+		expect(eventPasses(occurrence, {}, {}, filter({ open: true, done: false }), NOW)).toBe(true);
+		expect(eventPasses(occurrence, {}, {}, filter({ open: false, done: true }), NOW)).toBe(false);
+	});
+
+	it("counts a PASSED event as done without any mark (0.6.17)", () => {
+		// `event()` this morning, at NOW (12:00) — it has passed on its own.
+		expect(eventPasses(event(), {}, {}, filter({ open: true, done: false }), NOW)).toBe(false);
+		expect(eventPasses(event(), {}, {}, filter({ open: false, done: true }), NOW)).toBe(true);
+	});
+
+	it("counts a passed DEADLINE as open, and is what Overdue keeps", () => {
+		const deadlines = calendars({ deadline: true });
+		const overdue = filter({ when: "overdue", open: true, done: false });
+		expect(eventPasses(event(), deadlines, {}, filter({ open: true, done: false }), NOW)).toBe(true);
+		expect(eventPasses(event(), deadlines, {}, overdue, NOW)).toBe(true);
+		// A plain passed event is never in Overdue.
+		expect(eventPasses(event(), {}, {}, overdue, NOW)).toBe(false);
+		// …and a deadline that has not passed is not overdue either.
+		expect(eventPasses(later(), deadlines, {}, overdue, NOW)).toBe(false);
+	});
+
+	it("keeps a passed event the user explicitly un-crossed as open", () => {
+		const occurrence = event();
+		const not = { [`${occurrence.uid}\u0000${occurrence.start}`]: "not" };
+		expect(eventPasses(occurrence, {}, not, filter({ open: true, done: false }), NOW)).toBe(true);
+		expect(eventPasses(occurrence, {}, not, filter({ when: "overdue" }), NOW)).toBe(false);
 	});
 });
 
@@ -189,10 +230,11 @@ describe("filterSlice", () => {
 	it("keeps both kinds' open rows by default", () => {
 		const day = slice({
 			allDay: [event({ uid: "a", allDay: true, start: TODAY, end: TODAY })],
-			timed: [event({ uid: "b" })],
+			// Still ahead at NOW, so it is genuinely open — a passed event reads done.
+			timed: [event({ uid: "b", start: `${TODAY}T13:00`, end: `${TODAY}T14:00` })],
 			tasks: [instance(task("- [ ] Buy milk 📅 2026-01-07"))],
 		});
-		const kept = filterSlice(day, filter(), {});
+		const kept = filterSlice(day, filter(), {}, {}, NOW);
 		expect(kept.allDay).toHaveLength(1);
 		expect(kept.timed).toHaveLength(1);
 		expect(kept.tasks).toHaveLength(1);
@@ -205,12 +247,12 @@ describe("filterSlice", () => {
 			tasks: [instance(task("- [ ] Buy milk 📅 2026-02-20"))],
 		});
 		for (const when of ["today", "week", "next7", "overdue"] as WhenFilter[]) {
-			const kept = filterSlice(later, filter({ when }), {});
+			const kept = filterSlice(later, filter({ when }), {}, {}, NOW);
 			expect([kept.allDay.length, kept.timed.length, kept.tasks.length]).toEqual([0, 0, 0]);
 		}
 		// …and "All" keeps everything.
-		expect(filterSlice(later, filter(), {}).timed).toHaveLength(1);
-		expect(filterSlice(later, filter(), {}).tasks).toHaveLength(1);
+		expect(filterSlice(later, filter(), {}, {}, NOW).timed).toHaveLength(1);
+		expect(filterSlice(later, filter(), {}, {}, NOW).tasks).toHaveLength(1);
 	});
 
 	it("drops done rows while Done is off, and open ones while Open is off", () => {
@@ -221,10 +263,10 @@ describe("filterSlice", () => {
 				instance(task("- [x] Ship it 📅 2026-01-07")),
 			],
 		});
-		const openOnly = filterSlice(days, filter({ open: true, done: false }), done());
+		const openOnly = filterSlice(days, filter({ open: true, done: false }), done(), {}, NOW);
 		expect(openOnly.timed).toHaveLength(0);
 		expect(openOnly.tasks.map((row) => row.task.text)).toEqual(["Buy milk"]);
-		const doneOnly = filterSlice(days, filter({ open: false, done: true }), done());
+		const doneOnly = filterSlice(days, filter({ open: false, done: true }), done(), {}, NOW);
 		expect(doneOnly.timed).toHaveLength(1);
 		expect(doneOnly.tasks.map((row) => row.task.text)).toEqual(["Ship it"]);
 	});
@@ -237,9 +279,41 @@ describe("filterSlice", () => {
 				instance(task("- [ ] Buy milk 📅 2026-01-07"), TODAY),
 			],
 		});
-		const kept = filterSlice(days, filter({ when: "overdue" }), {});
+		const kept = filterSlice(days, filter({ when: "overdue" }), {}, {}, NOW);
 		expect(kept.timed).toHaveLength(0);
 		expect(kept.tasks.map((row) => row.task.text)).toEqual(["Pay rent"]);
+	});
+});
+
+describe("overdueSlice", () => {
+	const empty = (): DaySlice => ({ day: TODAY, allDay: [], timed: [], tasks: [] });
+	const deadlines = () => calendars({ deadline: true });
+
+	it("pulls a deadline that ended days ago onto today's rows", () => {
+		const old = event({ uid: "old", start: "2026-01-04T09:00", end: "2026-01-04T10:00" });
+		const slice = overdueSlice(empty(), new EventIndex([old]), deadlines(), {}, NOW);
+		expect(slice.timed.map((item) => item.uid)).toEqual(["old"]);
+	});
+
+	it("does not repeat a deadline that ended earlier today", () => {
+		// `event()` is on today AND in today's slice already.
+		const slice = overdueSlice({ day: TODAY, allDay: [], timed: [event()], tasks: [] },
+			new EventIndex([event()]), deadlines(), {}, NOW);
+		expect(slice.timed).toHaveLength(1);
+	});
+
+	it("leaves plain passed events and future deadlines alone", () => {
+		const passed = event({ uid: "p", start: "2026-01-04T09:00", end: "2026-01-04T10:00" });
+		expect(overdueSlice(empty(), new EventIndex([passed]), {}, {}, NOW).timed).toEqual([]);
+		const ahead = event({ uid: "a", start: "2026-01-09T09:00", end: "2026-01-09T10:00" });
+		expect(overdueSlice(empty(), new EventIndex([ahead]), deadlines(), {}, NOW).timed).toEqual([]);
+	});
+
+	it("keeps an all-day deadline among the all-day rows", () => {
+		const allDay = event({ uid: "ad", allDay: true, start: "2026-01-04", end: "2026-01-04" });
+		const slice = overdueSlice(empty(), new EventIndex([allDay]), deadlines(), {}, NOW);
+		expect(slice.allDay.map((item) => item.uid)).toEqual(["ad"]);
+		expect(slice.timed).toEqual([]);
 	});
 });
 

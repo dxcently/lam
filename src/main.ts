@@ -38,6 +38,14 @@
  * Both read the same event index and the same task index (`getEventIndex` /
  * `getTaskIndex`), so they cannot disagree about a day.
  *
+ * An event the clock has passed is drawn for what it is, and nothing is written
+ * to say so (0.6.17, `passed.ts`): a plain event reads done — crossed out and
+ * faded — while one that is a DEADLINE (a Canvas `event-assignment-…` entry, or
+ * one of a calendar whose "Events are deadlines" switch is on) reads OVERDUE, in
+ * normal text with a red `N d. late` label and its mark at full strength. The
+ * user's own tri-state mark (`doneEvents`: done, or explicitly NOT done) always
+ * wins over the clock, and both views re-decide it on a one-minute tick.
+ *
  * The `ics` extension is registered to the FULL panel (0.6.1), so opening a
  * calendar file — from the file explorer, the quick switcher or a link — lands
  * here instead of in an empty tab. The path is decided by `resolveIcsTarget`
@@ -106,7 +114,7 @@ import {
 	type OwnCalendarHost,
 	type SaveOutcome,
 } from "./eventForm";
-import { isEventDone as eventIsDone, pruneDoneEvents, readDoneEvents, toggleDoneEvent } from "./done";
+import { pruneDoneEvents, readDoneEvents, toggleDoneEvent } from "./done";
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
@@ -135,6 +143,7 @@ import {
 	type OwnEventDraft,
 } from "./own";
 import { LamPanelView } from "./panel";
+import { eventState as eventRowState, type EventState } from "./passed";
 import { publishDiff, type LocalEvent } from "./publish";
 import { isPublishedTask, taskPublishSet } from "./publishTasks";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
@@ -451,6 +460,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					// Absent means "not known to be writable", which is read-only:
 					// the next Discover or refresh reads the real privilege set.
 					...(entry.writable === true ? { writable: true } : {}),
+					// "Events are deadlines" (0.6.17) — off unless it was switched on.
+					...(entry.deadline === true ? { deadline: true } : {}),
 				};
 			}
 		}
@@ -2076,18 +2087,27 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 * the occurrence is — the occurrence's own day is in the key.
 	 */
 	async toggleEventDone(event: CalendarEvent): Promise<void> {
+		// The tap contradicts what the row SHOWS, not what the map stores (0.6.17):
+		// a passed event reads done with nothing stored, so tapping it has to store
+		// the "not done" that keeps it un-crossed.
 		this.settings.doneEvents = toggleDoneEvent(
 			this.settings.doneEvents,
 			event,
 			new Date().toISOString(),
+			this.eventState(event).done,
 		);
 		await this.saveSettings();
 		this.renderViews();
 	}
 
-	/** LamHost: true when this event OCCURRENCE is marked done in Lam's data. */
+	/** LamHost: the state one event OCCURRENCE is drawn in — see `passed.ts`. */
+	eventState(event: CalendarEvent): EventState {
+		return eventRowState(event, this.settings.calendars, this.settings.doneEvents, new Date());
+	}
+
+	/** LamHost: true when this occurrence is drawn crossed out — done, or passed. */
 	isEventDone(event: CalendarEvent): boolean {
-		return eventIsDone(this.settings.doneEvents, event);
+		return this.eventState(event).done;
 	}
 
 	async openTask(task: VaultTask): Promise<void> {
