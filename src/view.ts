@@ -592,14 +592,14 @@ export function compactDayLabel(day: string): string {
  *
  * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *  [ ] 14:00–15:00  Stand-up …………………………………………… Personal
- *  [✓]              [A] Call the plumber ………………………… Notes · Due today
- *   │   │            │    │                              │        └ "when"
- *   │   │            │    │                              └ source
- *   │   │            │    └ title (ellipsis)
- *   │   │            └ priority letter, tasks only
- *   │   └ the time, events only
- *   └ leading cell: the done checkbox (events, 0.6.13) or the task checkbox
+ *     14:00–15:00  Stand-up ………………………………………………… Personal
+ *  [ ]             [A] Call the plumber ………………………… Notes · Due today
+ *   │   │           │    │                              │        └ "when"
+ *   │   │           │    │                              └ source
+ *   │   │           │    └ title (ellipsis)
+ *   │   │           └ priority letter, tasks only
+ *   │   └ leading cell: an EVENT's time (0.6.15 — no checkbox), or a TASK's box
+ *   └ the same left edge for both kinds of row
  *
  * …and since 0.6.11 only a SHORT source sits on that line. A name too long to be
  * a stamp on it takes a second line of its own, in full, starting at the title's
@@ -612,14 +612,20 @@ export function compactDayLabel(day: string): string {
  * empty checkbox column for events and then a wide fixed time column, so
  * "all day" and the times sat far from the left edge while the day heading above
  * started at it, and the source was squeezed to a letter. Both kinds now share
- * one `max-content` column — a task's box, an event's checkbox and time, at least
- * `11ch` — so every title in a list starts at one offset.
+ * ONE leading column — a task's box, or an event's time, one fixed width sized to
+ * the wider of the two — so every title in a list starts at one offset.
  *
- * Since 0.6.13 an EVENT row opens with a checkbox of its own, the same control
- * and size a task's is: tapping it marks that occurrence done (Lam's own data —
- * see `done.ts`), and "Show done items" decides whether a done event is drawn in
- * a list at all. A task row is unchanged: its box is a task's status, an event's
- * is a plain done mark.
+ * 0.6.13 put a checkbox on an event row too, and 0.6.15 takes it away again: the
+ * box belongs to a TASK (it is a task's status), and an event's done mark is not
+ * something to tick off in a list of meetings. So an event row opens with its
+ * TIME at the list's left edge, a task row with its box, and the two share the
+ * leading column. An event is still marked done from the row — by tapping its
+ * TIME or its CALENDAR NAME at the right, the two things on the line that are
+ * not the title (0.6.15); the title and the rest of the row open the details
+ * modal, as they always have. A done event reads as it did in 0.6.13: a small
+ * green ✓ before the time, the title muted and struck through, the time and the
+ * calendar's name faded. "Show done items" still decides whether a done event is
+ * drawn in a list at all.
  *
  * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
  * before an event's source): what a row IS shows in its TEXT — the calendar's
@@ -632,7 +638,7 @@ export function compactDayLabel(day: string): string {
 /** The row's marker: the real Obsidian checkbox, inside the leading cell. */
 const MARKER_CLASS = "lam-row-marker";
 
-/** The leading cell: a task's checkbox, or an event's checkbox and time. */
+/** The leading cell: a task's checkbox, or an event's time. */
 const LEAD_CLASS = "lam-row-lead";
 
 /** The title cell: the title, and a task's priority letter in front of it. */
@@ -641,38 +647,54 @@ const MAIN_CLASS = "lam-row-main";
 /** A row whose source is too wide for the title's line, so it gets its own. */
 const SOURCE_BELOW_CLASS = "is-source-below";
 
-/** An event's time, inside the row's leading cell: `HH:MM–HH:MM`, or `all day`. */
-function rowTime(lead: HTMLElement, text: string): void {
-	el(lead, "span", "lam-row-time", text);
+/**
+ * What marks an event OCCURRENCE done from its row (0.6.15): the mark as it
+ * stands, and how to flip it. Two things on an event's line carry it — the TIME
+ * and the CALENDAR'S NAME — because they are the parts of the row that are not
+ * the title, and the title (and the rest of the row) belongs to the details
+ * modal. Left off where the row has nothing to mark: a cancelled event.
+ */
+interface DoneTarget {
+	done: boolean;
+	toggle: () => void;
+}
+
+/** "Mark done" / "Mark not done" — what the two done controls say they do. */
+function doneLabel(done: boolean): string {
+	return done ? "Mark not done" : "Mark done";
 }
 
 /**
- * The checkbox on an EVENT row (0.6.13): a real Obsidian task checkbox, the same
- * control and the same size a task row puts there, so `--checkbox-size`, the
- * theme's own tick and the theme's green all apply without a second set of rules.
- * It leads the row — the checkbox, then the time, then the title — so a list's
- * left edge is one column wide, whether the row is an event or a task.
+ * An event's time, inside the row's leading cell: `HH:MM–HH:MM`, or `all day`.
  *
- * A tap marks THAT OCCURRENCE done and a second tap clears it; the mark is Lam's
- * own data, so the checkbox is drawn on a read-only calendar's event too. The
- * row's own click opens the details modal, so the box stops the event there.
+ * Since 0.6.15 this is one of the two controls that mark the occurrence done (the
+ * calendar's name at the right is the other), so on an event that can be marked
+ * the cell is a `role="button"` with a pointer cursor and a hover: it reads as
+ * something to tap, and the row underneath stays what opens the details. It stops
+ * its own click, so one tap never does both.
+ *
+ * A done occurrence carries a small `✓` in the theme's green IMMEDIATELY before
+ * the time — no box, no tick box to tick (0.6.15). It is absolutely positioned,
+ * so it never widens the leading column: the times of every row, done or not,
+ * start at the same offset and so do the titles beside them.
  */
-function eventMarker(host: LamHost, lead: HTMLElement, event: CalendarEvent, done: boolean): void {
-	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
-	marker.dataset.task = done ? "x" : " ";
-	marker.dataset.taskType = done ? "DONE" : "TODO";
-
-	const box = el(marker, "input", "task-list-item-checkbox");
-	box.type = "checkbox";
-	box.dataset.task = done ? "x" : " ";
-	box.checked = done;
-	box.setAttribute("aria-label", done ? "Mark not done" : "Mark done");
-	box.title = done ? "Mark not done" : "Mark done";
-	box.addEventListener("click", (evt) => {
-		evt.stopPropagation();
-		box.disabled = true;
-		void host.toggleEventDone(event);
-	});
+function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
+	const time = target
+		? clickable(lead, "span", "lam-row-time lam-row-toggle", (evt) => {
+				// The row's own click opens the details modal; this one marks the day.
+				evt.stopPropagation();
+				target.toggle();
+			})
+		: el(lead, "span", "lam-row-time");
+	if (target?.done) {
+		const tick = el(time, "span", "lam-row-tick", "✓");
+		tick.setAttribute("aria-hidden", "true");
+	}
+	el(time, "span", "lam-row-time-text", text);
+	if (target) {
+		time.setAttribute("aria-label", doneLabel(target.done));
+		time.title = doneLabel(target.done);
+	}
 }
 
 /**
@@ -692,7 +714,13 @@ function eventMarker(host: LamHost, lead: HTMLElement, event: CalendarEvent, don
  * is no dot in front of it (0.6.10), so nothing is reserved before the source and
  * every row is exactly as wide as its text.
  */
-function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color?: string): void {
+function rowSource(
+	row: HTMLElement,
+	name: string,
+	when: WhenLabel | null,
+	color?: string,
+	target?: DoneTarget,
+): void {
 	const label = when?.text ?? "";
 	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(name, label)) === "below");
 
@@ -700,8 +728,23 @@ function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color
 	if (name !== "") {
 		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
 		// which the month grid's marks already use — no second colour scheme.
-		const source = el(right, "span", "lam-row-source", name);
-		if (color) source.style.color = color;
+		//
+		// Since 0.6.15 an event's name is also the second control that marks the
+		// occurrence done (the time is the first): a `role="button"` that reads as
+		// tappable and stops its own click, so the details modal never opens with it.
+		// A task's note name is not a control and stays plain text.
+		if (target) {
+			const source = clickable(right, "span", "lam-row-source lam-row-toggle", (evt) => {
+				evt.stopPropagation();
+				target.toggle();
+			}, name);
+			if (color) source.style.color = color;
+			source.setAttribute("aria-label", doneLabel(target.done));
+			source.title = doneLabel(target.done);
+		} else {
+			const source = el(right, "span", "lam-row-source", name);
+			if (color) source.style.color = color;
+		}
 	}
 	if (when) {
 		if (name !== "") el(right, "span", "lam-row-sep", " · ");
@@ -879,19 +922,25 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 }
 
 /**
- * One event row: a done checkbox, then the time, then the title, then the
- * calendar's name. Since 0.6.13 the leading cell holds BOTH the checkbox and the
- * time, in that order — the checkbox where a task's box sits, so the two kinds of
- * row start at the same left edge and their titles share one column — and a tap
- * on it marks that occurrence done. A cancelled event has no checkbox (there is
- * nothing left to do): its time takes the cell alone, and it stays struck through
- * and labelled; a tentative one just says so.
+ * One event row: the time, then the title, then the calendar's name — and no
+ * checkbox (0.6.15; 0.6.13 had put one in front of the time). A task's box is a
+ * task's STATUS, and a meeting is not ticked off in a list of meetings: an event
+ * row's leading cell is its time, at the list's left edge, and both kinds of row
+ * share that one column so their titles line up.
  *
- * A DONE event reads the way a done task does: the box ticked in the theme's
- * green, the title `--text-muted` and struck through, the time and the calendar's
- * name faded. The calendar's colour stays in the row's TEXT (its source name is
- * drawn in it, 0.6.9); 0.6.10 removed the small dot that used to lead the source,
- * because on a list row the name in colour already says which calendar it is.
+ * Marking the occurrence done moved to the two parts of the row that are not the
+ * title: tapping the TIME or the CALENDAR'S NAME flips it (0.6.15), while the
+ * title — and anywhere else on the row — still opens the details modal. A
+ * cancelled event has nothing left to do, so neither is a control: its time is
+ * plain text and it stays struck through and labelled; a tentative one just says
+ * so.
+ *
+ * A DONE event keeps the reading 0.6.13 gave it, minus the box: a small `✓` in
+ * the theme's green immediately before the time, the title `--text-muted` and
+ * struck through, the time and the calendar's name faded. The calendar's colour
+ * stays in the row's TEXT (its source name is drawn in it, 0.6.9); 0.6.10 removed
+ * the small dot that used to lead the source, because on a list row the name in
+ * colour already says which calendar it is.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
@@ -902,16 +951,27 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (done) classes.push("is-done");
 	const row = el(parent, "div", classes.join(" "));
 
+	// A cancelled event has no done mark to flip, so neither of its two controls
+	// exists; every other event — a read-only calendar's included — has both.
+	const target: DoneTarget | undefined =
+		status === "cancelled"
+			? undefined
+			: {
+					done,
+					toggle: () => {
+						void host.toggleEventDone(event);
+					},
+				};
+
 	const lead = el(row, "span", LEAD_CLASS);
-	if (status !== "cancelled") eventMarker(host, lead, event, done);
-	rowTime(lead, eventTimeRange(event));
+	rowTime(lead, eventTimeRange(event), target);
 
 	const main = el(row, "span", MAIN_CLASS);
 	const title = el(main, "span", "lam-row-title", event.title);
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
-	rowSource(row, event.calendarName, null, event.color);
+	rowSource(row, event.calendarName, null, event.color, target);
 	row.addEventListener("click", () => showEventModal(host, event));
 }
 

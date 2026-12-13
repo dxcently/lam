@@ -638,7 +638,7 @@ server a card of its own), so it needed no change.
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
 
-### List rows (0.6.8, tightened in 0.6.9 and 0.6.11)
+### List rows (0.6.8, tightened in 0.6.9, 0.6.11 and 0.6.15)
 
 The three **list** surfaces — the sidebar's day agenda, its **Upcoming** list and
 the full panel's **Agenda** view (and every ```lam``` block, which reuses the same
@@ -646,23 +646,25 @@ renderer) — draw each item as one plain line built from three columns, like an
 Org agenda entry. Week/Day grids, Month and Year are unchanged.
 
 ```
-[ ] 09:00–10:00   Stand-up                Personal
-[✓]               [A] Call the plumber    Notes · Due today
-[ ]               [-] Old idea            Todo · 3 d. late
-[ ]               [B] Draft the deck      Work · Sched. 2 d. ago
+   09:00–10:00   Stand-up                Personal
+[ ]             [A] Call the plumber    Notes · Due today
+[ ]             [-] Old idea            Todo · 3 d. late
+[ ]             [B] Draft the deck      Work · Sched. 2 d. ago
 ```
 
 Three columns, and the first visible thing in a row starts at the same left edge
-as the day heading above it: a **leading cell** that holds a task's **checkbox**,
-or an event's **checkbox and its time** (since 0.6.13 — the box first, so both
-kinds of row start at one edge; never an empty column in front of either), the
+as the day heading above it: a **leading cell** that holds an event's **time**, or
+a task's **checkbox** (0.6.15 took the checkbox off the event row — a task's box
+is a task's status, and a meeting is not ticked off in a list of meetings), the
 **title** with a task's **priority** letter in front of it, then the **source** —
 a task's note basename, or an event's calendar name, written in that calendar's
 own colour.
-The leading cell is `max-content` with a `min-width` of the widest time
-(`12:05–14:59`, ~11ch in tabular figures), so every title in a list starts at the
-same offset. Rows are separated by hairlines and hover with
-`--background-modifier-hover`.
+The leading cell has ONE fixed width, the wider of the two things either kind
+puts there — the longest time a day can print (`12:05–14:59`, ~11ch in tabular
+figures) and the theme's checkbox — so an event's time sits at the list's left
+edge, a task's box sits at it too, and the titles of both kinds line up to the
+pixel (every row is its own grid, so only a fixed width can promise that). Rows are
+separated by hairlines and hover with `--background-modifier-hover`.
 
 Since **0.6.11** the source earns the title's line only when it is a **stamp** on
 it, and the title always has priority for the first line:
@@ -673,7 +675,7 @@ it, and the title always has priority for the first line:
   title cannot be squeezed further). Short and one-word: `Personal`, `Notes`.
 - Anything longer gets a **second line of its own**, under the title, starting at
   the title's left edge (the same column the title starts in, not under the time
-  or the checkbox), in `--font-ui-smaller`. There it is shown **in full** and may
+  or the task's box), in `--font-ui-smaller`. There it is shown **in full** and may
   wrap — never ellipsised — so `Work Calendar`, `Personal and Family` or
   `Notes · Due today` all read completely. Calendar names keep their calendar
   colour, a note's name stays `--text-faint`, and a task's status-coloured label
@@ -817,14 +819,21 @@ group — the own-events calendar `Lam` is followed by **Tasks**.
 - Nothing else changes: **tasks still live only in notes**, ticking still goes
   through the Obsidian Tasks plugin, and Lam writes nothing new for them.
 
-### Marking events done (0.6.13)
+### Marking events done (0.6.13, re-homed in 0.6.15)
 
 Every **event** row in a list — the sidebar's day agenda and Upcoming, the
-panel's day list and Agenda view, and every ```lam``` block — opens with a
-checkbox, the same control and size a task's is. Ticking it marks **that
+panel's day list and Agenda view, and every ```lam``` block — marks **that
 occurrence** done (a weekly meeting can be done on the 6th and still due on the
-13th) and ticking it again clears the mark; a done event shows the theme's green
-tick, its title muted and struck through, and its time and calendar name faded.
+13th). Since **0.6.15** there is no checkbox on the row (0.6.13 put one there, the
+same control a task's is): tapping the row's **time** (`18:35–21:39`, `all day`)
+or its **calendar name** at the right flips the mark, and tapping the **title**
+— or anywhere else on the row — still opens the details modal. Those two carry
+`role="button"`, an `aria-label` of **Mark done** / **Mark not done**, a pointer
+cursor and a `--background-modifier-hover` hover on a `--radius-s` corner, and
+each stops its own click, so one tap never does both. A done event shows a small
+green **✓** immediately before the time (no box), its title muted and struck
+through, and its time and calendar name faded; a cancelled event has no such
+control at all, because there is nothing left to do.
 In the grids a done event is never hidden — a calendar should not have holes —
 so its dot is drawn at 35% opacity and its Week/Day block keeps its place at a
 10% tint with the title struck through.
@@ -837,7 +846,8 @@ occurrence's start, so one event is one mark however it arrived). Publishing is
 unaffected: what goes to the server is the event as it stands. Marks whose
 occurrence is more than 400 days old are pruned on load. The event details modal
 carries **Mark done** / **Mark not done** for every event, read-only ones
-included, and a cancelled event (`STATUS:CANCELLED`) gets no checkbox at all.
+included, and a cancelled event (`STATUS:CANCELLED`) has no way to be marked done
+at all.
 
 ### Opening an `.ics` file (0.6.1)
 
