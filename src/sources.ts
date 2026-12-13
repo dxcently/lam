@@ -5,7 +5,7 @@ import { OWN_CALENDAR_NAME } from "./own";
 import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } from "./types";
 
 /** Marks a `data.json` key as belonging to a CalDAV collection. */
-export const CALDAV_PREFIX = "caldav:";
+const CALDAV_PREFIX = "caldav:";
 /** The `data.json` key of Lam's own calendar — the one it writes. */
 export const OWN_KEY = "own";
 
@@ -40,7 +40,7 @@ export function newServerId(servers: readonly CalDavServer[]): string {
 }
 
 /** Which source produced an event, defaulting to the vault for older callers. */
-export function sourceOf(event: CalendarEvent): CalendarSource {
+function sourceOf(event: CalendarEvent): CalendarSource {
 	if (event.source === "own") return "own";
 	return event.source === "caldav" ? "caldav" : "vault";
 }
@@ -60,7 +60,7 @@ function occurrenceKey(event: CalendarEvent): string {
 }
 
 /** The `calendars` entries that belong to server collections (not vault files). */
-export function caldavSettings(
+function caldavSettings(
 	stored: Record<string, CalendarSettings>,
 ): Record<string, CalendarSettings> {
 	const out: Record<string, CalendarSettings> = {};
@@ -124,10 +124,10 @@ export interface FilterEntry {
 }
 
 /** The heading over the `.ics` files: the calendar folder plus the additional files. */
-export const VAULT_SECTION_TITLE = "Vault files";
+const VAULT_SECTION_TITLE = "Vault files";
 
 /** The heading over Lam's own calendar. */
-export const OWN_SECTION_TITLE = "Lam";
+const OWN_SECTION_TITLE = "Lam";
 
 export interface FilterSection {
 	/** What the heading says: `Vault files`, `Lam`, or a server's name. */

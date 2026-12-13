@@ -9,7 +9,7 @@ export function hasFolder(folders: readonly string[], path: string): boolean {
 }
 
 /** A matcher: Obsidian's `prepareFuzzySearch(query)`, or anything shaped like it. */
-export type PathMatcher = (text: string) => { score: number } | null;
+type PathMatcher = (text: string) => { score: number } | null;
 
 export function rankPaths(paths: readonly string[], query: string, match: PathMatcher): string[] {
 	if (query.trim() === "") return [...paths];

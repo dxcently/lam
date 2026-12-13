@@ -50,7 +50,7 @@ export function lastSyncLabel(plugin: LamPlugin): string {
 export function ensureRange(plugin: LamPlugin, range: { from: string; to: string }): void {
 	plugin.lastRange = range;
 	if (plugin.settings.servers.length === 0) return;
-	const window = fetchWindow(plugin, range);
+	const window = fetchWindow(range);
 	if (!needsFetch(plugin, window)) return;
 	const key = `${window.from}..${window.to}`;
 	const now = Date.now();
@@ -87,7 +87,7 @@ export function tickServers(plugin: LamPlugin): void {
 }
 
 /** The window a fetch should cover: the visible range, one month each side. */
-function fetchWindow(plugin: LamPlugin, range: { from: string; to: string }): { from: string; to: string } {
+function fetchWindow(range: { from: string; to: string }): { from: string; to: string } {
 	const padded = { from: addDays(range.from, -31), to: addDays(range.to, 31) };
 	// Never ask for more than a year at a time; beyond that, fetch only what
 	// is actually on screen.
@@ -141,7 +141,7 @@ export async function refreshServers(
 		return;
 	}
 
-	const window = fetchWindow(plugin, range ?? plugin.lastRange);
+	const window = fetchWindow(range ?? plugin.lastRange);
 	if (!force && !needsFetch(plugin, window)) return;
 
 	plugin.fetching = true;
@@ -316,7 +316,7 @@ export function serverFor(
 export async function refreshServerCalendar(plugin: LamPlugin, key: string): Promise<void> {
 	const target = serverFor(plugin, key);
 	if (!target) return;
-	const window = fetchWindow(plugin, plugin.lastRange);
+	const window = fetchWindow(plugin.lastRange);
 	const result = await loadCalendar(plugin, key, target.server, target.password, target.path, window);
 	if (!result.ok) return;
 	if (result.changed) await plugin.saveData(plugin.settings);

@@ -18,7 +18,7 @@ const PRIORITIES: { emoji: string; priority: Priority }[] = [
 	{ emoji: "⏬", priority: "lowest" },
 ];
 
-export interface ParsedTaskLine {
+interface ParsedTaskLine {
 	/** Checkbox character as written: `' '`, `x`, `-`, `/`, or a custom one. */
 	status: string;
 	/** What that character means — `TODO`, `IN_PROGRESS`, `DONE`, `CANCELLED`. */

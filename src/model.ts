@@ -56,7 +56,7 @@ export class EventIndex {
 	}
 }
 
-export interface TaskIndexOptions {
+interface TaskIndexOptions {
 	showDone: boolean;
 	overdueOnToday: boolean;
 	/** The day treated as "today" — injected so tests can pin it. */
@@ -141,13 +141,13 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 }
 
 /** True when a day holds at least one event or task. */
-export function hasItems(day: string, events: EventIndex, tasks: Map<string, TaskInstance[]>): boolean {
+function hasItems(day: string, events: EventIndex, tasks: Map<string, TaskInstance[]>): boolean {
 	const slice = daySlice(day, events, tasks);
 	return slice.allDay.length + slice.timed.length + slice.tasks.length > 0;
 }
 
 /** How far ahead `upcomingDays` looks before giving up on filling the list. */
-export const UPCOMING_SPAN_DAYS = 90;
+const UPCOMING_SPAN_DAYS = 90;
 
 export const UPCOMING_RANGE_DEFAULT = 14;
 export const UPCOMING_RANGE_MIN = 1;
@@ -177,7 +177,7 @@ export function upcomingDays(
 }
 
 /** Minutes since midnight for a timed event's start on a given day. */
-export function segmentStart(event: CalendarEvent, day: string): number {
+function segmentStart(event: CalendarEvent, day: string): number {
 	if (event.allDay) return 0;
 	return dayOf(event.start) === day ? minutesOfDay(event.start) : 0;
 }
@@ -204,7 +204,7 @@ export function eventTimeRange(
 }
 
 /** Minutes since midnight for a timed event's end on a given day. */
-export function segmentEnd(event: CalendarEvent, day: string): number {
+function segmentEnd(event: CalendarEvent, day: string): number {
 	if (event.allDay) return 24 * 60;
 	const start = segmentStart(event, day);
 	// A point in time gets a block of its own, never a whole day: the midnight

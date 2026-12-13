@@ -15,7 +15,7 @@ export const MARK_GAP = 2;
 export const MARK_GAP_TIGHT = 1;
 
 /** What a cell should draw for one day. */
-export interface DayMarkPlan {
+interface DayMarkPlan {
 	/** How many event dots to draw, events first. */
 	events: number;
 	/** How many task rings to draw, after the events. */

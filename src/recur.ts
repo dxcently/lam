@@ -2,7 +2,7 @@
 
 import { addDays, daysInMonth, isValidYmd, startOfWeek } from "./dates";
 
-export type RecurKind = "daily" | "weekly" | "monthly" | "yearly" | "whenDone" | "unknown";
+type RecurKind = "daily" | "weekly" | "monthly" | "yearly" | "whenDone" | "unknown";
 
 export interface RecurRule {
 	kind: RecurKind;
@@ -34,11 +34,6 @@ const WEEKDAYS: Record<string, number> = {
 	sun: 7,
 };
 
-/** ISO weekday number, 1 = Monday … 7 = Sunday. */
-export function isoWeekday(ymd: string): number {
-	const d = new Date(`${ymd}T00:00:00Z`);
-	return ((d.getUTCDay() + 6) % 7) + 1;
-}
 
 function parseWeekdayList(text: string): number[] {
 	const out: number[] = [];
@@ -236,8 +231,3 @@ export function expandOccurrences(
 	return out.slice(0, maxOccurrences);
 }
 
-/** `true` when the rule can be projected forward for display. */
-export function isExpandable(rule: string): boolean {
-	const kind = parseRecurrence(rule).kind;
-	return kind !== "unknown" && kind !== "whenDone";
-}

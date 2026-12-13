@@ -6,7 +6,7 @@ import { isOwnFile } from "./own";
 import type { CalendarEvent } from "./types";
 
 /** What one `.ics` path asks the full panel to show. */
-export type IcsOpenTarget =
+type IcsOpenTarget =
 	/** A calendar file in the calendar folder: the panel, filtered to it. */
 	| { kind: "calendar"; path: string; name: string }
 	/** Lam's own calendar file: the panel, filtered to `Lam`. */

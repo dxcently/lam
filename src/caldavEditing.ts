@@ -214,7 +214,7 @@ async function renameNotesOnServers(plugin: LamPlugin,
 		for (const [uid, resource] of resources) {
 			const next = renameNoteInIcs(resource.data, oldPath, newPath, ownSync.vaultName(plugin));
 			if (next === null) continue;
-			const reply = await putResource(plugin, target, resource, next);
+			const reply = await putResource(target, resource, next);
 			if (!reply.ok) {
 				failed = true;
 				continue;
@@ -249,7 +249,7 @@ export async function retryNoteRenames(plugin: LamPlugin): Promise<boolean> {
 }
 
 /** `PUT` one resource body back, guarded by its etag. Never throws on a status. */
-async function putResource(plugin: LamPlugin,
+async function putResource(
 	target: { server: CalDavServer; password: string },
 	resource: ServerResource,
 	body: string,

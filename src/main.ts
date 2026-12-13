@@ -362,7 +362,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	}
 
 	newDraft(seed: EventSeed): OwnEventDraft {
-		return ownSync.newDraft(this, seed);
+		return ownSync.newDraft(seed);
 	}
 
 	createEvent(seed: EventSeed): void {

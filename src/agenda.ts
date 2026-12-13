@@ -11,7 +11,7 @@ export interface WhenLabel {
 }
 
 /** What a "when" label says, which is also how it is drawn. */
-export type WhenKind = "late" | "due" | "soon" | "sched" | "sched-late" | "status";
+type WhenKind = "late" | "due" | "soon" | "sched" | "sched-late" | "status";
 
 export function priorityLetter(priority?: Priority): string | null {
 	switch (priority) {
@@ -54,7 +54,7 @@ export function isWithinWarningWindow(day: string, today: string, warningDays: n
 	return days >= 0 && days <= Math.round(warningDays);
 }
 
-export interface LabelInstance {
+interface LabelInstance {
 	task: VaultTask;
 	/** True for a projected 🔁 occurrence — a copy drawn on a future day. */
 	future?: boolean;
@@ -94,10 +94,8 @@ export function dayDistanceLabel(day: string, today: string): string | null {
 	return `${-days} d. ago`;
 }
 
-export const HEADING_SEPARATOR = "·";
-
 export function dayHeadingSeparator(lead = ""): string {
-	return `${lead}${HEADING_SEPARATOR} `;
+	return `${lead}· `;
 }
 
 export function highPriorityTasks(

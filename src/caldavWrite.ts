@@ -11,10 +11,10 @@ export interface HttpRequest {
 }
 
 /** Why a write did not land, as far as Lam behaves differently. */
-export type WriteFailure = "conflict" | "forbidden" | "failed";
+type WriteFailure = "conflict" | "forbidden" | "failed";
 
 /** The verdict on one write's HTTP status. */
-export type WriteOutcome = { ok: true } | { ok: false; kind: WriteFailure; notice: string };
+type WriteOutcome = { ok: true } | { ok: false; kind: WriteFailure; notice: string };
 
 // `@ : $ & + , ; =` are put back after encoding: a UID is often an email, and a
 // server's href must come back as the same href.

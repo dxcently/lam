@@ -6,7 +6,7 @@ import type { CalendarEvent } from "./types";
 /** `data.json`'s `doneEvents`: occurrence key → ISO timestamp when it was marked. */
 export type DoneEvents = Record<string, string>;
 
-export interface DoneOccurrence {
+interface DoneOccurrence {
 	uid: string;
 	/** `YYYY-MM-DD` for an all-day occurrence, `YYYY-MM-DDTHH:mm` for a timed one. */
 	start: string;
@@ -18,7 +18,7 @@ export const DONE_KEY_SEP = "\u0000";
 /** How old an occurrence may be before its mark is dropped on load. */
 export const DONE_KEEP_DAYS = 400;
 
-export type DoneMark = "done" | "not";
+type DoneMark = "done" | "not";
 
 export const NOT_DONE = "not";
 

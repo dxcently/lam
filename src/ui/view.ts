@@ -51,7 +51,7 @@ export const VIEW_TYPE_LAM = "lam-view";
 export const VIEW_TYPE_LAM_PANEL = "lam-panel";
 
 /** Container width below which the compact layouts are used. */
-export const NARROW_WIDTH = 560;
+const NARROW_WIDTH = 560;
 
 /** What the views and the code block need from the plugin. */
 export interface LamHost {
@@ -136,7 +136,7 @@ export function lamModalShell(modal: Modal): void {
 	modal.containerEl.addClass("lam-modal-shell");
 }
 
-export function canEditEvent(host: LamHost, event: CalendarEvent): boolean {
+function canEditEvent(host: LamHost, event: CalendarEvent): boolean {
 	if (event.recurrenceOverride === true) return false;
 	if (event.source === "own") return true;
 	if (event.source !== "caldav") return false;
@@ -834,7 +834,7 @@ function listSlice(
 }
 
 /** The filter a list surface uses when it has no header of its own. */
-export function defaultFilter(host: LamHost): ListFilter {
+function defaultFilter(host: LamHost): ListFilter {
 	return listFilter(host.settings, "all", todayYmd());
 }
 
@@ -886,7 +886,7 @@ export function renderDayRows(
 }
 
 /** How many compact chips a day's slice can produce at most. */
-export function sliceSize(slice: DaySlice): number {
+function sliceSize(slice: DaySlice): number {
 	return slice.allDay.length + slice.timed.length + slice.tasks.length;
 }
 
@@ -1187,12 +1187,12 @@ class ConfirmModal extends Modal {
 	}
 }
 
-export interface DeleteHost {
+interface DeleteHost {
 	app: App;
 	deleteEvent(event: CalendarEvent): Promise<void>;
 }
 
-export function deleteEventPrompt(event: CalendarEvent): { question: string; message: string; label: string } {
+function deleteEventPrompt(event: CalendarEvent): { question: string; message: string; label: string } {
 	const series = event.source === "caldav" && event.recurring === true;
 	const own = event.source === "own";
 	const where = own ? "Lam's own calendar" : `“${event.calendarName}”`;
@@ -1341,7 +1341,7 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 /* ------------------------------------------------------------------ */
 
 /** The `YYYY-MM-DD` a note is named after, if any. */
-export function noteDate(path: string | undefined): string | null {
+function noteDate(path: string | undefined): string | null {
 	if (!path) return null;
 	const name = (path.split("/").pop() ?? "").replace(/\.md$/i, "");
 	const match = /^(\d{4}-\d{2}-\d{2})/.exec(name);

@@ -6,7 +6,7 @@ import { eventDoneMark } from "./done";
 import { eventTimeRange } from "./model";
 import type { CalendarEvent, CalendarSettings } from "./types";
 
-export const ASSIGNMENT_UID_PREFIX = "event-assignment-";
+const ASSIGNMENT_UID_PREFIX = "event-assignment-";
 
 /** How one event occurrence is drawn right now. */
 export interface EventState {
@@ -23,7 +23,7 @@ export const OPEN_EVENT_STATE: EventState = { done: false, overdue: false, late:
 /** The state of an event that reads done. */
 const DONE_EVENT_STATE: EventState = { done: true, overdue: false, late: "" };
 
-export function calendarKeyOf(event: CalendarEvent): string {
+function calendarKeyOf(event: CalendarEvent): string {
 	return event.source === "own" ? "" : event.calendarPath;
 }
 
@@ -73,7 +73,7 @@ export function eventState(
 }
 
 /** The first row of an event's details popup: what to call it, and what it says. */
-export interface EventFirstRow {
+interface EventFirstRow {
 	/** `Due` for a deadline, `When` for every other event. */
 	label: "Due" | "When";
 	value: string;

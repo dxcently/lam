@@ -10,7 +10,7 @@ export interface OccurrenceState {
 }
 
 /** The state of an item nothing is known about: neither done nor overdue. */
-export const PLAIN_STATE: OccurrenceState = { done: false, overdue: false };
+const PLAIN_STATE: OccurrenceState = { done: false, overdue: false };
 
 /** A parsed search field: lowercase terms, in the order they were typed. */
 export interface SearchQuery {
@@ -41,7 +41,7 @@ export function taskTags(task: VaultTask): string[] {
 }
 
 /** An event's `CATEGORIES`, as tags — an event has no `#` text of its own. */
-export function eventTags(event: CalendarEvent): string[] {
+function eventTags(event: CalendarEvent): string[] {
 	const tags: string[] = [];
 	for (const category of event.categories ?? []) {
 		const tag = tagOf(category);
@@ -97,7 +97,7 @@ export function matchesEvent(query: SearchQuery, event: CalendarEvent, state = P
 	return matchesText(text, haystack);
 }
 
-export function taskStateWords(task: VaultTask): string[] {
+function taskStateWords(task: VaultTask): string[] {
 	const words: string[] = [];
 	const name = (task.statusName ?? "").trim().toLowerCase();
 	if (name !== "") words.push(name);

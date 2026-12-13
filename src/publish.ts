@@ -6,7 +6,7 @@ export interface LocalEvent {
 }
 
 /** What to send: the resources to write, and the UIDs to remove. */
-export interface PublishPlan {
+interface PublishPlan {
 	put: LocalEvent[];
 	/** UIDs whose published resource should be deleted (never anyone else's). */
 	remove: string[];

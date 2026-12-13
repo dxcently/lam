@@ -15,7 +15,7 @@ export function vaultFolders(app: App): string[] {
 		.sort((a, b) => a.localeCompare(b));
 }
 
-export async function vaultIcsFiles(app: App): Promise<string[]> {
+async function vaultIcsFiles(app: App): Promise<string[]> {
 	const indexed = app.vault
 		.getFiles()
 		.map((file) => file.path)
@@ -52,7 +52,7 @@ export async function pathItems(app: App, kind: PathKind): Promise<string[]> {
 }
 
 /** What one `PathSuggest` offers and what it does with a pick. */
-export interface PathSuggestOptions {
+interface PathSuggestOptions {
 	items: () => readonly string[] | Promise<readonly string[]>;
 	/** The pick: fill and save a setting, add a file to a list, … */
 	onPick: (path: string) => void | Promise<void>;

@@ -1,5 +1,5 @@
 /** Where a row's source goes: the title's line, or its own line under it. */
-export type SourcePlacement = "inline" | "below";
+type SourcePlacement = "inline" | "below";
 
 export const SOURCE_INLINE_COLUMNS = 10;
 

@@ -243,7 +243,3 @@ export function weekdayName(index: number): string {
 	return WEEKDAY_NAMES[((index % 7) + 7) % 7] ?? "";
 }
 
-/** `HH:mm` from minutes since midnight. */
-export function formatMinutes(minutes: number): string {
-	return `${pad2(Math.floor(minutes / 60) % 24)}:${pad2(minutes % 60)}`;
-}

@@ -114,7 +114,7 @@ function codePoint(value: number, fallback: string): string {
 }
 
 /** XML text as its value: CDATA unwrapped, entities decoded. */
-export function unescapeXml(text: string): string {
+function unescapeXml(text: string): string {
 	return text
 		.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
 		.replace(/&lt;/g, "<")

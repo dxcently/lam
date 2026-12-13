@@ -11,13 +11,13 @@ import type { VaultTask } from "./types";
 export const TASK_UID_PREFIX = "lam-task-";
 
 /** The property that says "Lam published this from a task", not an event. */
-export const TASK_PROPERTY = "x-lam-task";
+const TASK_PROPERTY = "x-lam-task";
 
 /** The category every published task carries. */
-export const TASKS_CATEGORY = "Tasks";
+const TASKS_CATEGORY = "Tasks";
 
 /** One resource to publish: its UID, its body and the hash the diff compares. */
-export interface TaskEvent {
+interface TaskEvent {
 	uid: string;
 	/** Fingerprint of the body, so an unchanged task is never sent again. */
 	hash: string;
@@ -94,7 +94,7 @@ export function rruleOf(recurrence?: string): string {
 	return parts.join(";");
 }
 
-export function taskEventIcs(input: {
+function taskEventIcs(input: {
 	uid: string;
 	summary: string;
 	description: string;

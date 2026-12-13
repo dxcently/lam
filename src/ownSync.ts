@@ -227,7 +227,7 @@ export async function mergeOwnConflicts(plugin: LamPlugin, ownPath: string): Pro
 }
 
 /** A blank draft for a new event at `seed` — what the "+" starts from. */
-export function newDraft(plugin: LamPlugin, seed: EventSeed): OwnEventDraft {
+export function newDraft(seed: EventSeed): OwnEventDraft {
 	const day = seed.day === "" ? todayYmd() : seed.day;
 	const uid = newUid();
 	const base = { uid, title: "", location: "", description: "", notes: [], recurring: false };

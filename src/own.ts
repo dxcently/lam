@@ -12,10 +12,10 @@ export const OWN_PRODID = "-//lam//EN";
 /** The default own calendar file: `Lam.ics`, in the vault root. */
 export const OWN_FILE_NAME = "Lam.ics";
 
-export const OWN_FOLDER_NAME = "lam";
+const OWN_FOLDER_NAME = "lam";
 
 /** The property carrying a linked note's vault path — what Lam reads back. */
-export const NOTE_PROPERTY = "x-lam-note";
+const NOTE_PROPERTY = "x-lam-note";
 
 /** One own event, in the shape the form edits and the file is written from. */
 export interface OwnEventDraft {
@@ -51,7 +51,7 @@ export function folderOf(path: string): string {
 }
 
 /** The file name of a vault path, without its folders. */
-export function fileNameOf(path: string): string {
+function fileNameOf(path: string): string {
 	return path.slice(path.lastIndexOf("/") + 1);
 }
 
@@ -59,7 +59,7 @@ export function ownFolder(calendarFolder: string): string {
 	return folderOr(calendarFolder, OWN_FOLDER_NAME);
 }
 
-export const DEFAULT_OWN_PARENT = "Calendar";
+const DEFAULT_OWN_PARENT = "Calendar";
 
 export function ownFolderFrom(sources: readonly string[], ownCalendarFolder: string): string {
 	const own = normalizePath(ownCalendarFolder);
@@ -103,7 +103,7 @@ function isNoteUri(value: string): boolean {
 }
 
 /** The note paths an event links to, in file order. */
-export function notesOf(component: ICAL.Component): string[] {
+function notesOf(component: ICAL.Component): string[] {
 	const out: string[] = [];
 	for (const property of component.getAllProperties(NOTE_PROPERTY)) {
 		const value = String(property.getFirstValue() ?? "").trim();
@@ -128,7 +128,7 @@ function localEndOf(start: ICAL.Time, end: ICAL.Time | null): string {
 	return formatLocalDateTime(to);
 }
 
-export function draftOf(component: ICAL.Component): OwnEventDraft | null {
+function draftOf(component: ICAL.Component): OwnEventDraft | null {
 	const start = component.getFirstPropertyValue("dtstart") as ICAL.Time | null;
 	if (!(start instanceof ICAL.Time)) return null;
 	const end = component.getFirstPropertyValue("dtend") as ICAL.Time | null;
@@ -378,7 +378,7 @@ export function contentHash(source: string): string {
 /* ------------------------------------------------------------------ */
 
 /** One `VEVENT` of the own calendar file, with what a merge ranks it by. */
-export interface OwnEventEntry {
+interface OwnEventEntry {
 	/** The `VEVENT`'s `UID` — the event's identity, and its key in the file. */
 	uid: string;
 	/** What the form edits; `null` when the `VEVENT` has no usable `DTSTART`. */
@@ -390,7 +390,7 @@ export interface OwnEventEntry {
 }
 
 /** A whole own calendar file, parsed: every `VEVENT` in it, in file order. */
-export interface OwnCalendar {
+interface OwnCalendar {
 	/** The parsed root; `null` when the body is not iCalendar at all. */
 	root: ICAL.Component | null;
 	entries: OwnEventEntry[];
@@ -449,7 +449,7 @@ export function isLamCalendar(source: string): boolean {
 }
 
 // RFC 5545 lines end CRLF, and a body another app rewrote may have lost them.
-export function toCrlf(source: string): string {
+function toCrlf(source: string): string {
 	return source.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
 }
 
@@ -549,7 +549,7 @@ function timezonesFor(root: ICAL.Component, components: readonly ICAL.Component[
 /* ------------------------------------------------------------------ */
 
 /** What a merge produced. */
-export interface OwnMerge {
+interface OwnMerge {
 	/** The merged body: serialized (UID order, CRLF). */
 	body: string;
 	/** `VEVENT`s only the merged side had. */
@@ -607,7 +607,7 @@ function newerEvent(candidate: ICAL.Component, current: ICAL.Component): boolean
 }
 
 /** How a file next to the own one can look like a sync-conflict copy of it. */
-export type ConflictCopyKind = "syncthing" | "obsidian" | "numbered";
+type ConflictCopyKind = "syncthing" | "obsidian" | "numbered";
 
 /** A literal string as a regular expression. */
 function escapeRegExp(text: string): string {
