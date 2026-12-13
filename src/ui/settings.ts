@@ -230,10 +230,7 @@ export class LamSettingTab extends PluginSettingTab {
 	private renderSources(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Sources");
 		// What a calendar row's deadline switch means, said once instead of per row.
-		group.listEl.createDiv({
-			cls: "lam-settings-note",
-			text: "Deadlines: events count as due dates — shown as Due, and overdue once passed.",
-		});
+		this.groupNote(group, "Deadlines: events count as due dates — shown as Due, and overdue once passed.");
 		const sources = this.plugin.settings.sources;
 		const vaultPaths = this.plugin.vaultPaths();
 		const folders = new Set(vaultFolders(this.app));
@@ -267,10 +264,7 @@ export class LamSettingTab extends PluginSettingTab {
 			this.plugin.ownCalendarPath(),
 		]);
 		// The three control columns, named once over the rows that carry them.
-		if (entries.length > 0) {
-			const columns = group.listEl.createDiv({ cls: "lam-settings-cols" });
-			for (const label of ["Colour", "Show", "Deadlines"]) columns.createSpan({ text: label });
-		}
+		if (entries.length > 0) this.settingsColumns(group);
 		for (const entry of entries) {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
@@ -284,6 +278,26 @@ export class LamSettingTab extends PluginSettingTab {
 				}),
 			),
 		);
+	}
+
+	/** A muted line under a group's heading, above its card: text, not a row. */
+	private groupNote(group: SettingGroup, text: string): void {
+		const note = createDiv({ cls: "lam-settings-note", text });
+		const parent = group.listEl.parentElement;
+		if (parent) parent.insertBefore(note, group.listEl);
+		else group.listEl.prepend(note);
+	}
+
+	/** The legend over the calendar rows: the same three tracks every row keeps. */
+	private settingsColumns(group: SettingGroup): void {
+		group.addSetting((setting) => {
+			// A row of its own, so the legend is inset like the rows under it.
+			const row = setting.settingEl;
+			row.empty();
+			row.addClass("lam-settings-cols");
+			row.setAttribute("aria-hidden", "true");
+			for (const label of ["Colour", "Show", "Due"]) row.createSpan({ text: label });
+		});
 	}
 
 	/** A source as its row shows it: a folder/file icon, the path, and "(missing)". */
@@ -330,6 +344,7 @@ export class LamSettingTab extends PluginSettingTab {
 
 	private calendarRow(setting: Setting, entry: CalendarEntry): void {
 		setting.setClass("lam-inline-row");
+		setting.setClass("lam-calendar-row");
 		setting.setName(entry.name).setDesc(entry.path);
 		setting.descEl.setAttribute("title", entry.path);
 		this.calendarControls(setting, entry);
@@ -754,6 +769,8 @@ export class LamSettingTab extends PluginSettingTab {
 				}
 
 				setting.setClass("lam-inline-row");
+				// The same three tracks a vault row keeps: the swatch, then two switches.
+				if (known) setting.setClass("lam-calendar-row");
 				setting.descEl.setAttribute("title", detail);
 
 				if (known) {
