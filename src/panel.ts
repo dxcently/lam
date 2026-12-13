@@ -17,8 +17,11 @@
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
  * by device detection, so a narrow panel behaves like a phone: month cells are
- * square (height from the cell's width), a day's agenda takes the height left
- * below the grid and scrolls on its own. Since 0.6.2 Week and Day have a narrow
+ * square (height from the cell's width, floored at `--lam-cell-h`), and the grid
+ * plus the day's agenda under it are ONE scroll box below the header — since
+ * 0.6.7 nothing in it is sized from the pane's height, so a pane shortened by
+ * the on-screen keyboard scrolls the grid instead of compressing its rows into
+ * each other. Since 0.6.2 Week and Day have a narrow
  * shape of their own (`renderCompactGrid`): a fixed ~40px hour gutter and seven
  * EQUAL day columns that fit the width — no sideways scrolling — with one column
  * template shared by the sticky day header, the all-day strip and the hours, so
@@ -632,21 +635,28 @@ export class LamPanelView extends LamViewBase {
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
 
-		const wrap = el(body, "div", "lam-month");
+		// Narrow: the grid and the day's agenda are ONE scroll box under the header
+		// (`lam-month-scroll`, 0.6.7), so a pane shortened by the on-screen keyboard
+		// scrolls them instead of squeezing the grid's rows into each other. Wide:
+		// both are the body's own children, as before.
+		const box = this.narrow ? el(body, "div", "lam-month-scroll") : body;
+
+		const wrap = el(box, "div", "lam-month");
 		const weekdays = el(wrap, "div", "lam-weekday-row");
 		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
-		// Narrow: square cells sized from the column width (CSS `aspect-ratio`), so
-		// the six weeks are about six cell-widths tall and the day's agenda below
-		// gets the rest of the pane. Wide: the grid fills the pane as before.
+		// Narrow: roughly square cells sized from the column width (CSS
+		// `aspect-ratio`, floored at `--lam-cell-h`), so the six weeks are about six
+		// cell-widths tall and the day's agenda follows them — never rows bent to the
+		// pane's height. Wide: the grid fills the pane as before.
 		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
 		for (const day of monthGrid(month, this.host.settings.weekStartsMonday)) {
 			this.renderMonthCell(grid, day, month, events, tasks);
 		}
 
-		const detail = el(body, "div", "lam-day-detail");
+		const detail = el(box, "div", "lam-day-detail");
 		this.detailEl = detail;
 		this.fillDetail();
 

@@ -367,8 +367,10 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
   down the pane — and a cell shows dots for events and rings for tasks under the
-  day number. The selected day's agenda then takes the height that is left below
-  the grid and scrolls inside itself when the day is long.
+  day number. The grid and the selected day's agenda then scroll together under
+  the header, and neither is sized from the pane's height, so a pane shortened by
+  the on-screen keyboard (with the search field focused) scrolls instead of
+  squeezing one row's day numbers onto the next row's line.
 - **Week** / **Day** — a real 24-hour time grid: hour labels in a left gutter,
   hour lines, events placed and sized from their start and end as **colour
   blocks** (a soft tint of the calendar's colour, a solid bar down the left, the
