@@ -157,11 +157,17 @@ export class LamSidebarView extends LamViewBase {
 	 * every calendar with a tick for its saved show/hide flag, so hiding one does
 	 * not mean opening settings. The sidebar has no temporary one-calendar filter
 	 * (that is the full panel's), so its menu never shows the "Showing only" line.
+	 *
+	 * Since 0.6.5 the month label is a control — "Go to date", which jumps the
+	 * mini-month to the day chosen and selects it — and the search icon sits
+	 * beside the filter icon, opening one field under this header.
 	 */
 	private renderHeader(root: HTMLElement): void {
 		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous month", () => this.step(-1));
-		el(start, "span", "lam-range", monthLabel(this.month));
+		const range = clickable(start, "span", "lam-range", () => this.goToDate(), monthLabel(this.month));
+		range.setAttribute("aria-label", "Go to date");
+		range.title = "Go to date";
 		iconButton(start, "chevron-right", "Next month", () => this.step(1));
 		renderSyncNote(this.host, header);
 

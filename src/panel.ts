@@ -406,11 +406,18 @@ export class LamPanelView extends LamViewBase {
 	 * every calendar with a tick for its saved show/hide flag. While the
 	 * temporary one-calendar filter is on it says `Showing only: <name>` first
 	 * and offers **Clear** — that filter decides what is drawn, not the flags.
+	 *
+	 * Since 0.6.5 the range label is a control: tapping it opens "Go to date"
+	 * (`GoToDateModal`), which moves the focus date and keeps the view. And the
+	 * **search** icon sits beside the filter icon — its field opens under the
+	 * header and narrows every mode to what matches (`search.ts`).
 	 */
 	private renderHeader(root: HTMLElement): void {
 		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
-		el(start, "span", "lam-range", this.rangeLabel());
+		const range = clickable(start, "span", "lam-range", () => this.goToDate(), this.rangeLabel());
+		range.setAttribute("aria-label", "Go to date");
+		range.title = "Go to date";
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
 		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
