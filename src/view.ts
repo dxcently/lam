@@ -29,8 +29,8 @@
  *
  * Since 0.6.8 the LIST rows are shared here too: one renderer draws the sidebar's
  * day agenda and Upcoming list, the panel's Agenda and every ```lam``` block as
- * Org-agenda-like lines (`[marker] [time] [priority] title … source · when`),
- * with a real Obsidian task checkbox as the marker. What a checkbox character
+ * Org-agenda-like lines (`[time] title … source · when` for an event, and the
+ * same starting at a task's real Obsidian checkbox). What a checkbox character
  * means, which glyph it gets and what a tap does all come from the user's Tasks
  * status table (`statuses.ts`) via `LamHost`; the labels are the pure
  * `agenda.ts`. The Week/Day grids, Month and Year are untouched by any of it.

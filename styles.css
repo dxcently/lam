@@ -641,11 +641,11 @@
 	min-height: 5px;
 }
 
-/* Six 5px marks and the 2px between them need 40px. A compact cell narrower
-   than that inside its own padding — the sidebar on a small pane — keeps the row
-   by tightening the gap to 1px (35px) rather than dropping a mark or wrapping;
-   the marks themselves are never shrunk. The two numbers are `markRowWidth()`'s:
-   40px at `MARK_GAP`, 35px at `MARK_GAP_TIGHT`. */
+/* Six 5px marks and the 2px between them need 40px. A compact cell whose content
+   box is 40px or less — the sidebar on a small pane — keeps the row by tightening
+   the gap to 1px (35px) rather than dropping a mark or wrapping; the marks
+   themselves are never shrunk. The two numbers are `markRowWidth()`'s: 40px at
+   `MARK_GAP`, 35px at `MARK_GAP_TIGHT`. */
 .lam-cell {
 	container-type: inline-size;
 	container-name: lam-day;
@@ -666,13 +666,18 @@
 }
 
 /* The last place in a full row, when the day holds more than the cell drew
-   (0.6.15): a small, faint `+`. Not a mark — no size of its own, no colour of a
-   calendar — so it reads as "there is more", not as one more item. */
+   (0.6.15): a small, faint `+`. Not a mark — no calendar's colour — so it reads
+   as "there is more", not as one more item. Its BOX is one mark's 5px, so a day
+   with a `+` is exactly as tall as a day without one and the grid's rows stay
+   even; the glyph is drawn at 9px and simply overhangs its line box. */
 .lam-mark-more {
 	flex: 0 0 auto;
+	width: 5px;
+	height: 5px;
 	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	line-height: 1;
+	font-size: 9px;
+	line-height: 5px;
+	text-align: center;
 }
 
 /* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show
