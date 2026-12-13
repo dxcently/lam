@@ -188,8 +188,8 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/**
 	 * THE path picker, shared by every setting that needs a vault path — a folder
-	 * (Calendar folder, Own calendar folder, an excluded folder) or an `.ics` file
-	 * (an additional calendar file). One Setting row gets BOTH ways to answer it:
+	 * (Own calendar folder, an excluded folder) or an `.ics` file (a calendar
+	 * source). One Setting row gets BOTH ways to answer it:
 	 *
 	 *  - a text field with Obsidian's own fuzzy suggest (`PathSuggest`), matching
 	 *    the whole path and showing full vault paths — typed, pasted or completed;
@@ -355,21 +355,12 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/** A source as its row shows it: a folder/file icon, then the path. */
-	private sourceLabel(source: string, missing: boolean): string | DocumentFragment {
-		const icon = isSourceFile(source) ? "file" : "folder";
-		if (!missing) {
-			return createFragment((fragment) => {
-				const span = fragment.createSpan({ cls: "lam-source-icon" });
-				setIcon(span, icon);
-				fragment.appendText(source);
-			});
-		}
+	/** A source as its row shows it: a folder/file icon, the path, and "(missing)". */
+	private sourceLabel(source: string, missing: boolean): DocumentFragment {
 		return createFragment((fragment) => {
-			const span = fragment.createSpan({ cls: "lam-source-icon" });
-			setIcon(span, icon);
+			setIcon(fragment.createSpan({ cls: "lam-source-icon" }), isSourceFile(source) ? "file" : "folder");
 			fragment.appendText(source);
-			fragment.createSpan({ cls: "lam-missing-note", text: " (missing)" });
+			if (missing) fragment.createSpan({ cls: "lam-missing-note", text: " (missing)" });
 		});
 	}
 
