@@ -79,7 +79,7 @@ describe("the own calendar file", () => {
 
 	it("still knows where the PRE-0.6.17 folder was, for the migration", () => {
 		expect(ownFolderFrom(["Calendar"], "")).toBe("Calendar/lam");
-		expect(ownFolder("02 ◇ BALTHASAR/Calendar")).toBe("02 ◇ BALTHASAR/Calendar/lam");
+		expect(ownFolder("Calendars")).toBe("Calendars/lam");
 	});
 
 	it("takes an explicit setting, and falls back to the first source FOLDER (0.6.16)", () => {

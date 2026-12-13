@@ -26,7 +26,7 @@ function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 		end: "2026-01-05T10:00",
 		location: "",
 		description: "",
-		calendarPath: "02 ◇ BALTHASAR/Calendar/Personal.ics",
+		calendarPath: "Calendars/Personal.ics",
 		calendarName: "Personal",
 		color: "#4f7cff",
 		source: "vault",

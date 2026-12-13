@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CALENDAR_FOLDER } from "./icsFiles";
 import { IcsCalendar } from "./ics";
 import { isIcsPath, resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { OWN_FILE_NAME } from "./own";
 
-const FOLDER = DEFAULT_CALENDAR_FOLDER;
-/** The default source list: one folder. */
+const FOLDER = "Calendars";
+/** A source list: one folder. */
 const SOURCES = [FOLDER];
 /** The default own calendar file: `Lam.ics` in the vault root. */
 const OWN = OWN_FILE_NAME;
@@ -55,6 +54,15 @@ describe("which calendar an .ics path means", () => {
 			path: `${FOLDER}/Lam.ics`,
 			name: "Lam",
 		});
+	});
+
+	it("opens an .ics file with no sources at all, as a session file", () => {
+		expect(resolveIcsTarget(`${FOLDER}/Work.ics`, [], OWN)).toEqual({
+			kind: "file",
+			path: `${FOLDER}/Work.ics`,
+			name: "Work",
+		});
+		expect(resolveIcsTarget(OWN, [], OWN)).toEqual({ kind: "own", path: OWN });
 	});
 
 	it("treats any other .ics in the vault as a session-only file", () => {

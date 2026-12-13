@@ -3,7 +3,6 @@ import {
 	calendarEntries,
 	calendarName,
 	calendarPaths,
-	DEFAULT_CALENDAR_FOLDER,
 	isCalendarFile,
 	isCoveredCalendar,
 	isSourceFile,
@@ -16,7 +15,7 @@ import {
 	sourceToAdd,
 } from "./icsFiles";
 
-const FOLDER = DEFAULT_CALENDAR_FOLDER;
+const FOLDER = "Calendars";
 const at = (name: string): string => `${FOLDER}/${name}`;
 
 const PATHS = [
@@ -33,10 +32,6 @@ const PATHS = [
 const FOLDERS = [FOLDER, at("archive"), "Other", "Other/Calendar", "Elsewhere"];
 
 describe("folders and files", () => {
-	it("defaults to the exporter's folder", () => {
-		expect(DEFAULT_CALENDAR_FOLDER).toBe("02 ◇ BALTHASAR/Calendar");
-	});
-
 	it("normalises a folder path", () => {
 		expect(normalizeFolder("  12 CALENDAR/ ")).toBe("12 CALENDAR");
 		expect(normalizeFolder("/a/b/")).toBe("a/b");
@@ -140,9 +135,9 @@ describe("migrating 0.6.15's two settings into the one list", () => {
 		]);
 	});
 
-	it("keeps the default folder for a vault that never set one", () => {
-		expect(readSources(undefined, "", [])).toEqual([DEFAULT_CALENDAR_FOLDER]);
-		expect(readSources(undefined, undefined, undefined)).toEqual([DEFAULT_CALENDAR_FOLDER]);
+	it("reads nothing for a vault that never set one", () => {
+		expect(readSources(undefined, "", [])).toEqual([]);
+		expect(readSources(undefined, undefined, undefined)).toEqual([]);
 	});
 
 	it("drops the duplicates the old pair could hold", () => {
@@ -164,8 +159,9 @@ describe("migrating 0.6.15's two settings into the one list", () => {
 
 	it("normalises what it reads and ignores what it cannot use", () => {
 		expect(readSources(["/Calendar/", "", 7, null], undefined, undefined)).toEqual(["Calendar"]);
-		// An empty list falls back to the default rather than reading nothing.
-		expect(readSources([], undefined, [])).toEqual([DEFAULT_CALENDAR_FOLDER]);
+		// An empty list is a real answer: a fresh install reads no vault folder.
+		expect(readSources([], undefined, [])).toEqual([]);
+		expect(readSources([], "Calendars", ["Elsewhere/Holidays.ics"])).toEqual([]);
 	});
 });
 

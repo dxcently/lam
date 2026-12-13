@@ -37,6 +37,9 @@ takes a path either way: type it with the fuzzy dropdown, or press **Browse**.
 Adding a folder adds the folder, so a file dropped into it later is picked up
 without touching settings again.
 
+A fresh install reads **no** vault folder: the list starts empty, and the only
+calendar is Lam's own `Lam.ics` at the vault root until you add a source.
+
 Under the list sit the calendars those sources yield, each with its colour and a
 show toggle, and the colour of the **Tasks** calendar.
 

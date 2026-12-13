@@ -21,8 +21,8 @@ function fuzzy(query: string) {
 
 describe("rankPaths", () => {
 	const paths = [
-		"02 ◇ BALTHASAR/Calendar/Personal.ics",
-		"02 ◇ BALTHASAR/Calendar/lam/2026-01-12.ics",
+		"Calendars/Personal.ics",
+		"Calendars/lam/2026-01-12.ics",
 		"03 Resources/Templates",
 		"Archive",
 	];
@@ -33,9 +33,9 @@ describe("rankPaths", () => {
 	});
 
 	it("matches a query scattered across the whole path, not just a prefix", () => {
-		expect(rankPaths(paths, "clap", fuzzy("clap"))).toEqual(["02 ◇ BALTHASAR/Calendar/Personal.ics"]);
-		expect(rankPaths(paths, "balt/pers", fuzzy("balt/pers"))).toEqual([
-			"02 ◇ BALTHASAR/Calendar/Personal.ics",
+		expect(rankPaths(paths, "clap", fuzzy("clap"))).toEqual(["Calendars/Personal.ics"]);
+		expect(rankPaths(paths, "cal/pers", fuzzy("cal/pers"))).toEqual([
+			"Calendars/Personal.ics",
 		]);
 	});
 
