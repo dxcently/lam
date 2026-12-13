@@ -94,7 +94,7 @@ Settings is four groups, each one card with a row per setting:
 | Include tasks | On by default: the publish also mirrors the vault's dated open tasks, one all-day event each, into that same collection. See [Publishing](#publishing-optional-one-way). |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
-| Show done tasks | Off by default: tasks in a finished state — one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅` — are hidden. In-progress and waiting tasks always show. |
+| Show done items | Off by default (0.6.13 renamed it — the stored key is still `showDone`): finished work is hidden **in the lists**. That is a task in one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅`, and an event marked done from Lam. In-progress and waiting tasks always show, and the month dots and the Week/Day grid always keep a done event, faded, so the calendar has no holes. |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
 | Upcoming range (days) | **14** by default (1–90): how far ahead the sidebar's **Upcoming** list looks. It lists only the days in that range that hold something, so a longer range finds the first quiet week's item. |
 | Warning days | **3** by default (`0` turns it off). Tasks and days this close to today are highlighted, and a task due inside the window with no `⏳` scheduled date also appears under today as `In N d.`, counting as urgent in the High priority section. |
@@ -390,12 +390,16 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
 - `‹ ›` step one month at a time; the **Today** icon — lucide's `calendar-1`, a
   calendar with a `1` on it (0.6.10; plain `calendar` if the running Obsidian
   does not ship that icon) — jumps back to today.
-- A day shows at most three small marks under its number: a coloured square per
-  event (in its calendar's colour) and a square outline per task, 5px each, all
-  square-cornered (0.6.10). Nothing else is drawn — no fills, no `+N`. The day
-  number is centred over those marks, so a single digit sits exactly above them.
-- Today is its day number in the accent colour and bold. The selected day is a
-  1px accent outline, never a tinted block.
+- A day shows at most three small marks under its number: a round coloured dot
+  per event (in its calendar's colour) and a round ring per task, 5px each
+  (round again in 0.6.13; 0.6.10 had squared them). Nothing else is drawn — no
+  fills, no `+N`. The day number is centred over those marks, so a single digit
+  sits exactly above them, and a day of the previous or next month is faint
+  enough to read as spill-over: `--text-faint` at 45% opacity, marks included.
+- Today is its day number in `--lam-today` — a darker shade of the theme's accent,
+  so it is never the colour of the selection or a heading — and bold. The selected
+  day is a 1px accent outline with a small theme corner (`--radius-s`), never a
+  tinted block.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's **High priority** section (only when the day shown
@@ -414,8 +418,9 @@ in the sidebar. If it is already open, that tab is revealed instead of a second
 one being created. Commands: **Open full calendar** (and the sidebar button).
 
 - **Year** — all twelve months of the year in one view as small grids (4
-  columns wide, 3 on a narrow pane), with a 5px square on every day that has
-  something, under a day number centred in its cell (0.6.10).
+  columns wide, 3 on a narrow pane), with a 5px round dot (or a task's ring) on
+  every day that has something, under a day number centred in its cell (0.6.10),
+  and the same faint spill-over days each mini-month draws (0.6.13).
   Tapping a day opens **Day** for it; tapping a month's name opens that month.
   `‹ ›` change the year.
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
@@ -423,7 +428,7 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   `+N more`; tapping any of them opens that day's agenda under the grid. On a
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
-  down the pane — and a cell shows squares for events and square outlines for
+  down the pane — and a cell shows round dots for events and round rings for
   tasks under the day number, which is centred so it sits exactly above them. The
   grid and the selected day's agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by
@@ -441,9 +446,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   width** — a fixed ~40px hour gutter and seven equal day columns, nothing
   scrolling sideways. The three rows (day header, all-day strip, hours) share one
   column template, so each weekday label sits exactly over its column. A sticky
-  header shows the weekday and the day number (today's in accent bold, the
+  header shows the weekday and the day number (today's in `--lam-today` bold, the
   focus day underlined in the accent), and under it a compact strip shows at most
-  three squares (events, in their calendar's colour) and square outlines (tasks)
+  three round dots (events, in their calendar's colour) and round rings (tasks)
   per day.
   Tapping a day header or its strip opens that **Day**. Timed events are colour
   blocks — a soft tint of the calendar's colour with a solid bar down the left
@@ -474,18 +479,20 @@ are all transparent, because they are plain elements rather than `<button>`s (a
 theme's button skin cannot leak onto a calendar cell). What separates things is a
 hairline: the full panel's grids use single `--background-modifier-border`
 lines, the sidebar's mini-month one line under each week. Text uses
-`--text-normal` / `--text-muted` / `--text-faint`, today is the accent-coloured
-bold day number, the focus day is a 1px accent underline in Week/Day and a 1px
-`--interactive-accent` box in Month, and the active view is accent text over an
-accent underline. List rows have no colour bar and no dot of their own (0.6.10) —
-the source name carries the calendar — and answer a hover with
-`--background-modifier-hover`. Colour BARS exist only inside the Week/Day grid,
-where a block's extent is the event itself. Every corner a calendar surface draws
-is square (0.6.10): event blocks, all-day chips, the selected-day outline, the
-filter chip and the day marks are all `border-radius: 0`, while inputs, buttons,
-menus and modals keep Obsidian's own radius. The
-only literal colours are the per-calendar colours you pick and the red "now"
-line.
+`--text-normal` / `--text-muted` / `--text-faint`, today is the bold day number in
+`--lam-today` (0.6.13 — a darker shade of the theme's accent, `color-mix(… 68%,
+black)`, 58% in a light theme, so today is never the colour the selection and the
+day headings use), the focus day is a 1px accent underline in Week/Day and a 1px
+`--interactive-accent` box with a small corner in Month, and the active view is
+accent text over an accent underline. List rows have no colour bar and no dot of
+their own (0.6.10) — the source name carries the calendar — and answer a hover
+with `--background-modifier-hover`. Colour BARS exist only inside the Week/Day
+grid, where a block's extent is the event itself. Every corner a calendar surface
+draws is square (0.6.10) — event blocks, all-day chips, the filter chip — and
+since 0.6.13 the day marks are round dots and rings again, the selected day
+takes a `--radius-s` corner, and inputs, buttons, menus and modals keep
+Obsidian's own radius. The only literal colours are the per-calendar colours you
+pick, the red "now" line, and the black `--lam-today` is mixed towards.
 
 On mobile the views clear Obsidian's floating toolbar at the bottom:
 `--mobile-toolbar-height` (96px when the theme exposes nothing) plus
@@ -542,6 +549,8 @@ server a card of its own), so it needed no change.
   query, hides the row, drops the icon's accent state and redraws unfiltered —
   and `Esc` in the field does exactly the same, in the sidebar and in the full
   panel alike.
+- The term `done` finds finished work of BOTH kinds — a done task by its state
+  name and a done event by the mark Lam keeps for it (0.6.13).
 - **Go to date** — tap the header's range label (the sidebar's month label too) to
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
@@ -554,17 +563,19 @@ renderer) — draw each item as one plain line built from three columns, like an
 Org agenda entry. Week/Day grids, Month and Year are unchanged.
 
 ```
-09:00–10:00   Stand-up                Personal
-[✓]           [A] Call the plumber    Notes · Due today
-[ ]           [-] Old idea            Todo · 3 d. late
-[ ]           [B] Draft the deck      Work · Sched. 2 d. ago
+[ ] 09:00–10:00   Stand-up                Personal
+[✓]               [A] Call the plumber    Notes · Due today
+[ ]               [-] Old idea            Todo · 3 d. late
+[ ]               [B] Draft the deck      Work · Sched. 2 d. ago
 ```
 
 Three columns, and the first visible thing in a row starts at the same left edge
-as the day heading above it: a **leading cell** that holds an event's **time** or
-a task's **checkbox** (never an empty column in front of either), the **title**
-with a task's **priority** letter in front of it, then the **source** — a task's
-note basename, or an event's calendar name, written in that calendar's own colour.
+as the day heading above it: a **leading cell** that holds a task's **checkbox**,
+or an event's **checkbox and its time** (since 0.6.13 — the box first, so both
+kinds of row start at one edge; never an empty column in front of either), the
+**title** with a task's **priority** letter in front of it, then the **source** —
+a task's note basename, or an event's calendar name, written in that calendar's
+own colour.
 The leading cell is `max-content` with a `min-width` of the widest time
 (`12:05–14:59`, ~11ch in tabular figures), so every title in a list starts at the
 same offset. Rows are separated by hairlines and hover with
@@ -631,6 +642,12 @@ colour (0.6.9) — and since 0.6.12 a **task's** note name is drawn in the Tasks
 calendar's colour, because the tasks are a calendar too
 ([Tasks are a calendar](#tasks-are-a-calendar-0612)).
 
+A **projected 🔁 occurrence** carries no "when" label at all (0.6.13): the
+copies share the real line's `📅`/`⏳` dates, so the 6 January copy of a task due
+on the 10th used to read "In 3 d." — a countdown to a day that is not its own,
+in the colouring of an urgency it does not have. A copy is just a day in the
+series, so it stays plain, and its checkbox stays disabled.
+
 The **when** label is one of `Sched.` (placed on today by its `⏳` date),
 `Sched. N d. ago` (its `⏳` date has passed, in `--color-orange` — a slipped plan,
 not a missed deadline, 0.6.12), `Due today`, `In N d.` (due inside the
@@ -670,8 +687,9 @@ whose character is preserved when the line is written back.
   the checkbox character — except a `DONE`-type status, which goes through the
   toggle when that is what the toggle would land on, and otherwise writes the
   character.
-- **Show done tasks** still governs finished work: `DONE` and `CANCELLED` types
-  are hidden unless it is on. In-progress and waiting tasks always show.
+- **Show done items** (renamed in 0.6.13, same stored key) still governs finished
+  work: `DONE` and `CANCELLED` types are hidden in the lists unless it is on, and
+  so are events marked done. In-progress and waiting tasks always show.
 - Search matches state names too: `waiting`, `doing`, `done`, `cancelled`.
 
 #### High priority and the deadline warning
@@ -715,6 +733,28 @@ group — the own-events calendar `Lam` is followed by **Tasks**.
   never touches a saved toggle.
 - Nothing else changes: **tasks still live only in notes**, ticking still goes
   through the Obsidian Tasks plugin, and Lam writes nothing new for them.
+
+### Marking events done (0.6.13)
+
+Every **event** row in a list — the sidebar's day agenda and Upcoming, the
+panel's day list and Agenda view, and every ```lam``` block — opens with a
+checkbox, the same control and size a task's is. Ticking it marks **that
+occurrence** done (a weekly meeting can be done on the 6th and still due on the
+13th) and ticking it again clears the mark; a done event shows the theme's green
+tick, its title muted and struck through, and its time and calendar name faded.
+In the grids a done event is never hidden — a calendar should not have holes —
+so its dot is drawn at 35% opacity and its Week/Day block keeps its place at a
+10% tint with the title struck through.
+
+**Where the mark lives:** in Lam's **own data**, `data.json`'s `doneEvents`, so
+it syncs with the vault and never touches a calendar — which is what makes it
+work for a **read-only** `.ics` file, for a server calendar Lam may not write,
+and for an event two calendars both list (the key is the event's UID plus that
+occurrence's start, so one event is one mark however it arrived). Publishing is
+unaffected: what goes to the server is the event as it stands. Marks whose
+occurrence is more than 400 days old are pruned on load. The event details modal
+carries **Mark done** / **Mark not done** for every event, read-only ones
+included, and a cancelled event (`STATUS:CANCELLED`) gets no checkbox at all.
 
 ### Opening an `.ics` file (0.6.1)
 
@@ -761,6 +801,10 @@ An event Lam can change — one on the **own calendar**, or on a **server calend
 that granted write** — also lists its linked notes as links and carries **Edit**
 and **Delete** buttons (or **Edit series** / **Delete series** for a recurring
 server event). Everything else ends with a faint line saying it is read-only.
+
+Since **0.6.13** every event that is not cancelled also offers **Mark done** /
+**Mark not done**, beside Edit and Delete where those exist and on its own for a
+read-only event — see [Marking events done](#marking-events-done-0613).
 
 ### ```lam``` code block
 
