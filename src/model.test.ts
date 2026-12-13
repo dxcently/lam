@@ -184,6 +184,14 @@ describe("a timed event with no end (0.6.12)", () => {
 		// A sensible minimum height, decided in minutes — the text says nothing.
 		expect(placed[0].end).toBe(16 * 60 + POINT_BLOCK_MINUTES);
 		expect(POINT_BLOCK_MINUTES).toBeGreaterThan(MIN_BLOCK_MINUTES);
+		expect(placed[0].continuesAfter).toBe(false);
+	});
+
+	it("gives a point event at midnight a block, not a whole day", () => {
+		const midnight = event({ start: "2026-01-05T00:00", end: "2026-01-05T00:00" });
+		const placed = layoutDay([midnight], "2026-01-05");
+		expect(placed[0].start).toBe(0);
+		expect(placed[0].end).toBe(POINT_BLOCK_MINUTES);
 	});
 });
 

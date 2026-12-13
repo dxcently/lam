@@ -254,12 +254,14 @@ export function eventTimeRange(
 /** Minutes since midnight for a timed event's end on a given day. */
 export function segmentEnd(event: CalendarEvent, day: string): number {
 	if (event.allDay) return 24 * 60;
+	const start = segmentStart(event, day);
+	// A point in time gets a block of its own, never a whole day: the midnight
+	// rule below would otherwise stretch a 00:00 event to 24 hours.
+	if (isPointInTime(event)) return Math.min(24 * 60, start + POINT_BLOCK_MINUTES);
 	const lastDay = dayOf(event.end) === day;
 	const end = lastDay ? minutesOfDay(event.end) : 24 * 60;
-	const start = segmentStart(event, day);
 	if (end === 0 && lastDay) return 24 * 60;
-	const floor = isPointInTime(event) ? POINT_BLOCK_MINUTES : MIN_BLOCK_MINUTES;
-	return Math.max(start + floor, end);
+	return Math.max(start + MIN_BLOCK_MINUTES, end);
 }
 
 export interface PlacedSegment {
