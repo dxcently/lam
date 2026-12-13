@@ -1,10 +1,18 @@
 /** When an event has passed, what that makes it, and how a passed event reads. */
 
-import { compactDayLabel, diffDays, formatTime, formatYmd, isValidYmd, parseLocalDateTime } from "./dates";
+import {
+	compactDayLabel,
+	dayLabel,
+	diffDays,
+	formatTime,
+	formatYmd,
+	isValidYmd,
+	parseLocalDateTime,
+} from "./dates";
 import type { DoneEvents } from "./done";
 import { eventDoneMark } from "./done";
-import { eventTimeRange } from "./model";
-import type { CalendarEvent, CalendarSettings } from "./types";
+import { isPointInTime } from "./model";
+import type { CalendarEvent, CalendarSettings, VaultTask } from "./types";
 
 const ASSIGNMENT_UID_PREFIX = "event-assignment-";
 
@@ -85,7 +93,7 @@ export function eventDueRow(
 	state: EventState,
 ): EventFirstRow {
 	if (!isDeadline(event, calendars)) {
-		return { label: "When", value: event.allDay ? allDaySpan(event) : eventTimeRange(event) };
+		return { label: "When", value: whenText(event) };
 	}
 	const date = compactDayLabel(event.start.slice(0, 10));
 	const time = event.allDay ? "" : formatTime(event.start);
@@ -93,7 +101,87 @@ export function eventDueRow(
 	return { label: "Due", value: state.late === "" ? due : `${due} · ${state.late}` };
 }
 
-function allDaySpan(event: CalendarEvent): string {
-	if (event.start === event.end) return "all day";
-	return `${event.start} → ${event.end}`;
+/** When a plain event happens: the date, the time range, and how long it lasts. */
+function whenText(event: CalendarEvent): string {
+	const startTime = event.allDay ? "" : formatTime(event.start);
+	if (startTime === "") return allDayText(event);
+	const startDay = event.start.slice(0, 10);
+	const date = compactDayLabel(startDay);
+	if (isPointInTime(event)) return `${date}, ${startTime}`;
+	const endTime = formatTime(event.end);
+	const endDay = event.end.slice(0, 10);
+	if (endDay === startDay || endTime === "") {
+		const span = `${date}, ${startTime}${endTime === "" ? "" : `–${endTime}`}`;
+		return withDuration(span, durationText(event));
+	}
+	// Across midnight the two ends are named apart, so neither day is guessed.
+	const span = `${date} ${startTime} – ${compactDayLabel(endDay)} ${endTime}`;
+	return withDuration(span, durationText(event));
+}
+
+function withDuration(span: string, length: string): string {
+	return length === "" ? span : `${span} · ${length}`;
+}
+
+function allDayText(event: CalendarEvent): string {
+	const start = event.start.slice(0, 10);
+	if (!isValidYmd(start)) return "all day";
+	const end = isValidYmd(event.end.slice(0, 10)) ? event.end.slice(0, 10) : start;
+	const days = diffDays(start, end) + 1;
+	if (days <= 1) return `${compactDayLabel(start)} · all day`;
+	return `${dayLabel(start)} – ${compactDayLabel(end)} · ${days} days`;
+}
+
+/** `45 min`, `2 h`, `1 h 30 min` — the length of a timed event; "" for a point. */
+function durationText(event: CalendarEvent): string {
+	const from = parseLocalDateTime(event.start);
+	const to = parseLocalDateTime(event.end);
+	if (from === null || to === null) return "";
+	const minutes = Math.round((to.getTime() - from.getTime()) / 60000);
+	if (minutes <= 0) return "";
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	if (hours === 0) return `${rest} min`;
+	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/** The colour a state word wears: the ones the rows already use. */
+export type StateTone = "muted" | "faint" | "warn" | "late";
+
+/** The one line under the popup's title. */
+export interface StateLine {
+	/** `Open`, `Done`, `Overdue`, `Passed`, `Tentative`, `Cancelled`, or a task's status. */
+	text: string;
+	tone: StateTone;
+}
+
+function withReadOnly(line: StateLine, readOnly: boolean): StateLine {
+	return readOnly ? { text: `${line.text} · Read-only`, tone: line.tone } : line;
+}
+
+/** An event's state in one word: its own status first, then what the day makes it. */
+export function eventStateLine(
+	event: CalendarEvent,
+	calendars: Record<string, CalendarSettings>,
+	done: DoneEvents,
+	now: Date,
+	readOnly: boolean,
+): StateLine {
+	const status = event.status ?? "confirmed";
+	let line: StateLine;
+	if (status === "cancelled") line = { text: "Cancelled", tone: "faint" };
+	else if (status === "tentative") line = { text: "Tentative", tone: "warn" };
+	else if (eventDoneMark(done, event) === "done") line = { text: "Done", tone: "muted" };
+	else if (eventState(event, calendars, done, now).overdue) line = { text: "Overdue", tone: "late" };
+	else if (eventHasPassed(event, now)) line = { text: "Passed", tone: "muted" };
+	else line = { text: "Open", tone: "muted" };
+	return withReadOnly(line, readOnly);
+}
+
+/** A task's state is its Tasks status name — never a word of Lam's own choosing. */
+export function taskStateLine(task: VaultTask, readOnly = false): StateLine {
+	const name = task.statusName.trim();
+	if (name !== "") return withReadOnly({ text: name, tone: "muted" }, readOnly);
+	if (task.cancelled) return withReadOnly({ text: "Cancelled", tone: "faint" }, readOnly);
+	return withReadOnly({ text: task.completed ? "Done" : "Open", tone: "muted" }, readOnly);
 }

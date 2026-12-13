@@ -1,6 +1,6 @@
 /** Parsing and rewriting one Obsidian Tasks line. */
 
-import type { Priority, VaultTask } from "./types";
+import type { Priority, TaskTime, VaultTask } from "./types";
 import { isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
@@ -18,6 +18,36 @@ const PRIORITIES: { emoji: string; priority: Priority }[] = [
 	{ emoji: "⏬", priority: "lowest" },
 ];
 
+/** One clock value a task's text may start with: 24-hour, hours 0–23, minutes 00–59. */
+const CLOCK = "(?:[01]?\\d|2[0-3]):[0-5]\\d";
+
+/** A leading `HH:MM`, optionally a range — `-`, `–`, `—` or ` to ` between the two. */
+const LEADING_TIME = new RegExp(`^(${CLOCK})(?:\\s*(?:-|–|—|to)\\s*(${CLOCK}))?(?=\\s|$)`);
+
+/** The two digits each half of a clock value is written with. */
+const CLOCK_PARTS = /^(\d{1,2}):(\d{2})$/;
+
+/** One clock value as `HH:MM`, or `null` when it is not a time of day. */
+function clockValue(value: string): string | null {
+	const m = CLOCK_PARTS.exec(value);
+	return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+}
+
+/** A time of day read from the START of a task's text, and the text without it.
+ *  Untimed is the ordinary case, so this answers `null` for anything else. */
+export function leadingTaskTime(text: string): { time: TaskTime; text: string } | null {
+	const m = LEADING_TIME.exec(text);
+	if (!m) return null;
+	const start = clockValue(m[1]);
+	if (start === null) return null;
+	const end = m[2] === undefined ? null : clockValue(m[2]);
+	return {
+		// An end at or before the start is not a range: the task simply has a start.
+		time: end !== null && end > start ? { start, end } : { start },
+		text: text.slice(m[0].length).replace(/^\s+/, ""),
+	};
+}
+
 interface ParsedTaskLine {
 	/** Checkbox character as written: `' '`, `x`, `-`, `/`, or a custom one. */
 	status: string;
@@ -27,8 +57,10 @@ interface ParsedTaskLine {
 	statusName: string;
 	completed: boolean;
 	cancelled: boolean;
-	/** Description with the emoji fields and priority emoji stripped out. */
+	/** Description with the emoji fields, the priority emoji and a leading time out. */
 	text: string;
+	/** The time of day the description started with, when it started with one. */
+	time?: TaskTime;
 	startDate?: string;
 	scheduled?: string;
 	due?: string;
@@ -156,6 +188,10 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 	const due = dateField(body, "📅");
 	const doneDate = dateField(body, "✅");
 	const recurrence = recurrenceField(body);
+	// The time is read from the start of what is left once the fields are gone,
+	// so a `📅` before the text cannot be read as part of the title either.
+	const text = stripFields(body);
+	const timed = leadingTaskTime(text);
 
 	return {
 		status: symbol,
@@ -163,7 +199,8 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 		statusName: status.name ?? "",
 		completed: status.type === "DONE",
 		cancelled: status.type === "CANCELLED",
-		text: stripFields(body),
+		text: timed ? timed.text : text,
+		time: timed?.time,
 		startDate,
 		scheduled,
 		due,
@@ -188,6 +225,7 @@ export function makeTask(
 		line,
 		raw,
 		text: parsed.text || "(untitled task)",
+		time: parsed.time,
 		placement: parsed.placement,
 		scheduled: parsed.scheduled,
 		due: parsed.due,

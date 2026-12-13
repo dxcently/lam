@@ -122,8 +122,9 @@ Both views share one parsed index, so they always agree about a day.
 Every list row — either view, the Agenda's High priority section, a search
 result, a `lam` block — wears a 3px colour edge down its left side in its
 calendar's colour instead of its calendar's name (a task's edge is the Tasks
-calendar's colour); a task row still names the note it lives in. The grids'
-chips and blocks are unchanged.
+calendar's colour); a task row never names the note it lives in — that stays in
+the task's note — and carries nothing after its title but `N d. late` when it is
+overdue. The grids' chips and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
@@ -132,12 +133,15 @@ date**, and the search icon opens a field that narrows what is on screen.
 ## The event popup
 
 Tap an event — a row, a block, a chip — and it opens: the title in full (it wraps,
-never truncates), the status word if the event is cancelled or tentative,
-**Due** with the date for a deadline or **When** with the times for anything else,
-where it is, its **Calendar**, and its description as **Markdown** — bold, lists,
-`[[note]]` links and web links all behave as they do in a note. **Show more** adds
-where that calendar comes from: the `.ics` file's path, or the server, its account
-and the collection's path. It never prints a password or a secret id.
+never truncates), then one short state — **Open**, **Done**, **Overdue**,
+**Passed**, **Tentative** or **Cancelled**, with **· Read-only** when Lam may not
+write to that calendar — then **Due** with the date (and the time, when it has one)
+for a deadline, or **When** with the date, the time range and the length for
+anything else, where it is, its **Calendar**, and its description as **Markdown** —
+bold, lists, `[[note]]` links and web links all behave as they do in a note.
+**Show more** adds where that calendar comes from: the `.ics` file's path, or the
+server, its account and the collection's path. It never prints a password or a
+secret id.
 
 Both buttons are about the event: **Mark done** writes Lam's own mark (never the
 calendar's), and **Edit** opens the form. **Delete** lives in the form, behind a
@@ -160,6 +164,16 @@ installed. A task is placed on its ⏳ scheduled day, else its 📅
 due day; an unfinished task from a past day shows under today, marked overdue;
 a 🔁 task also appears on the days it repeats.
 
+A task is drawn only under its own day: no deadline warning repeats it on today,
+and the window's days only highlight the day headings. A priority is a small
+arrow before the title — red `chevrons-up` for 🔺, orange `chevron-up` for ⏫, a
+muted pointer for the rest.
+
+The Tasks format has no time of day, so a task's time is read from the START of
+its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
+`-`/`–`/`—`/`to`). The time leaves the title, and the task becomes timed: a time
+column in the list, a block in the Week/Day grid, a timed VEVENT when published.
+
 *Lists* holds the few knobs: how far **Upcoming** looks ahead, whether overdue
 tasks are pulled onto today, how many days the warning window covers, and which
 folders to leave out.
@@ -178,7 +192,13 @@ The filter icon is in both headers, and it is the whole filter:
 - **Status** — Open and Done. Done covers finished and cancelled tasks, and events
   that read done — marked done, or passed with nothing said about them. The grids
   keep drawing a done event, faded.
-- **Calendars** — every calendar Lam reads, grouped by source, with a tick each.
+- **Calendars** — every calendar Lam reads, with a tick each, grouped by **origin**:
+  each server (its host and the account it reads), then **Vault files** for the
+  `.ics` files no server also holds, then **Lam**. A calendar Lam finds in both a
+  server and a vault export is the same calendar when at least half of the file's
+  event UIDs are among the server calendar's cached events, and it is listed
+  **once**, under the server, in the server's colour, with the file's path under
+  its name (*also in `Calendars/personal.ics`*): ticking it shows or hides both.
 
 The icon turns accent-coloured whenever anything differs from the defaults.
 **Refresh** re-reads every calendar and runs a publish round; **Reset filters**
@@ -187,7 +207,9 @@ shown.
 
 An event row's time flips that event's own done mark — Lam's data, never written
 to a calendar, so a read-only file can be marked too. A task's checkbox is its
-status; right-clicking it (or a long press) offers every status you defined.
+status; a long press anywhere on its row (a right click on desktop) opens a menu
+titled with the task's text and listing every status you defined, name and
+checkbox character, the current one ticked.
 
 ### Passed events
 

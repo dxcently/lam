@@ -117,7 +117,6 @@ export function taskIndex(plugin: LamPlugin): Map<string, TaskInstance[]> {
 		plugin.taskIndexCache = buildTaskIndex(plugin.tasks, {
 			showDone: plugin.settings.showDone,
 			overdueOnToday: plugin.settings.overdueOnToday,
-			warningDays: plugin.settings.deadlineWarningDays,
 			today,
 			horizonFrom: firstOfMonth(addMonths(month, -TASK_INDEX_MONTHS)),
 			horizonTo: lastOfMonth(addMonths(month, TASK_INDEX_MONTHS)),

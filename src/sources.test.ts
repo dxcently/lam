@@ -6,6 +6,7 @@ import {
 	dedupeEvents,
 	filterSections,
 	isCalDavKey,
+	isSameCalendar,
 	newServerId,
 	nonVaultSettings,
 	occursWithin,
@@ -22,6 +23,7 @@ import {
 	withTasksCalendar,
 } from "./sources";
 import type { CalendarEvent, CalendarSettings, CalDavServer } from "./types";
+import type { IcsOccurrence } from "./ics";
 
 function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 	return {
@@ -310,34 +312,35 @@ describe("filterSections", () => {
 	const flat = (overrides: Partial<Parameters<typeof filterSections>[0]> = {}) =>
 		build(overrides).flatMap((section) => section.entries);
 
-	it("groups the calendars by source, in the order the settings page draws them", () => {
+	it("groups the calendars by ORIGIN: each server, then the vault files, then Lam", () => {
 		expect(build().map((section) => section.title)).toEqual([
+			// A server's heading is its host and the account it reads.
+			"server-1.example.com · u",
+			"server-2.example.com · u",
 			// The folder's files and the additional ones are one section.
 			"Vault files",
-			// The own calendar is a section of its own.
+			// The own calendar is a section of its own, always last.
 			"Lam",
-			"server-1.example.com",
-			"server-2.example.com",
 		]);
 		expect(build().map((section) => section.entries.map((entry) => entry.name))).toEqual([
-			// The folder's .ics files, in file order, then the file source's own.
-			["Personal", "Work", "Holidays"],
-			["Lam"],
 			// Each server's calendars by name.
 			["Family", "Work"],
 			["Todo"],
+			// The folder's .ics files, in file order, then the file source's own.
+			["Personal", "Work", "Holidays"],
+			["Lam"],
 		]);
 	});
 
 	it("keys each row the way the settings toggle saves it", () => {
 		expect(flat().map((entry) => entry.key)).toEqual([
+			caldavKey("server-1", "/khoa/family/"),
+			caldavKey("server-1", "/khoa/work/"),
+			caldavKey("server-2", "/khoa/todo/"),
 			"Calendar/Personal.ics",
 			"Calendar/Work.ics",
 			"Elsewhere/Holidays.ics",
 			OWN_KEY,
-			caldavKey("server-1", "/khoa/family/"),
-			caldavKey("server-1", "/khoa/work/"),
-			caldavKey("server-2", "/khoa/todo/"),
 		]);
 	});
 
@@ -368,9 +371,9 @@ describe("filterSections", () => {
 	it("keeps a `Lam` section even when the vault holds no .ics file at all", () => {
 		const sections = build({ vaultPaths: [], sources: [] });
 		expect(sections.map((section) => section.title)).toEqual([
+			"server-1.example.com · u",
+			"server-2.example.com · u",
 			"Lam",
-			"server-1.example.com",
-			"server-2.example.com",
 		]);
 	});
 
@@ -383,16 +386,21 @@ describe("filterSections", () => {
 		expect(todo?.name).toBe("todo");
 	});
 
-	it("heads a server's section with its host", () => {
+	it("heads a server's section with its host and the account it reads", () => {
 		const unnamed: CalDavServer = {
 			...server("server-1"),
 			url: "https://radicale.example.com/caldav/",
+			owner: "alex",
 		};
-		expect(build({ servers: [unnamed] })[2].title).toBe("radicale.example.com");
+		expect(build({ servers: [unnamed] })[0].title).toBe("radicale.example.com · alex");
 		// No URL yet (still being typed): the raw text is the best heading there is.
-		expect(build({ servers: [{ ...unnamed, url: "radic" }] })[2].title).toBe("radic");
+		expect(build({ servers: [{ ...unnamed, url: "radic" }] })[0].title).toBe("radic · alex");
 		// No URL at all: the id is the only thing left.
-		expect(build({ servers: [{ ...unnamed, url: "" }] })[2].title).toBe("server-1");
+		expect(build({ servers: [{ ...unnamed, url: "" }] })[0].title).toBe("server-1 · alex");
+		// No account either: the host stands alone.
+		expect(build({ servers: [{ ...unnamed, owner: "", username: "" }] })[0].title).toBe(
+			"radicale.example.com",
+		);
 	});
 
 	it("leaves out a server that was removed, a calendar it never ticked, and any empty section", () => {
@@ -404,6 +412,150 @@ describe("filterSections", () => {
 			"Vault files",
 			"Lam",
 		]);
+		// A server with no account reads as its host alone.
+		expect(build({ servers: [{ ...server("server-1"), username: "" }] }).map((section) => section.title)).toEqual([
+			"server-1.example.com",
+			"Vault files",
+			"Lam",
+		]);
+	});
+});
+
+describe("isSameCalendar — one calendar read from two places", () => {
+	it("is true when at least half of the file's UIDs are on the server", () => {
+		expect(isSameCalendar(["a", "b", "c", "d"], ["a", "b"])).toBe(true);
+		// Three of four is more than half; one of four is not.
+		expect(isSameCalendar(["a", "b", "c", "d"], ["a", "b", "c"])).toBe(true);
+		expect(isSameCalendar(["a", "b", "c", "d"], ["a"])).toBe(false);
+	});
+
+	it("needs one shared UID even for a single-event file", () => {
+		expect(isSameCalendar(["a"], ["a"])).toBe(true);
+		expect(isSameCalendar(["a"], ["b"])).toBe(false);
+	});
+
+	it("is false for no overlap at all, and for an empty file", () => {
+		expect(isSameCalendar(["a", "b"], ["c", "d"])).toBe(false);
+		// A file Lam has not parsed, or one with no events, is never a twin.
+		expect(isSameCalendar([], ["a", "b"])).toBe(false);
+		expect(isSameCalendar([], [])).toBe(false);
+	});
+});
+
+describe("filterSections — the same calendar in two places", () => {
+	const personal = "Calendars/personal.ics";
+	const work = "Calendars/work.ics";
+	const serverKey = caldavKey("server-1", "/alex/personal/");
+	const otherKey = caldavKey("server-2", "/alex/work/");
+
+	/** One cached occurrence, as the server fetch stores it. */
+	function cached(uid: string): IcsOccurrence {
+		return {
+			uid,
+			title: uid,
+			allDay: true,
+			start: "2026-01-05",
+			end: "2026-01-05",
+			location: "",
+			description: "",
+			recurring: false,
+			override: false,
+		};
+	}
+
+	function entry(uids: readonly string[]): { fetchedAt: number; from: string; to: string; events: IcsOccurrence[] } {
+		return { fetchedAt: 0, from: "2026-01-01", to: "2026-12-31", events: uids.map(cached) };
+	}
+
+	const build = (overrides: Partial<Parameters<typeof filterSections>[0]> = {}) =>
+		filterSections({
+			sources: ["Calendars"],
+			vaultPaths: [personal, work],
+			stored: {
+				[serverKey]: { color: "#2f9e6f", show: true, name: "Personal" },
+				[otherKey]: { color: "#e0a93d", show: true, name: "Work" },
+			},
+			servers: [server("server-1"), server("server-2")],
+			...overrides,
+		});
+
+	/** Each file's UIDs, as the vault read them. */
+	const uids = (map: Record<string, readonly string[]>) => (path: string) => map[path] ?? [];
+
+	it("lists a vault export of a server calendar once, under that server", () => {
+		const sections = build({
+			vaultUids: uids({ [personal]: ["a", "b", "c"], [work]: ["x"] }),
+			cache: { [serverKey]: entry(["a", "b", "c"]), [otherKey]: entry(["y"]) },
+		});
+		// The vault file with no live twin stays under "Vault files".
+		expect(sections.map((section) => section.title)).toEqual([
+			"server-1.example.com · u",
+			"server-2.example.com · u",
+			"Vault files",
+			"Lam",
+		]);
+		expect(sections.map((section) => section.entries.map((row) => row.name))).toEqual([
+			["Personal"],
+			["Work"],
+			["work"],
+			["Lam"],
+		]);
+		// The one row stands for both: the server's key, colour and its vault path.
+		expect(sections[0].entries[0]).toEqual({
+			key: serverKey,
+			name: "Personal",
+			color: "#2f9e6f",
+			show: true,
+			twinKey: personal,
+			note: `also in ${personal}`,
+		});
+	});
+
+	it("keeps a file with no live twin under Vault files, with no second line", () => {
+		const sections = build({
+			vaultUids: uids({ [personal]: ["a"], [work]: ["x"] }),
+			cache: { [serverKey]: entry(["a"]), [otherKey]: entry(["y"]) },
+		});
+		const vault = sections.find((section) => section.title === "Vault files");
+		expect(vault?.entries.map((row) => row.key)).toEqual([work]);
+		expect(vault?.entries[0].note).toBeUndefined();
+		expect(vault?.entries[0].twinKey).toBeUndefined();
+	});
+
+	it("chooses the higher overlap when two server calendars could be the twin", () => {
+		const sections = build({
+			sources: [personal],
+			vaultPaths: [personal],
+			vaultUids: uids({ [personal]: ["a", "b", "c", "d"] }),
+			cache: {
+				// One shared UID is enough to be half of a two-event file, but a poor match.
+				[otherKey]: entry(["a", "z"]),
+				[serverKey]: entry(["a", "b", "c"]),
+			},
+		});
+		const personalRow = sections
+			.flatMap((section) => section.entries)
+			.find((row) => row.key === serverKey || row.key === otherKey);
+		expect(personalRow?.key).toBe(serverKey);
+		expect(sections.flatMap((section) => section.entries).filter((row) => row.twinKey)).toHaveLength(1);
+	});
+
+	it("shows every vault file under Vault files when no server is configured", () => {
+		const sections = build({ servers: [], vaultUids: uids({ [personal]: ["a"] }) });
+		expect(sections.map((section) => section.title)).toEqual(["Vault files", "Lam"]);
+		expect(sections[0].entries.map((row) => row.key)).toEqual([personal, work]);
+	});
+
+	it("toggles the row's vault twin along with it", () => {
+		const next = setCalendarShown(
+			{ [serverKey]: { color: "#2f9e6f", show: true }, [personal]: { color: "#4f7cff", show: true } },
+			{ key: serverKey, color: "#2f9e6f", twinKey: personal },
+			false,
+		);
+		expect(next[serverKey].show).toBe(false);
+		expect(next[personal].show).toBe(false);
+		// The vault file keeps its own colour: it is still a calendar Lam reads.
+		expect(next[personal].color).toBe("#4f7cff");
 	});
 });
 

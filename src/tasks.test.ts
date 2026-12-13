@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normaliseStatuses } from "./statuses";
-import { isDone, isOpen, makeTask, parseTaskLine, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import { isDone, isOpen, leadingTaskTime, makeTask, parseTaskLine, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
 import { expandOccurrences } from "./recur";
 
 /** A table with a custom "Waiting" status, as a user would configure in Tasks. */
@@ -298,5 +298,78 @@ describe("setStatusChar", () => {
 		expect(statusChar("- [w] waiting")).toBe("w");
 		expect(statusChar("- [] empty")).toBe(" ");
 		expect(statusChar("plain")).toBeNull();
+	});
+});
+
+describe("leadingTaskTime", () => {
+	it("reads a start time, and the text without it", () => {
+		expect(leadingTaskTime("14:00 Call the bank")).toEqual({
+			time: { start: "14:00" },
+			text: "Call the bank",
+		});
+	});
+
+	it("reads a range in both forms, each separator it allows", () => {
+		for (const separator of ["-", " – ", "—", " to ", "- "]) {
+			expect(leadingTaskTime(`9:30${separator}10:15 Standup`)).toEqual({
+				time: { start: "09:30", end: "10:15" },
+				text: "Standup",
+			});
+		}
+	});
+
+	it("pads a single-digit hour", () => {
+		expect(leadingTaskTime("9:05 Walk")).toEqual({ time: { start: "09:05" }, text: "Walk" });
+		expect(leadingTaskTime("0:00 Midnight")).toEqual({ time: { start: "00:00" }, text: "Midnight" });
+		expect(leadingTaskTime("23:59 Late")).toEqual({ time: { start: "23:59" }, text: "Late" });
+	});
+
+	it("leaves an impossible time as part of the title", () => {
+		expect(leadingTaskTime("25:00 Not a time")).toBeNull();
+		expect(leadingTaskTime("14:75 Not a time")).toBeNull();
+		expect(leadingTaskTime("14:5 Half a minute")).toBeNull();
+	});
+
+	it("ignores a time anywhere but the start", () => {
+		expect(leadingTaskTime("Call at 14:00")).toBeNull();
+		expect(leadingTaskTime("Room 9:30 meeting")).toBeNull();
+	});
+
+	it("ignores an end that is not after the start", () => {
+		expect(leadingTaskTime("14:00-13:00 Backwards")).toEqual({
+			time: { start: "14:00" },
+			text: "Backwards",
+		});
+		expect(leadingTaskTime("14:00-14:00 Pointless")).toEqual({
+			time: { start: "14:00" },
+			text: "Pointless",
+		});
+	});
+
+	it("takes the whole text as the title when there is only a time", () => {
+		expect(leadingTaskTime("14:00")).toEqual({ time: { start: "14:00" }, text: "" });
+	});
+});
+
+describe("a timed task's line", () => {
+	it("keeps its emoji fields, its priority and its dates", () => {
+		const task = makeTask("todo.md", 0, "- [ ] 14:00 Call the bank 📅 2026-12-14 🔺");
+		expect(task?.text).toBe("Call the bank");
+		expect(task?.time).toEqual({ start: "14:00" });
+		expect(task?.due).toBe("2026-12-14");
+		expect(task?.priority).toBe("highest");
+	});
+
+	it("reads a range before the text and keeps ⏳ as its day", () => {
+		const task = makeTask("todo.md", 0, "- [ ] 9:30-10:15 Standup ⏳ 2026-12-14");
+		expect(task?.text).toBe("Standup");
+		expect(task?.time).toEqual({ start: "09:30", end: "10:15" });
+		expect(task?.placement).toBe("2026-12-14");
+	});
+
+	it("is still placed by its dates when the title has no time", () => {
+		const task = makeTask("todo.md", 0, "- [ ] Call at 14:00 📅 2026-12-14");
+		expect(task?.time).toBeUndefined();
+		expect(task?.text).toBe("Call at 14:00");
 	});
 });

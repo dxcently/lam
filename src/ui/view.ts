@@ -26,21 +26,29 @@ import {
 	dayHeadingSeparator,
 	highPriorityTasks,
 	isWithinWarningWindow,
-	priorityLetter,
-	taskWhenLabel,
-	type WhenLabel,
+	priorityMark,
+	taskLateLabel,
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
+import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
-import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
-import { eventDueRow, type EventState } from "../passed";
+import { EventIndex, daySlice, eventTimeRange, timedItems, type DaySlice } from "../model";
+import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
 import { ownFilePath } from "../own";
-import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "../types";
+import type {
+	CalendarEvent,
+	EventSeed,
+	LamData,
+	TaskInstance,
+	TaskStatus,
+	TaskTime,
+	VaultTask,
+} from "../types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
 export const VIEW_TYPE_LAM = "lam-view";
@@ -84,6 +92,8 @@ export interface LamHost {
 	deleteEvent(event: CalendarEvent): Promise<void>;
 	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
 	vaultPaths(): string[];
+	/** The event UIDs one vault `.ics` file holds, as last read — its fingerprint. */
+	calendarUids(path: string): readonly string[];
 	saveSettings(): Promise<void>;
 	/** Redraw every open view — and every ```lam``` block — in place. */
 	renderViews(): void;
@@ -503,8 +513,14 @@ const MARKER_CLASS = "lam-row-marker";
 /** The leading cell: a task's checkbox, or an event's time. */
 const LEAD_CLASS = "lam-row-lead";
 
-/** The title cell: the title, and a task's priority letter in front of it. */
+/** The title cell: the title, and a task's priority icon in front of it. */
 const MAIN_CLASS = "lam-row-main";
+
+/** The trailing cell: only a "3 d. late" ever goes in it. */
+const RIGHT_CLASS = "lam-row-right";
+
+/** One flex run across the lead and title columns: an untimed task's box and title. */
+const RUN_CLASS = "lam-row-run";
 
 interface DoneTarget {
 	done: boolean;
@@ -514,6 +530,11 @@ interface DoneTarget {
 /** "Mark done" / "Mark not done" — what the two done controls say they do. */
 function doneLabel(done: boolean): string {
 	return done ? "Mark not done" : "Mark done";
+}
+
+/** A timed task's time text: `14:00–15:00`, or just `14:00` when it has no end. */
+function taskTimeText(time: TaskTime): string {
+	return time.end ? `${time.start}–${time.end}` : time.start;
 }
 
 function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
@@ -531,30 +552,12 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 	}
 }
 
-/** A task's trailing cell: the note it lives in, then its when label. */
-function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color?: string): void {
-	const right = el(row, "span", "lam-row-right");
-	if (name !== "") {
-		const source = el(right, "span", "lam-row-source", name);
-		if (color) source.style.color = color;
-	}
-	if (when) {
-		if (name !== "") el(right, "span", "lam-row-sep", " · ");
-		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
-	}
-}
-
-/** An event's trailing cell: nothing but how late it is, when it is. */
+/** The row's trailing cell: nothing but how late it is, when it is. A late task
+ *  wears the same one as a late event, and no other row has a third cell. */
 function rowLate(row: HTMLElement, late: string): void {
 	if (late === "") return;
-	const right = el(row, "span", "lam-row-right");
+	const right = el(row, "span", RIGHT_CLASS);
 	el(right, "span", "lam-row-when is-late lam-row-late", late);
-}
-
-/** The note a task lives in, without its path or `.md` — the row's source. */
-function taskSource(task: VaultTask): string {
-	const name = task.file.split("/").pop() ?? "";
-	return name.replace(/\.md$/i, "");
 }
 
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
@@ -563,6 +566,9 @@ function sameStatusSymbol(a: string, b: string): boolean {
 }
 
 function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
+	// A hold on a row is a gesture, not a selection: the row's text is not there
+	// to be selected, and a callout popping up over the menu would swallow it.
+	target.addClass("lam-hold");
 	let armed = false;
 	let timer: number | null = null;
 	let origin: { x: number; y: number } | null = null;
@@ -607,22 +613,43 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	};
 }
 
+/** A status as its menu row reads: its name in the Tasks settings, then the
+ *  character it writes — `Todo [ ]`, `Waiting [/]`. */
+function statusMenuTitle(status: TaskStatus): string {
+	const box = `[${status.symbol}]`;
+	return status.name === "" ? box : `${status.name} ${box}`;
+}
+
+/** The status menu: the task's own text as its title, then every status the
+ *  Tasks settings hold, in their order, the current one ticked. */
 function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: number }): void {
 	const menu = new Menu();
-	let any = false;
+	menu.addItem((item) => item.setTitle(task.text).setIsLabel(true));
+	menu.addSeparator();
 	for (const status of host.taskStatuses()) {
 		// A NON_TASK symbol is not a task state; it cannot be chosen here.
 		if (status.type === "NON_TASK") continue;
-		any = true;
 		menu.addItem((item) =>
 			item
-				.setTitle(status.name === "" ? `[${status.symbol}]` : status.name)
+				.setTitle(statusMenuTitle(status))
 				.setChecked(sameStatusSymbol(status.symbol, task.statusSymbol))
 				.onClick(() => void host.setTaskStatus(task, status.symbol)),
 		);
 	}
-	if (!any) return;
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
+/** A long press (or a right click) anywhere on a task's row opens its status
+ *  menu; the caller asks `consume()` in its taps so the press fires only one. */
+export function watchTaskStatusMenu(
+	host: LamHost,
+	element: HTMLElement,
+	instance: { task: VaultTask; future?: boolean },
+): () => boolean {
+	return watchMenuPress(element, (at) => {
+		if (instance.future === true) return;
+		openStatusMenu(host, instance.task, at);
+	});
 }
 
 function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstance): void {
@@ -631,18 +658,21 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const classes = ["lam-row", "lam-row-task"];
 	if (instance.future) classes.push("is-future");
 	if (instance.overdue) classes.push("is-overdue");
-	if (instance.deadline) classes.push("is-deadline");
 	if (type === "DONE") classes.push("is-done");
 	if (type === "CANCELLED") classes.push("is-cancelled");
 	const row = el(parent, "div", classes.join(" "));
 	row.dataset.task = task.statusSymbol;
 	row.dataset.taskType = type;
 
-	const lead = el(row, "span", LEAD_CLASS);
+	// An untimed task's box and title are one run across the lead and title
+	// columns: the title starts a gap after the box, not at the time column.
+	const time = task.time;
+	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
 	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
 	marker.dataset.task = task.statusSymbol;
 	marker.dataset.taskType = type;
 	if (instance.future) marker.addClass("is-projected");
+	if (time) rowTime(lead, taskTimeText(time));
 
 	const box = el(marker, "input", "task-list-item-checkbox");
 	box.type = "checkbox";
@@ -652,10 +682,9 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
 	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
 
-	const consumePress = watchMenuPress(marker, (at) => {
-		if (instance.future) return;
-		openStatusMenu(host, task, at);
-	});
+	// The whole row takes the press, not just the box: a long hold anywhere on it
+	// is "change this task's status".
+	const consumePress = watchTaskStatusMenu(host, row, instance);
 	box.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		if (instance.future) return;
@@ -665,26 +694,29 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.toggleTask(task);
 	});
 
-	const main = el(row, "span", MAIN_CLASS);
-	const letter = priorityLetter(task.priority);
-	if (letter) {
-		const prio = el(main, "span", "lam-row-prio", letter);
-		// `[A]` -> `A`, which is all the CSS needs to pick a colour.
-		prio.dataset.prio = letter.charAt(1);
+	// The title is the second column's cell; an untimed task's box shares it.
+	const main = el(time ? row : lead, "span", MAIN_CLASS);
+	const mark = priorityMark(task.priority);
+	if (mark) {
+		const prio = el(main, "span", `lam-row-prio is-${mark.tone}`);
+		setIcon(prio, mark.icon);
+		prio.setAttribute("aria-label", mark.label);
+		prio.title = mark.label;
 	}
 
 	const title = el(main, "span", "lam-row-title", task.text);
 	title.addEventListener("click", (evt) => {
 		evt.stopPropagation();
+		// A press that ended here opened the status menu; it is not a tap.
+		if (consumePress()) return;
 		void host.openTask(task);
 	});
 
-	const when = taskWhenLabel(instance, todayYmd(), host.settings.deadlineWarningDays);
-	row.toggleClass("is-custom-status", when?.kind === "status");
+	const late = taskLateLabel(instance, todayYmd());
 	const color = tasksColor(host.settings.calendars);
 	const edge = markerColor(color);
 	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
-	rowSource(row, taskSource(task), when, color);
+	rowLate(row, late ?? "");
 }
 
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
@@ -789,9 +821,9 @@ export function renderHighPrioritySection(
 			task,
 			future: false,
 			overdue: task.placement < today,
-			deadline: false,
 		});
 	}
+	fitRowColumns(list);
 	return new Set(tasks);
 }
 
@@ -851,8 +883,17 @@ export function renderDayRows(
 	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
-	for (const event of slice.timed) renderEventRow(host, list, event);
+	// A timed task sorts among the timed events; the untimed ones follow them.
+	for (const item of timedItems(slice)) {
+		if (item.kind === "event") {
+			renderEventRow(host, list, item.event);
+			continue;
+		}
+		if (skip?.has(item.task.task)) continue;
+		renderTaskRow(host, list, item.task);
+	}
 	for (const instance of slice.tasks) {
+		if (instance.task.time) continue;
 		if (skip?.has(instance.task)) continue;
 		renderTaskRow(host, list, instance);
 	}
@@ -861,6 +902,14 @@ export function renderDayRows(
 	if (slice.allDay.length + slice.timed.length + slice.tasks.length === 0) {
 		el(list, "div", "lam-empty", "Nothing scheduled.");
 	}
+	fitRowColumns(list);
+}
+
+/** A list whose every row lacks a trailing cell drops that column, so its titles
+ *  run to the edge instead of stopping where a label would have started. */
+function fitRowColumns(list: HTMLElement): void {
+	if (list.querySelector(`.${RIGHT_CLASS}`)) return;
+	list.addClass("is-title-only");
 }
 
 /** How many compact chips a day's slice can produce at most. */
@@ -984,7 +1033,7 @@ class EventModal extends Modal {
 		lamModalShell(this);
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
-		this.renderStatus();
+		this.renderState();
 
 		const rows = el(contentEl, "div", "lam-modal-rows");
 		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
@@ -993,8 +1042,16 @@ class EventModal extends Modal {
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
-		if (this.event.description.trim() !== "") this.renderDescription(rows);
-		this.renderToggle(rows);
+		if (this.event.description.trim() !== "") {
+			// One grid row for the description and its link: the gap between them is
+			// the block's own 2px, never the grid's row gap.
+			const block = el(rows, "div", "lam-modal-descblock");
+			this.renderDescription(block);
+			this.renderToggle(block);
+		} else {
+			// No description to un-clamp, but the link still opens the source rows.
+			this.renderToggle(rows);
+		}
 		this.renderSource(rows);
 
 		const notes = this.event.notes ?? [];
@@ -1003,11 +1060,13 @@ class EventModal extends Modal {
 		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
 
 		const editable = canEditEvent(this.host, this.event);
-		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
-		if (cancelled && !editable) return;
-		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
-		if (editable) this.renderActions(buttons, cancelled);
-		else this.renderDoneAction(buttons);
+		if (!(cancelled && !editable)) {
+			const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
+			if (editable) this.renderActions(buttons, cancelled);
+			else this.renderDoneAction(buttons);
+		}
+		// After the content: the card is sized from JS, not from a stylesheet rule.
+		fitModal(this);
 	}
 
 	private renderTitleBar(): void {
@@ -1021,12 +1080,20 @@ class EventModal extends Modal {
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
 		marker.setAttribute("aria-hidden", "true");
 		el(line, "span", "lam-modal-title", this.event.title);
+		// The phone's stylesheets centre the title; the left edge is set inline.
+		stretchModalTitle(this, titleEl);
 	}
 
-	private renderStatus(): void {
-		const status = this.event.status ?? "confirmed";
-		if (status === "confirmed") return;
-		el(this.contentEl, "div", "lam-modal-status", status);
+	/** The one short state under the title: always there, whatever the status. */
+	private renderState(): void {
+		const line = eventStateLine(
+			this.event,
+			this.host.settings.calendars,
+			this.host.settings.doneEvents,
+			new Date(),
+			!canEditEvent(this.host, this.event),
+		);
+		el(this.contentEl, "div", `lam-modal-state is-${line.tone}`, line.text);
 	}
 
 	onClose(): void {

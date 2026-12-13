@@ -9,6 +9,8 @@ import {
 	layoutDay,
 	MIN_BLOCK_MINUTES,
 	POINT_BLOCK_MINUTES,
+	taskEvent,
+	timedItems,
 	upcomingDays,
 	UPCOMING_RANGE_DEFAULT,
 	UPCOMING_RANGE_MAX,
@@ -263,6 +265,54 @@ describe("daySlice", () => {
 		expect(slice.allDay.map((item) => item.title)).toEqual(["allday"]);
 		expect(slice.timed.map((item) => item.title)).toEqual(["timed"]);
 		expect(slice.tasks.map((item) => item.task.text)).toEqual(["task"]);
+	});
+});
+
+describe("timed tasks", () => {
+	function slice(day: string, lines: string[], events: CalendarEvent[] = []): ReturnType<typeof daySlice> {
+		const index = buildTaskIndex(tasks(...lines), BASE);
+		return daySlice(day, new EventIndex(events), index);
+	}
+
+	it("sorts a timed task among the timed events by its start", () => {
+		const day = "2026-01-05";
+		const items = timedItems(
+			slice(
+				day,
+				["- [ ] 8:00 Before 📅 2026-01-05", "- [ ] 10:30 After 📅 2026-01-05"],
+				[event({ title: "Nine", start: `${day}T09:00`, end: `${day}T09:30` })],
+			),
+		);
+		expect(items.map((item) => (item.kind === "event" ? item.event.title : item.task.task.text))).toEqual([
+			"Before",
+			"Nine",
+			"After",
+		]);
+	});
+
+	it("leaves an untimed task out of the timed rows entirely", () => {
+		const items = timedItems(slice("2026-01-05", ["- [ ] no time 📅 2026-01-05"]));
+		expect(items).toEqual([]);
+	});
+
+	it("lays a timed task out as the block an event would be", () => {
+		const day = "2026-01-05";
+		const items = timedItems(slice(day, ["- [ ] 14:00-15:30 Call 📅 2026-01-05"]));
+		expect(items).toHaveLength(1);
+		const block = (items[0] as { task: TaskInstance }).task;
+		const event = taskEvent(block)!;
+		const placed = layoutDay([event], day);
+		expect(placed[0].start).toBe(14 * 60);
+		expect(placed[0].end).toBe(15 * 60 + 30);
+	});
+
+	it("gives a task with no end the block a no-end event gets", () => {
+		const day = "2026-01-05";
+		const items = timedItems(slice(day, ["- [ ] 14:00 Call 📅 2026-01-05"]));
+		const event = taskEvent((items[0] as { task: TaskInstance }).task)!;
+		expect(isPointInTime(event)).toBe(true);
+		const placed = layoutDay([event], day);
+		expect(placed[0].end - placed[0].start).toBe(POINT_BLOCK_MINUTES);
 	});
 });
 

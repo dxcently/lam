@@ -1,28 +1,32 @@
-/** The list row's pure parts: the priority letter, the "when" label, the deadline warning. */
+/** The list row's pure parts: the priority mark, how late a task is, day labels. */
 
 import { addDays, diffDays } from "./dates";
-import { isCoreStatusName } from "./statuses";
 import { isDone } from "./tasks";
 import type { Priority, VaultTask } from "./types";
 
-export interface WhenLabel {
-	text: string;
-	kind: WhenKind;
+/** A priority as the row draws it: one Lucide arrow, and the colour it takes. */
+export interface PriorityMark {
+	/** A Lucide icon name, for `setIcon`. */
+	icon: string;
+	/** How it is coloured: the late red, the warning orange, or neither. */
+	tone: "late" | "warn" | "muted";
+	/** Its name, for the arrow's tooltip and label. */
+	label: string;
 }
 
-/** What a "when" label says, which is also how it is drawn. */
-type WhenKind = "late" | "due" | "soon" | "sched" | "sched-late" | "status";
-
-export function priorityLetter(priority?: Priority): string | null {
+/** Highest and high point up in colour; medium and below are a muted pointer. */
+export function priorityMark(priority?: Priority): PriorityMark | null {
 	switch (priority) {
 		case "highest":
+			return { icon: "chevrons-up", tone: "late", label: "Highest priority" };
 		case "high":
-			return "[A]";
+			return { icon: "chevron-up", tone: "warn", label: "High priority" };
 		case "medium":
-			return "[B]";
+			return { icon: "chevron-up", tone: "muted", label: "Medium priority" };
 		case "low":
+			return { icon: "chevron-down", tone: "muted", label: "Low priority" };
 		case "lowest":
-			return "[C]";
+			return { icon: "chevrons-down", tone: "muted", label: "Lowest priority" };
 		default:
 			return null;
 	}
@@ -40,14 +44,6 @@ function priorityRank(task: VaultTask): number {
 	return 2;
 }
 
-export function hasDeadlineWarning(task: VaultTask, today: string, warningDays: number): boolean {
-	if (!Number.isFinite(warningDays) || warningDays <= 0) return false;
-	if (!task.due || task.scheduled) return false;
-	if (isDone(task)) return false;
-	const days = diffDays(today, task.due);
-	return days > 0 && days <= Math.round(warningDays);
-}
-
 export function isWithinWarningWindow(day: string, today: string, warningDays: number): boolean {
 	if (!Number.isFinite(warningDays) || warningDays <= 0) return false;
 	const days = diffDays(today, day);
@@ -60,30 +56,14 @@ interface LabelInstance {
 	future?: boolean;
 }
 
-export function taskWhenLabel(
-	instance: LabelInstance,
-	today: string,
-	warningDays: number,
-): WhenLabel | null {
+/** `3 d. late` on an overdue task's row — the one label a task row still carries.
+ *  A task row never names its note, its status or a date that has not come. */
+export function taskLateLabel(instance: LabelInstance, today: string): string | null {
 	const task = instance.task;
 	if (instance.future === true) return null;
-	if (isDone(task)) return null;
-	if (task.due) {
-		const days = diffDays(today, task.due);
-		if (days < 0) return { text: `${-days} d. late`, kind: "late" };
-		if (days === 0) return { text: "Due today", kind: "due" };
-		if (!task.scheduled && Number.isFinite(warningDays) && warningDays > 0 && days <= Math.round(warningDays)) {
-			return { text: `In ${days} d.`, kind: "soon" };
-		}
-	}
-	if (task.scheduled) {
-		const days = diffDays(today, task.scheduled);
-		if (days === 0) return { text: "Sched.", kind: "sched" };
-		if (days < 0) return { text: `Sched. ${-days} d. ago`, kind: "sched-late" };
-	}
-	const name = (task.statusName ?? "").trim();
-	if (name !== "" && !isCoreStatusName(name)) return { text: name, kind: "status" };
-	return null;
+	if (isDone(task) || !task.due) return null;
+	const days = diffDays(today, task.due);
+	return days < 0 ? `${-days} d. late` : null;
 }
 
 export function dayDistanceLabel(day: string, today: string): string | null {

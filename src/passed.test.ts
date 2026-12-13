@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { eventDueRow, eventLateLabel, eventState, eventHasPassed, isDeadline, OPEN_EVENT_STATE } from "./passed";
-import type { CalendarEvent, CalendarSettings } from "./types";
+import {
+	eventDueRow,
+	eventLateLabel,
+	eventState,
+	eventStateLine,
+	eventHasPassed,
+	isDeadline,
+	taskStateLine,
+	OPEN_EVENT_STATE,
+} from "./passed";
+import type { CalendarEvent, CalendarSettings, VaultTask } from "./types";
 
 /** A fixed "now": Wednesday 7 January 2026, 12:00 local (the tests run in UTC). */
 const NOW = new Date(Date.UTC(2026, 0, 7, 12, 0, 0));
@@ -158,7 +167,7 @@ describe("eventLateLabel", () => {
 	});
 });
 
-describe("the popup's first row (0.6.20)", () => {
+describe("the popup's first row — date, time and length", () => {
 	/** A date-only deadline: the whole of 16 December 2026. */
 	const dateOnly = { allDay: true, start: "2026-12-16", end: "2026-12-16" };
 	/** The same day, due at 23:59. */
@@ -186,17 +195,136 @@ describe("the popup's first row (0.6.20)", () => {
 		);
 	});
 
-	it("keeps `When` for a non-deadline all-day event", () => {
-		expect(eventDueRow(event(dateOnly), calendars(), OPEN_EVENT_STATE)).toEqual({
-			label: "When",
-			value: "all day",
-		});
-		expect(
-			eventDueRow(event({ allDay: true, start: "2026-12-16", end: "2026-12-18" }), calendars(), OPEN_EVENT_STATE),
-		).toEqual({ label: "When", value: "2026-12-16 → 2026-12-18" });
+	it("shows a timed event's date, its range and how long it lasts", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T14:00", end: "2026-12-14T15:30" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec, 14:00–15:30 · 1 h 30 min" });
 	});
 
-	it("keeps `When` and the time range for a non-deadline timed event", () => {
-		expect(eventDueRow(event(), calendars(), OPEN_EVENT_STATE)).toEqual({ label: "When", value: "09:00–10:00" });
+	it("names both days for a range across midnight", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T22:00", end: "2026-12-15T01:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec 22:00 – Tue 15 Dec 01:00 · 3 h" });
+	});
+
+	it("is the date and the start alone for an event with no end", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T16:00", end: "2026-12-14T16:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec, 16:00" });
+	});
+
+	it("says `all day` for a single all-day event", () => {
+		expect(eventDueRow(event(dateOnly), calendars(), OPEN_EVENT_STATE)).toEqual({
+			label: "When",
+			value: "Wed 16 Dec · all day",
+		});
+	});
+
+	it("counts the days of a multi-day all-day event", () => {
+		const row = eventDueRow(
+			event({ allDay: true, start: "2026-12-14", end: "2026-12-16" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 – Wed 16 Dec · 3 days" });
+	});
+
+	it("formats a short length in minutes and a whole one in hours", () => {
+		const minute = eventDueRow(
+			event({ start: "2026-12-14T09:00", end: "2026-12-14T09:45" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(minute.value).toBe("Mon 14 Dec, 09:00–09:45 · 45 min");
+		const hours = eventDueRow(
+			event({ start: "2026-12-14T09:00", end: "2026-12-14T11:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(hours.value).toBe("Mon 14 Dec, 09:00–11:00 · 2 h");
+	});
+
+	it("keeps a passed event's own row — the state is on the line under the title", () => {
+		const row = eventDueRow(event(), calendars(), OPEN_EVENT_STATE);
+		expect(row.label).toBe("When");
+	});
+});
+
+describe("the line under the popup's title", () => {
+	const later = { start: `${TODAY}T13:00`, end: `${TODAY}T14:00` };
+	const past = { start: `${TODAY}T09:00`, end: `${TODAY}T10:00` };
+
+	it("says Open for an event that is still ahead", () => {
+		expect(eventStateLine(event(later), {}, {}, NOW, false)).toEqual({ text: "Open", tone: "muted" });
+	});
+
+	it("says Done once the event is marked done, even before it starts", () => {
+		const done = { [`e1\u0000${later.start}`]: "2026-01-07T09:00:00.000Z" };
+		expect(eventStateLine(event(later), {}, done, NOW, false)).toEqual({ text: "Done", tone: "muted" });
+	});
+
+	it("says Overdue for a deadline that has passed and is not done", () => {
+		expect(eventStateLine(event(past), calendars({ deadline: true }), {}, NOW, false)).toEqual({
+			text: "Overdue",
+			tone: "late",
+		});
+	});
+
+	it("says Passed for any other event that has ended", () => {
+		expect(eventStateLine(event(past), {}, {}, NOW, false)).toEqual({ text: "Passed", tone: "muted" });
+		// A passed event the user un-marked still says Passed: it is not open.
+		const not = { [`e1\u0000${past.start}`]: "not" };
+		expect(eventStateLine(event(past), {}, not, NOW, false).text).toBe("Passed");
+	});
+
+	it("says Overdue only for a deadline — a passed plain event is never late", () => {
+		expect(eventStateLine(event(past), {}, {}, NOW, false).text).not.toBe("Overdue");
+	});
+
+	it("takes the event's own status first: Tentative, then Cancelled", () => {
+		expect(eventStateLine(event({ ...later, status: "tentative" }), {}, {}, NOW, false)).toEqual({
+			text: "Tentative",
+			tone: "warn",
+		});
+		expect(eventStateLine(event({ ...past, status: "cancelled" }), {}, {}, NOW, false)).toEqual({
+			text: "Cancelled",
+			tone: "faint",
+		});
+	});
+
+	it("appends Read-only for a calendar Lam may not write", () => {
+		expect(eventStateLine(event(later), {}, {}, NOW, true)).toEqual({
+			text: "Open · Read-only",
+			tone: "muted",
+		});
+	});
+
+	it("gives a task its Tasks status name", () => {
+		const task = (overrides: Partial<VaultTask> = {}): VaultTask => ({
+			file: "Note.md",
+			line: 0,
+			raw: "- [ ] Task",
+			text: "Task",
+			placement: TODAY,
+			completed: false,
+			cancelled: false,
+			statusSymbol: " ",
+			statusType: "TODO",
+			statusName: "",
+			...overrides,
+		});
+		expect(taskStateLine(task({ statusName: "Waiting" }))).toEqual({ text: "Waiting", tone: "muted" });
+		expect(taskStateLine(task({ completed: true })).text).toBe("Done");
+		expect(taskStateLine(task({ cancelled: true, statusSymbol: "-" })).text).toBe("Cancelled");
+		expect(taskStateLine(task(), true).text).toBe("Open · Read-only");
 	});
 });

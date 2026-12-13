@@ -1,7 +1,6 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
 import { addDays, dayOf, formatTime, minutesOfDay } from "./dates";
-import { hasDeadlineWarning } from "./agenda";
 import { expandOccurrences } from "./recur";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
@@ -63,7 +62,6 @@ interface TaskIndexOptions {
 	today: string;
 	horizonFrom: string;
 	horizonTo: string;
-	warningDays?: number;
 }
 
 export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): Map<string, TaskInstance[]> {
@@ -81,8 +79,6 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 		if (bucket.some((existing) => existing.task === instance.task)) return;
 		bucket.push(instance);
 	};
-
-	const warningDays = options.warningDays ?? 0;
 
 	for (const task of tasks) {
 		const done = isDone(task);
@@ -105,10 +101,6 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 
 		if (!done && options.overdueOnToday && task.placement < options.today) {
 			push({ date: options.today, task, future: false, overdue: true });
-		}
-
-		if (hasDeadlineWarning(task, options.today, warningDays)) {
-			push({ date: options.today, task, future: false, overdue: false, deadline: true });
 		}
 	}
 
@@ -138,6 +130,57 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 		timed: bucket.filter((event) => !event.allDay),
 		tasks: tasks.get(day) ?? [],
 	};
+}
+
+/** A timed task as the event-shaped item the time grid and the row list place:
+ *  its own day, its start, and its end when the text gave one after the start. */
+export function taskEvent(instance: TaskInstance, color = ""): CalendarEvent | null {
+	const time = instance.task.time;
+	if (!time) return null;
+	return {
+		uid: `lam-task-event:${instance.task.file}:${instance.task.line}:${instance.date}`,
+		title: instance.task.text,
+		allDay: false,
+		start: `${instance.date}T${time.start}`,
+		// No end is a point in time, drawn exactly as a no-end event is.
+		end: `${instance.date}T${time.end ?? time.start}`,
+		location: "",
+		description: "",
+		calendarPath: "",
+		calendarName: "",
+		color,
+		source: "vault",
+		task: instance,
+	};
+}
+
+/** What one of a day's timed rows is: an event, or a task carrying a time. */
+export type TimedItem =
+	| { kind: "event"; event: CalendarEvent; start: number }
+	| { kind: "task"; task: TaskInstance; start: number };
+
+function startOf(item: TimedItem): number {
+	return item.start;
+}
+
+/** The day's timed rows — its timed events and its timed tasks — in start order.
+ *  An untimed task is not one of them: it keeps its place after them. */
+export function timedItems(slice: DaySlice, color = ""): TimedItem[] {
+	const items: TimedItem[] = slice.timed.map((event) => ({
+		kind: "event" as const,
+		event,
+		start: minutesOfDay(event.start),
+	}));
+	for (const task of slice.tasks) {
+		const event = taskEvent(task, color);
+		if (event) items.push({ kind: "task", task, start: minutesOfDay(event.start) });
+	}
+	return items.sort((a, b) => {
+		const byStart = startOf(a) - startOf(b);
+		if (byStart !== 0) return byStart;
+		const titleOf = (item: TimedItem): string => (item.kind === "event" ? item.event.title : item.task.task.text);
+		return titleOf(a).localeCompare(titleOf(b));
+	});
 }
 
 /** True when a day holds at least one event or task. */
