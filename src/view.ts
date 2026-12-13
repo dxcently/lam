@@ -15,12 +15,13 @@
  * the event-details modal, and the base ItemView that decides "narrow" by
  * measuring the container rather than by detecting a device.
  *
- * Read-only: the only writes are task checkbox toggles, which go back into the
- * original line (see `main.ts`). Events are never edited, the `.ics` files are
- * only ever read, and a server is only ever read from.
+ * Lam's own calendar is the ONE thing it can change, so exactly one modal — the
+ * own event's — grows Edit and Delete buttons, and both headers grow a "+". Every
+ * event from anywhere else keeps the plain "read-only" line: the `.ics` files and
+ * the server are only ever read.
  */
 
-import { ItemView, Modal, setIcon, type App, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
 	formatTime,
@@ -31,7 +32,7 @@ import {
 } from "./dates";
 import { EventIndex, daySlice, type DaySlice } from "./model";
 import { isDone } from "./tasks";
-import type { CalendarEvent, LamData, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, EventSeed, LamData, TaskInstance, VaultTask } from "./types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
 export const VIEW_TYPE_LAM = "lam-view";
@@ -68,6 +69,12 @@ export interface LamHost {
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
+	/** Open the "new event" form for Lam's own calendar, pre-filled from `seed`. */
+	createEvent(seed: EventSeed): void;
+	/** Open the edit form — only ever called for an own-calendar event. */
+	editEvent(event: CalendarEvent): void;
+	/** Delete one own-calendar event file. */
+	deleteEvent(event: CalendarEvent): Promise<void>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -107,6 +114,9 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 	target.setAttribute("role", "button");
 	target.tabIndex = 0;
 	target.addEventListener("click", (evt) => onActivate(evt));
+	// A double click is the "new event here" gesture on a DAY CELL, so a chip
+	// inside one must not pass its own double click up to the cell.
+	target.addEventListener("dblclick", (evt) => evt.stopPropagation());
 	target.addEventListener("keydown", (evt) => {
 		if (evt.key !== "Enter" && evt.key !== " ") return;
 		evt.preventDefault();
@@ -114,6 +124,68 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 	});
 	return node;
 }
+
+/**
+ * Watch `target` for a DOUBLE CLICK or a half-second press — the two gestures
+ * that mean "new event here" — and hand back a predicate that reports which
+ * clicks to ignore, because the gesture already did its work.
+ *
+ * Used by the month cells, where a tap selects a day and a double click (or, on
+ * touch, a press-and-hold) makes an all-day event on it. The extra predicate is
+ * what keeps the tap that ends a long press from also selecting the day.
+ */
+export function watchLongPress(target: HTMLElement, onActivate: () => void): () => boolean {
+	let armed = false;
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	target.addEventListener("dblclick", (evt) => {
+		evt.preventDefault();
+		onActivate();
+	});
+
+	target.addEventListener("pointerdown", (evt) => {
+		if (evt.pointerType === "mouse") return;
+		armed = false;
+		clear();
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(() => {
+			timer = null;
+			armed = true;
+			onActivate();
+		}, LONG_PRESS_MS);
+	});
+
+	// Scrolling or dragging a finger away cancels the press.
+	target.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) {
+			clear();
+		}
+	});
+	target.addEventListener("pointerup", clear);
+	target.addEventListener("pointercancel", clear);
+
+	return (): boolean => {
+		if (!armed) return false;
+		armed = false;
+		return true;
+	};
+}
+
+/** How long a touch must be held to count as a long press. */
+const LONG_PRESS_MS = 500;
+
+/** How far a finger may drift before a long press is cancelled (px). */
+const LONG_PRESS_SLOP = 10;
 
 /**
  * An icon button in Obsidian's own icon style (`clickable-icon`). Deliberately
@@ -235,7 +307,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	el(body, "span", "lam-row-title", event.title);
 	if (event.location) el(body, "span", "lam-row-meta", event.location);
 	el(row, "span", "lam-row-cal", event.calendarName);
-	row.addEventListener("click", () => showEventModal(host.app, event));
+	row.addEventListener("click", () => showEventModal(host, event));
 }
 
 /**
@@ -290,7 +362,7 @@ export function renderDayChips(
 		if (shown >= max) break;
 		const chip = clickable(parent, "div", "lam-chip", (evt) => {
 			evt.stopPropagation();
-			showEventModal(host.app, event);
+			showEventModal(host, event);
 		});
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
@@ -358,16 +430,22 @@ export function renderDayMarks(
  * Everything in it is read-only text: the calendar colour and the title, when
  * and where, the calendar, then the description clamped to six lines
  * (`-webkit-line-clamp` in styles.css) with a "Show more" / "Show less" toggle
- * that only appears when there really is more. The body scrolls when it has to;
- * the faint note at the bottom says the one thing worth saying about the whole
- * plugin.
+ * that only appears when there really is more. The body scrolls when it has to.
+ *
+ * Two things are conditional. An OWN-calendar event gets its linked notes as
+ * real links, and **Edit** / **Delete** buttons (Delete asks first) — plus a note
+ * saying it lives in the vault. Every other event keeps the faint
+ * "Read-only · Lam does not edit events" line, because for every other event that
+ * is still exactly true.
  */
 class EventModal extends Modal {
+	private readonly host: LamHost;
 	private readonly event: CalendarEvent;
 	private expanded = false;
 
-	constructor(app: App, event: CalendarEvent) {
-		super(app);
+	constructor(host: LamHost, event: CalendarEvent) {
+		super(host.app);
+		this.host = host;
 		this.event = event;
 	}
 
@@ -393,7 +471,16 @@ class EventModal extends Modal {
 		}
 
 		if (this.event.description.trim() !== "") this.renderDescription(contentEl);
-		el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
+
+		const notes = this.event.notes ?? [];
+		if (notes.length > 0) this.renderNotes(contentEl, notes);
+
+		if (this.event.source === "own") {
+			el(contentEl, "div", "lam-modal-hint", "Lam's own calendar · stored in the vault");
+			this.renderActions(contentEl);
+		} else {
+			el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
+		}
 	}
 
 	onClose(): void {
@@ -416,11 +503,89 @@ class EventModal extends Modal {
 			toggle.setText(this.expanded ? "Show less" : "Show more");
 		});
 	}
+
+	/** The notes this own event tracks, as internal links that open them. */
+	private renderNotes(parent: HTMLElement, notes: string[]): void {
+		const line = el(parent, "div", "lam-modal-row");
+		el(line, "span", "lam-modal-label", "Notes");
+		const list = el(line, "span", "lam-modal-value lam-modal-notes");
+		for (const note of notes) {
+			const link = clickable(list, "span", "lam-modal-link", () => this.openNote(note), note);
+			link.title = `Open ${note}`;
+		}
+	}
+
+	private openNote(note: string): void {
+		this.close();
+		const file = this.app.vault.getAbstractFileByPath(note);
+		if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
+		else void this.app.workspace.openLinkText(note, "", false);
+	}
+
+	private renderActions(parent: HTMLElement): void {
+		const actions = el(parent, "div", "lam-modal-actions");
+		const edit = el(actions, "button", "lam-modal-action", "Edit");
+		edit.type = "button";
+		edit.addEventListener("click", () => {
+			this.close();
+			this.host.editEvent(this.event);
+		});
+
+		const remove = el(actions, "button", "lam-modal-action lam-modal-danger", "Delete");
+		remove.type = "button";
+		remove.addEventListener("click", () => {
+			this.close();
+			new ConfirmModal(
+				this.app,
+				"Delete this event?",
+				`“${this.event.title}” will be removed from Lam's own calendar. This cannot be undone.`,
+				"Delete",
+				() => void this.host.deleteEvent(this.event),
+			).open();
+		});
+	}
+}
+
+/** A one-question confirmation, in Obsidian's own modal chrome. */
+class ConfirmModal extends Modal {
+	private readonly question: string;
+	private readonly message: string;
+	private readonly confirmLabel: string;
+	private readonly onConfirm: () => void;
+
+	constructor(app: App, question: string, message: string, confirmLabel: string, onConfirm: () => void) {
+		super(app);
+		this.question = question;
+		this.message = message;
+		this.confirmLabel = confirmLabel;
+		this.onConfirm = onConfirm;
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.question);
+		this.contentEl.addClass("lam-modal");
+		el(this.contentEl, "p", "lam-modal-value", this.message);
+		new Setting(this.contentEl)
+			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((button) =>
+				button
+					.setButtonText(this.confirmLabel)
+					.setWarning()
+					.onClick(() => {
+						this.close();
+						this.onConfirm();
+					}),
+			);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
 }
 
 /** Open one event's details. */
-export function showEventModal(app: App, event: CalendarEvent): void {
-	new EventModal(app, event).open();
+export function showEventModal(host: LamHost, event: CalendarEvent): void {
+	new EventModal(host, event).open();
 }
 
 function allDayLabel(event: CalendarEvent): string {

@@ -1,6 +1,6 @@
 # Lam
 
-A **read-only** calendar for Obsidian in two views over one data layer:
+A calendar for Obsidian in two views over one data layer:
 
 - a **compact sidebar** pane — one month, the selected day's agenda, and what's
   coming up; and
@@ -16,15 +16,12 @@ The two views share one parsed event index and one task index, so they cannot
 disagree about what a day holds, and opening the second one costs no second file
 read.
 
-Lam is a viewer. **With no CalDAV server configured it makes no network requests
-at all**: it never talks to a calendar server, never logs in, and never edits an
-`.ics` file. A server-side exporter — a cron job running somewhere that does have
-the credentials — writes the calendar files into the vault, and every device only
-reads them. Adding a server is optional (see
-[CalDAV servers](#caldav-servers-optional)); once one is configured the plugin
-fetches that server through Obsidian's own `requestUrl`. Either way the plugin's
-only write is the task checkbox you click, which goes back into the exact line the
-task came from.
+Those calendars are **read-only**: Lam reads them and never edits them, and with
+no CalDAV server configured it makes no network requests at all — a server-side
+exporter writes the calendar files into the vault, and every device only reads
+them. What Lam *can* write is **one calendar of its own** (see
+[The own calendar](#the-own-calendar)): events you create in Lam, stored in the
+vault, optionally mirrored one-way to a CalDAV server.
 
 ## Install (BRAT)
 
@@ -61,10 +58,13 @@ Google Calendar's secret address, `khal`, or a script of your own.
 
 ### 2. Settings → Lam
 
-Settings is three groups, each one card with a row per setting:
+Settings is four groups, each one card with a row per setting:
 
 - **Sources** — the vault folder, then one row per `.ics` file it holds (name,
   path, colour, show/hide), then **Reset colours**.
+- **Own calendar** — the one calendar Lam writes: its folder, its row in the
+  list, and the optional publish target. See
+  [The own calendar](#the-own-calendar).
 - **CalDAV servers** — optional; one group per server. See
   [CalDAV servers](#caldav-servers-optional).
 - **Tasks** — how vault tasks are read and placed.
@@ -73,7 +73,10 @@ Settings is three groups, each one card with a row per setting:
 | --- | --- |
 | Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`). Every `.ics` file directly in it is one calendar, named after the file; Lam never edits them and makes no network requests for them. |
 | *(one row per file)* | Each `.ics` file found, with its colour and a show/hide toggle. New files get the next colour from a small palette. |
-| Reset colours | Hand the palette out again in file order. Server calendars keep their own colours. |
+| Reset colours | Hand the palette out again in file order. Server calendars and the own calendar keep their own colours. |
+| Own calendar folder | Where Lam's own events live, one file per event (default `<Calendar folder>/lam`). |
+| Lam | The own calendar's colour and show/hide toggle, like any other calendar's. |
+| Publish to / Calendar | Optional one-way mirror of the own calendar to one CalDAV collection. **None** (the default) means nothing is ever sent. |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
@@ -86,7 +89,9 @@ Files are read once and re-parsed only when they change: Lam listens for vault
 `create`/`modify`/`delete`/`rename` events for them, and because a non-Markdown
 file may never be indexed it also checks the files' mtimes every 60 seconds and
 whenever a window gains focus. The refresh button in either view checks
-everything immediately — server calendars included, when there are any.
+everything immediately — server calendars included, when there are any. The own
+calendar folder is watched exactly the same way, so an event another device
+wrote shows up here too.
 
 ### CalDAV servers (optional)
 
@@ -134,11 +139,98 @@ something actually changed. If a fetch fails, the previous cache keeps being
 shown and the header gains a small faint **`offline · last synced HH:MM`** note
 until a fetch succeeds again.
 
-Calendars from both sources are listed together, each with its own colour and
+Calendars from every source are listed together, each with its own colour and
 show/hide toggle. When two calendars yield the same event — same `UID`, same
-`RECURRENCE-ID`/occurrence start — it is shown once, preferring the **CalDAV**
-copy: a server calendar is the live copy, an `.ics` file is a snapshot an exporter
-wrote earlier.
+`RECURRENCE-ID`/occurrence start — it is shown once, preferring **Lam's own
+copy**, then **CalDAV**: the own copy is the one Lam writes, a server calendar is
+the live copy, and an `.ics` file is a snapshot an exporter wrote earlier.
+
+## The own calendar
+
+Everything above is read-only. Lam also has **one** calendar it can write —
+**Lam** — which appears in the calendar list like any other, with its own colour
+and show/hide toggle.
+
+### Where it lives
+
+The vault is the authority. Each event is **its own file**, `<uid>.ics`, in the
+own calendar folder (default `<Calendar folder>/lam`), holding a complete
+`VCALENDAR` with one `VEVENT` (`PRODID:-//lam//EN`), written through Obsidian's
+vault adapter — so it syncs with the rest of the vault and works on mobile.
+
+One file per event is the point: two devices editing two different events never
+touch the same file and cannot conflict. A `.ics` file the exporter placed
+*directly* in the calendar folder is still a read-only calendar; only the
+subfolder is Lam's own.
+
+### Creating and editing
+
+- **+** in either header starts a new event. In **Week** and **Day**, a click on
+  an empty hour slot starts one at that hour; in **Month**, a double click — or a
+  press-and-hold on touch — on a day starts an all-day one. The sidebar's **+**
+  starts a timed event on the selected day.
+- The form is **Title** (required), **All day**, **Start** and **End** (the end
+  follows the start until you set it yourself), **Location**, **Notes** (written
+  as the event's `DESCRIPTION`) and **Linked notes**.
+- Tapping an own event gives **Edit** and **Delete** (Delete asks for
+  confirmation) in its details. Every other event keeps the plain *Read-only*
+  line.
+- Editing rewrites the file **in place**: every property Lam does not manage is
+  kept, and `SEQUENCE` is bumped with `LAST-MODIFIED` and `DTSTAMP` stamped, so
+  other apps see the change. Timed events are written in UTC; all-day events as
+  `VALUE=DATE` with an exclusive `DTEND`.
+- **No recurrence editing** in this version: there is no repeat control, and an
+  own event that somehow carries an `RRULE` opens read-only with a note saying
+  so.
+
+### Linked notes (tracking notes within events)
+
+An event can track notes from the vault. Each one is stored twice in the event
+file — `X-LAM-NOTE:<vault path>`, which is what Lam reads, and an `ATTACH` holding
+an `obsidian://open?vault=…&file=…` URI, which makes the link visible and
+clickable in other calendar apps.
+
+- The form's **Add note** picks a Markdown file with Obsidian's own
+  `FuzzySuggestModal`; **Remove** drops it from the list.
+- **New note for this event** creates `<title> <YYYY-MM-DD>.md` in your default
+  new-note location, with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter,
+  links it and opens it.
+- The details modal lists linked notes as internal links; tapping one opens the
+  note.
+- Rename or move a linked note — or a folder holding one — and every own event
+  that points at it is updated, so the link does not break.
+- Nothing is generated in the other direction yet: the note's `event:` key is
+  there to be used, and nothing reads it back.
+
+### Publishing (optional, one-way)
+
+*Settings → Lam → Own calendar → **Publish to*** picks a configured CalDAV
+server, and **Calendar** the collection on it (run **Discover calendars** on that
+server first). Pick a collection of its own — one named **Lam** is the safe
+choice.
+
+With a target set, Lam **mirrors** the own folder to that collection:
+
+- `PUT <uid>.ics` for every event that is new or whose contents changed, compared
+  against a content hash kept in plugin data. Idempotent, so several devices
+  publishing the same state is harmless;
+- `DELETE <uid>.ics` for an event deleted locally — and **only** for a UID Lam
+  published itself and still has a record of. Nothing else in the collection is
+  ever touched, and a `404` counts as done.
+- It runs after each local change (debounced a couple of seconds), on plugin load,
+  and on that server's refresh interval. A failure changes nothing and is retried
+  on the next round, shown as the same faint `offline` note a failed fetch uses —
+  never as a blocking error.
+
+The mirror is one-way: **Lam never reads events back from it into the folder**, so
+edit a Lam event in Lam. To keep the collection from showing every own event twice
+when it is also ticked as a source, the publish target is disabled in that
+server's calendar list with *Lam publishes here*; and if it is somehow still
+ticked, the cross-source de-duplication prefers the own-calendar copy.
+
+The password is only ever used through Obsidian's secret storage, exactly as for
+any other server, and every request goes through `requestUrl` — publish requests
+included.
 
 ## The two views
 
@@ -223,7 +315,11 @@ all-day strip — opens an Obsidian **modal**: the calendar's dot and the title,
 **When**, **Where** (when there is one), the calendar, then the description as
 plain text clamped to six lines with a **Show more** / **Show less** toggle. It
 closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the
-system back button. A faint line at the bottom says it is read-only.
+system back button.
+
+An **own-calendar** event also lists its linked notes as links, and carries
+**Edit** and **Delete** buttons — it is the only event Lam can change. Everything
+else ends with a faint line saying it is read-only.
 
 ### ```lam``` code block
 
@@ -264,6 +360,14 @@ a failed fetch keeps showing it, with `offline · last synced HH:MM` in the head
 A password never appears there: only the name of the secret in Obsidian's secret
 storage.
 
+### Events (Lam's own calendar)
+
+Lam's own events are read from the own folder by the same `ical.js` path, so they
+are indistinguishable from any other event in the views — colour bar, all-day
+strip, day buckets, de-duplication. What differs is only that they can be edited
+(see [The own calendar](#the-own-calendar)) and that the folder is one Lam
+writes: one file per event, `<uid>.ics`.
+
 ### Tasks (vault)
 
 Any list line with a checkbox is a task. The Tasks emoji fields read are:
@@ -290,19 +394,23 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 
 ## What is **not** included
 
-- No creating, editing or deleting events, and no writing to `.ics` files or to a
-  CalDAV server. Fetching is read-only (`PROPFIND` + `REPORT`); nothing is ever
-  `PUT` or `DELETE`d.
+- No creating, editing or deleting events in **any calendar but Lam's own**, and
+  no writing to an exporter's `.ics` files. Those stay read-only, always.
+- No recurrence editing or reminders on own events — the form has no repeat
+  control, and an own event with an `RRULE` opens read-only.
+- No reading back from the published collection: publishing is a one-way mirror,
+  so an event edited in another app is not pulled into the vault.
 - No network access unless you add a CalDAV server. With no server configured
   there is no client, no discovery, no password and no fetch cache in use at all;
   getting `.ics` files into the vault stays the job of an exporter outside
   Obsidian.
-- No OAuth, no Google/Microsoft account sign-in, and no CalDAV *writes*; the server
-  source is Basic-auth CalDAV only.
+- No OAuth, no Google/Microsoft account sign-in; the server source is Basic-auth
+  CalDAV only, and the only request that writes anything is the optional publish
+  mirror.
 - No task → calendar sync, and no `VTODO` support (only `VEVENT`s are read).
 - No recurring-task *completion* logic of its own: with the Tasks plugin it
   delegates, without it a tick is just `[ ] ↔ [x]`.
-- No lunar dates, holidays, weather, reminders or notifications.
+- No lunar dates, holidays, weather, notifications or alarms.
 - No settings beyond those listed above.
 
 ## Development
@@ -312,7 +420,8 @@ npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
 npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules,
-                 #         CalDAV replies, cross-source de-duplication, day buckets
+                 #         CalDAV replies, cross-source de-duplication, day buckets,
+                 #         own-event files (round-trip, all-day, linked notes), publish diff
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into

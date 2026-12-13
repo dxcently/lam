@@ -20,8 +20,12 @@ export interface CalendarSettings {
 	name?: string;
 }
 
-/** Which of the two sources a calendar, and every event it yields, comes from. */
-export type CalendarSource = "vault" | "caldav";
+/**
+ * Which of the three sources a calendar, and every event it yields, comes from:
+ * a read-only `.ics` file in the calendar folder, a read-only CalDAV collection,
+ * or Lam's OWN calendar — the one Lam writes itself.
+ */
+export type CalendarSource = "vault" | "caldav" | "own";
 
 /**
  * One CalDAV server the user added. The password is deliberately absent: it
@@ -69,14 +73,30 @@ export interface LamData {
 	/** Vault folder the `.ics` files are read from; empty means the vault root. */
 	calendarFolder: string;
 	/**
-	 * Per-calendar settings for BOTH sources — vault paths for `.ics` files,
-	 * `caldav:<server id>:<collection path>` for server calendars.
+	 * Vault folder Lam writes its OWN events into; empty means
+	 * `<calendar folder>/lam`. One file per event, named after its UID.
+	 */
+	ownCalendarFolder: string;
+	/**
+	 * Per-calendar settings for ALL THREE sources — vault paths for `.ics`
+	 * files, `caldav:<server id>:<collection path>` for server calendars, and
+	 * the one own calendar under the key `own`.
 	 */
 	calendars: Record<string, CalendarSettings>;
 	/** CalDAV servers; empty (the default) means no network requests at all. */
 	servers: CalDavServer[];
 	/** Last successful fetch per server calendar, keyed like `calendars`. */
 	cache: Record<string, CalDavCacheEntry>;
+	/** Server id the own calendar is published to; empty means "do not publish". */
+	publishServer: string;
+	/** Collection path on that server; empty means "do not publish". */
+	publishPath: string;
+	/**
+	 * Content hash of every own event Lam itself published to
+	 * `publishServer`/`publishPath`, keyed by UID. It is the ONLY thing Lam is
+	 * ever allowed to delete from — anything else in the collection is not ours.
+	 */
+	published: Record<string, string>;
 	weekStartsMonday: boolean;
 	showDone: boolean;
 	overdueOnToday: boolean;
@@ -99,8 +119,22 @@ export interface CalendarEvent {
 	/** The file name without `.ics`, or the collection's display name. */
 	calendarName: string;
 	color: string;
-	/** Which source produced it; a CalDAV copy wins when two calendars agree. */
+	/** Which source produced it; the own-calendar copy wins when two agree. */
 	source: CalendarSource;
+	/**
+	 * Vault paths of the notes an OWN event links to (`X-LAM-NOTE`). Absent for
+	 * every event Lam cannot edit.
+	 */
+	notes?: string[];
+}
+
+/** Where a new own event should start: the day (and, for a slot, the hour). */
+export interface EventSeed {
+	/** `YYYY-MM-DD`. */
+	day: string;
+	allDay: boolean;
+	/** `HH:mm`, for a timed event created from an empty hour slot. */
+	time?: string;
 }
 
 /** The full panel's switcher; the sidebar shows one compact month instead. */

@@ -60,6 +60,7 @@ import {
 	renderSyncNote,
 	showEventModal,
 	sliceSize,
+	watchLongPress,
 	type LamHost,
 } from "./view";
 
@@ -168,10 +169,24 @@ export class LamPanelView extends LamViewBase {
 			button.setAttribute("aria-pressed", String(this.mode === mode));
 		}
 
+		iconButton(actions, "plus", "New event", () => this.host.createEvent(this.newEventSeed()));
 		iconButton(actions, "calendar", "Today", () => this.goToday());
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+	}
+
+	/**
+	 * Where the header's "+" starts: a day on screen, at the current hour in the
+	 * time-grid modes and all-day in the ones that show whole days.
+	 */
+	private newEventSeed(): { day: string; allDay: boolean; time?: string } {
+		const day = this.selectedDay ?? this.anchor;
+		if (this.mode === "week" || this.mode === "day") {
+			const now = new Date();
+			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
+		}
+		return { day, allDay: true };
 	}
 
 	private rangeLabel(): string {
@@ -295,7 +310,15 @@ export class LamPanelView extends LamViewBase {
 		el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
 
 		const slice = daySlice(day, events, tasks);
-		cell.addEventListener("click", () => this.selectDay(day));
+		// A tap selects the day; a double click — or a press-and-hold on touch —
+		// makes an all-day event on it. `consumePress` swallows the click that ends
+		// the press, so one gesture never does both.
+		let consumePress = (): boolean => false;
+		cell.addEventListener("click", () => {
+			if (consumePress()) return;
+			this.selectDay(day);
+		});
+		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks);
@@ -454,7 +477,15 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const column = el(cols, "div", "lam-tg-col");
 			column.toggleClass("is-today", day === todayYmd());
-			for (let hour = 0; hour < 24; hour++) el(column, "div", "lam-hour-line");
+			for (let hour = 0; hour < 24; hour++) {
+				// An empty hour slot is the "new event here" target: a click fills the
+				// form in with that day and hour. It is a plain div, not a button, so
+				// 24 of them per column add no tab stops and carry no theme skin.
+				const line = el(column, "div", "lam-hour-line");
+				line.addEventListener("click", () =>
+					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
+				);
+			}
 			for (const segment of layoutDay(daySlice(day, events, tasks).timed, day)) {
 				this.renderSegment(column, segment);
 			}
@@ -481,7 +512,7 @@ export class LamPanelView extends LamViewBase {
 		for (const event of slice.allDay) {
 			const chip = clickable(column, "div", "lam-chip", (evt) => {
 				evt.stopPropagation();
-				showEventModal(this.app, event);
+				showEventModal(this.host, event);
 			});
 			const bar = el(chip, "span", "lam-chip-bar");
 			bar.style.backgroundColor = event.color;
@@ -517,7 +548,7 @@ export class LamPanelView extends LamViewBase {
 		const width = 100 / segment.columns;
 		const block = clickable(column, "div", "lam-segment", (evt) => {
 			evt.stopPropagation();
-			showEventModal(this.app, segment.event);
+			showEventModal(this.host, segment.event);
 		});
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;

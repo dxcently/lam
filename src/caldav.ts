@@ -13,6 +13,12 @@
  *  - `REPORT calendar-query` with a `time-range` filter to pull the VEVENTs of
  *    one calendar for the visible window.
  *
+ * There is exactly ONE write in the whole plugin, and it is off unless the user
+ * picks a publish target: `PUT`/`DELETE` of `<uid>.ics` in that one collection,
+ * mirroring Lam's own calendar one-way (`publish.ts` decides what to send). No
+ * other collection is ever written to, and nothing is ever read back from the
+ * published one.
+ *
  * Everything goes through Obsidian's `requestUrl`, so the plugin works on
  * mobile (no `fetch`, no Node APIs). The password is passed in by the caller and
  * only ever lives in an Authorization header — never in plugin data.
@@ -57,6 +63,72 @@ const DISCOVER_BODY = `<?xml version="1.0" encoding="utf-8" ?>
     <cs:calendar-color/>
   </d:prop>
 </d:propfind>`;
+
+/** Absolute URL of one object inside a collection. */
+function objectUrl(serverUrl: string, collectionPath: string, name: string): string {
+	const collection = calendarUrl(serverUrl, collectionPath).replace(/\/+$/, "");
+	return `${collection}/${encodeURIComponent(name)}`;
+}
+
+/**
+ * Write one event into a collection (`PUT`). Idempotent on purpose: several
+ * devices publishing the same state put identical bytes, and a re-put of an
+ * unchanged event is harmless. Throws with a readable message on any refusal.
+ */
+export async function putCalendarObject(
+	serverUrl: string,
+	username: string,
+	password: string,
+	collectionPath: string,
+	name: string,
+	body: string,
+): Promise<void> {
+	const response = await requestUrl({
+		url: objectUrl(serverUrl, collectionPath, name),
+		method: "PUT",
+		headers: {
+			"Content-Type": "text/calendar; charset=utf-8",
+			...authHeaders(username, password),
+		},
+		body,
+		throw: false,
+	});
+
+	if (response.status === 401 || response.status === 403) {
+		throw new Error("CalDAV refused the credentials (HTTP 401/403).");
+	}
+	if (response.status < 200 || response.status >= 300) {
+		throw new Error(`Publishing ${name} failed with HTTP ${response.status}.`);
+	}
+}
+
+/**
+ * Remove one event from a collection (`DELETE`). A `404` counts as done: the
+ * resource is already gone, which is exactly the state Lam wanted, and it is what
+ * makes several devices publishing the same deletion harmless.
+ */
+export async function deleteCalendarObject(
+	serverUrl: string,
+	username: string,
+	password: string,
+	collectionPath: string,
+	name: string,
+): Promise<void> {
+	const response = await requestUrl({
+		url: objectUrl(serverUrl, collectionPath, name),
+		method: "DELETE",
+		headers: authHeaders(username, password),
+		throw: false,
+	});
+
+	if (response.status === 404) return;
+	if (response.status === 401 || response.status === 403) {
+		throw new Error("CalDAV refused the credentials (HTTP 401/403).");
+	}
+	if (response.status < 200 || response.status >= 300) {
+		throw new Error(`Removing ${name} failed with HTTP ${response.status}.`);
+	}
+}
 
 /**
  * Ask the server which calendars live under the principal collection of

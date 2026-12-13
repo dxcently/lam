@@ -1180,6 +1180,117 @@
 	font-size: var(--font-ui-smaller);
 }
 
+/* ---- the own calendar: the form, its linked notes, and a hoverable hour slot ---- */
+
+/* The event form is a plain column of native Setting rows, so it inherits
+   Obsidian's own modal layout; nothing here paints a surface of its own. */
+.lam-form-note {
+	margin: 0 0 var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.lam-form-notes {
+	display: flex;
+	flex-direction: column;
+	margin-bottom: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.lam-form-note-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-form-note-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+/* A link, not a button: accent text and no box, like the modal's "Show more". */
+.lam-form-remove {
+	height: auto;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.lam-form-remove:hover {
+	background: none;
+	color: var(--text-error);
+}
+
+.lam-form-empty {
+	padding: var(--size-4-1) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+/* An empty hour slot in Week/Day: the hairline that is already there turns into
+   the accent colour under the pointer, so the slot reads as a target without
+   gaining a fill. */
+.lam-tg-col .lam-hour-line {
+	cursor: pointer;
+}
+
+.lam-tg-col .lam-hour-line:hover {
+	border-bottom-color: var(--interactive-accent);
+}
+
+.lam-modal-actions {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
+.lam-modal-action {
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.lam-modal-action:hover {
+	border-color: var(--interactive-accent);
+	background: none;
+}
+
+.lam-modal-danger:hover {
+	border-color: var(--text-error);
+	color: var(--text-error);
+}
+
+.lam-modal-notes {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.lam-modal-link {
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
 /* ---------------- code block ---------------- */
 
 /* Flat, like a list in the note: no frame, no fill. */

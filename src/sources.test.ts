@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { caldavKey, caldavKeyParts, dedupeEvents, isCalDavKey, newServerId, occursWithin } from "./sources";
+import {
+	caldavKey,
+	caldavKeyParts,
+	dedupeEvents,
+	isCalDavKey,
+	newServerId,
+	nonVaultSettings,
+	occursWithin,
+	ownSettings,
+	OWN_KEY,
+} from "./sources";
 import type { CalendarEvent, CalDavServer } from "./types";
 
 function event(overrides: Partial<CalendarEvent>): CalendarEvent {
@@ -47,6 +57,25 @@ describe("calendar keys", () => {
 	});
 });
 
+describe("the own calendar in the calendar list", () => {
+	it("is keyed `own`, and a vault poll carries it over with the server calendars", () => {
+		const stored = {
+			[OWN_KEY]: { color: "#111111", show: false },
+			"caldav:server-1:/khoa/personal/": { color: "#222222", show: true, name: "personal" },
+			"Calendar/A.ics": { color: "#333333", show: true },
+		};
+		expect(ownSettings(stored)).toEqual({ [OWN_KEY]: { color: "#111111", show: false } });
+		expect(nonVaultSettings(stored)).toEqual({
+			[OWN_KEY]: { color: "#111111", show: false },
+			"caldav:server-1:/khoa/personal/": { color: "#222222", show: true, name: "personal" },
+		});
+	});
+
+	it("has nothing to carry over before it has been seen", () => {
+		expect(ownSettings({ "Calendar/A.ics": { color: "#333333", show: true } })).toEqual({});
+	});
+});
+
 describe("dedupeEvents", () => {
 	it("shows one row per occurrence, preferring the CalDAV copy", () => {
 		const fromVault = event({ uid: "dentist@example.com", calendarPath: "Calendar/Personal.ics", color: "#4f7cff" });
@@ -70,6 +99,30 @@ describe("dedupeEvents", () => {
 		const first = event({ uid: "standup@example.com", start: "2026-01-05T09:00", end: "2026-01-05T09:15" });
 		const second = event({ uid: "standup@example.com", start: "2026-01-06T09:00", end: "2026-01-06T09:15" });
 		expect(dedupeEvents([first, second])).toHaveLength(2);
+	});
+
+	it("shows the own-calendar copy when the publish target is also ticked as a source", () => {
+		const fromServer = event({
+			uid: "dentist@example.com",
+			calendarPath: "caldav:server-1:/khoa/lam/",
+			calendarName: "Lam",
+			color: "#e0533d",
+			source: "caldav",
+		});
+		const own = event({
+			uid: "dentist@example.com",
+			calendarPath: "Calendar/lam/dentist.ics",
+			calendarName: "Lam",
+			color: "#2f9e6f",
+			source: "own",
+		});
+		const fromVault = event({ uid: "dentist@example.com", calendarPath: "Calendar/Personal.ics" });
+
+		// Listed worst-first on purpose: preference must not depend on order.
+		const merged = dedupeEvents([fromVault, fromServer, own]);
+		expect(merged).toHaveLength(1);
+		expect(merged[0].source).toBe("own");
+		expect(merged[0].color).toBe("#2f9e6f");
 	});
 
 	it("matches an occurrence moved by RECURRENCE-ID on its new start", () => {
