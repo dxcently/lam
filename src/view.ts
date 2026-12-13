@@ -15,10 +15,11 @@
  * the event-details modal, and the base ItemView that decides "narrow" by
  * measuring the container rather than by detecting a device.
  *
- * Lam's own calendar is the ONE thing it can change, so exactly one modal — the
- * own event's — grows Edit and Delete buttons, and both headers grow a "+". Every
- * event from anywhere else keeps the plain "read-only" line: the `.ics` files and
- * the server are only ever read.
+ * Lam can change two calendars: its own, and — since 0.6.0 — a server collection
+ * that granted write. That modal grows Edit and Delete buttons (or "Edit series" /
+ * "Delete series" for a recurring server event), and both headers grow a "+" so a
+ * new event can be created on either. Every other event keeps the plain
+ * "read-only" line: the exported `.ics` files are only ever read.
  */
 
 import { ItemView, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
@@ -71,9 +72,12 @@ export interface LamHost {
 	openPanel(): Promise<void>;
 	/** Open the "new event" form for Lam's own calendar, pre-filled from `seed`. */
 	createEvent(seed: EventSeed): void;
-	/** Open the edit form — only ever called for an own-calendar event. */
+	/**
+	 * Open the edit form — for an own-calendar event, or one on a server calendar
+	 * Lam may write. A server event with an `RRULE` is edited as a whole series.
+	 */
 	editEvent(event: CalendarEvent): void;
-	/** Delete one own-calendar event file. */
+	/** Delete one own event file, or one server resource (a whole series). */
 	deleteEvent(event: CalendarEvent): Promise<void>;
 }
 
@@ -432,11 +436,14 @@ export function renderDayMarks(
  * (`-webkit-line-clamp` in styles.css) with a "Show more" / "Show less" toggle
  * that only appears when there really is more. The body scrolls when it has to.
  *
- * Two things are conditional. An OWN-calendar event gets its linked notes as
- * real links, and **Edit** / **Delete** buttons (Delete asks first) — plus a note
- * saying it lives in the vault. Every other event keeps the faint
- * "Read-only · Lam does not edit events" line, because for every other event that
- * is still exactly true.
+ * Two things are conditional. An event Lam may change — an OWN-calendar event, or
+ * one on a server calendar whose privilege set granted write — gets its linked
+ * notes as real links and **Edit** / **Delete** buttons (Delete asks first), plus
+ * a line saying where a change goes. A recurring server event offers **Edit
+ * series** / **Delete series** instead, because this version does not edit a
+ * single occurrence; an occurrence that IS a `RECURRENCE-ID` override is shown
+ * read-only. Every other event keeps the faint "Read-only · Lam does not edit
+ * events" line, because for every other event that is still exactly true.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -475,12 +482,30 @@ class EventModal extends Modal {
 		const notes = this.event.notes ?? [];
 		if (notes.length > 0) this.renderNotes(contentEl, notes);
 
-		if (this.event.source === "own") {
+		const own = this.event.source === "own";
+		const writable = own || (this.event.source === "caldav" && this.writable());
+
+		if (this.event.source === "caldav" && this.event.recurrenceOverride === true) {
+			el(
+				contentEl,
+				"div",
+				"lam-modal-hint",
+				"One occurrence changed on its own · read-only here",
+			);
+		} else if (own) {
 			el(contentEl, "div", "lam-modal-hint", "Lam's own calendar · stored in the vault");
+			this.renderActions(contentEl);
+		} else if (writable) {
+			el(contentEl, "div", "lam-modal-hint", "On the server · changes are written back to it");
 			this.renderActions(contentEl);
 		} else {
 			el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
 		}
+	}
+
+	/** True when this event's server calendar granted Lam write at the last read. */
+	private writable(): boolean {
+		return this.host.settings.calendars[this.event.calendarPath]?.writable === true;
 	}
 
 	onClose(): void {
@@ -523,23 +548,33 @@ class EventModal extends Modal {
 	}
 
 	private renderActions(parent: HTMLElement): void {
+		// Only a server series gets the "series" wording: a deleting an own event
+		// file already removes the whole event, and its form refuses an RRULE.
+		const series = this.event.source === "caldav" && this.event.recurring === true;
+		const own = this.event.source === "own";
+		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;
+
 		const actions = el(parent, "div", "lam-modal-actions");
-		const edit = el(actions, "button", "lam-modal-action", "Edit");
+		const edit = el(actions, "button", "lam-modal-action", series ? "Edit series" : "Edit");
 		edit.type = "button";
 		edit.addEventListener("click", () => {
 			this.close();
 			this.host.editEvent(this.event);
 		});
 
-		const remove = el(actions, "button", "lam-modal-action lam-modal-danger", "Delete");
+		const remove = el(actions, "button", "lam-modal-action lam-modal-danger", series ? "Delete series" : "Delete");
 		remove.type = "button";
 		remove.addEventListener("click", () => {
 			this.close();
 			new ConfirmModal(
 				this.app,
-				"Delete this event?",
-				`“${this.event.title}” will be removed from Lam's own calendar. This cannot be undone.`,
-				"Delete",
+				series ? "Delete this series?" : "Delete this event?",
+				series
+					? `Every occurrence of “${this.event.title}” will be removed from ${where}. This cannot be undone.`
+					: own
+						? `“${this.event.title}” will be removed from Lam's own calendar. This cannot be undone.`
+						: `“${this.event.title}” will be deleted from ${where}. This cannot be undone.`,
+				series ? "Delete series" : "Delete",
 				() => void this.host.deleteEvent(this.event),
 			).open();
 		});

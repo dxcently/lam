@@ -1311,3 +1311,17 @@
 .lam-block-title {
 	color: var(--text-muted);
 }
+
+/* ---------------- settings: the read-only tag ---------------- */
+
+/*
+ * One faint word beside a server calendar's name, saying Lam may not write it.
+ * Faint rather than muted, and no fill or frame: it marks a fact, it is not a
+ * control.
+ */
+.lam-readonly-tag {
+	margin-left: var(--size-4-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}

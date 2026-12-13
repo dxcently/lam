@@ -27,17 +27,26 @@
  * Both read the same event index and the same task index (`getEventIndex` /
  * `getTaskIndex`), so they cannot disagree about a day.
  *
- * ONE calendar is Lam's own (`own.ts`): a folder of one `.ics` file per event
- * under `<calendar folder>/lam`, which Lam creates, edits and deletes — and the
- * only events it can. Every other calendar stays read-only: the exported `.ics`
- * files and every server collection are only ever read. Optionally the own folder
- * is mirrored one-way to one CalDAV collection (`publish.ts`), which is the one
- * write Lam ever sends to a server, and it only ever replaces or removes
- * resources whose UID it published itself.
+ * Lam can change events in exactly two places:
+ *
+ *  - its OWN calendar (`own.ts`): a folder of one `.ics` file per event under
+ *    `<calendar folder>/lam`, which Lam creates, edits and deletes;
+ *  - a SERVER calendar whose collection grants `write`/`write-content` in its
+ *    `DAV:current-user-privilege-set` (0.6.0). The privilege set is read at every
+ *    Discover and every refresh; missing privilege information means read-only,
+ *    and the collection the own calendar is published to is excluded because it
+ *    is Lam's own mirror. An edit starts from the resource's fetched text (href,
+ *    etag and body kept in memory per resource) and is `PUT` back with
+ *    `If-Match`, so a `412` never overwrites a change made elsewhere.
+ *
+ * Every other calendar stays read-only: the exported `.ics` files and every
+ * collection Lam may not write are only ever read. Optionally the own folder is
+ * mirrored one-way to one CalDAV collection (`publish.ts`).
  *
  * data.json holds settings, the cached server occurrences and the published-event
  * hashes — never a password. Each password lives in Obsidian's secret storage;
- * data.json only keeps the name of that secret (`secretId`).
+ * data.json only keeps the name of that secret (`secretId`). The raw iCalendar of
+ * each server resource is kept in memory only, for the session.
  */
 
 import {
@@ -50,9 +59,30 @@ import {
 	type SecretStorage,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { deleteCalendarObject, fetchCalendarIcs, putCalendarObject } from "./caldav";
+import {
+	deleteCalendarObject,
+	fetchCalendarObjects,
+	fetchCalendarWritable,
+	putCalendarObject,
+	sendRequest,
+	type CalendarResource,
+	type DiscoveredCalendar,
+} from "./caldav";
+import {
+	createEventRequest,
+	deleteEventRequest,
+	updateEventRequest,
+	writeOutcome,
+	type HttpRequest,
+} from "./caldavWrite";
 import { addDays, addMonths, diffDays, firstOfMonth, formatLocalDateTime, lastOfMonth, monthKey, pad2, parseLocalDateTime, todayYmd } from "./dates";
-import { EventFormModal, type OwnCalendarHost } from "./eventForm";
+import {
+	EventFormModal,
+	type CalendarChoice,
+	type FormTarget,
+	type OwnCalendarHost,
+	type SaveOutcome,
+} from "./eventForm";
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
@@ -75,6 +105,7 @@ import {
 	ownFolderFrom,
 	parseOwnEvent,
 	renameNoteInIcs,
+	updateEventInCalendar,
 	updateEventIcs,
 	type OwnEventDraft,
 } from "./own";
@@ -83,6 +114,7 @@ import { publishDiff, type LocalEvent } from "./publish";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
 import { LamSidebarView } from "./sidebar";
 import {
+	caldavKey,
 	caldavKeyParts,
 	dedupeEvents,
 	newServerId,
@@ -146,6 +178,19 @@ interface OwnFile {
 	draft: OwnEventDraft | null;
 }
 
+/**
+ * One calendar object on a server as the last fetch returned it: the href an
+ * edit or delete is sent to, the etag that guards it, the body an edit starts
+ * from (kept verbatim, so `VTIMEZONE`, `VALARM` and unknown properties survive),
+ * and the note links it carries. Keyed by the event's UID.
+ */
+interface ServerResource {
+	href: string;
+	etag: string;
+	data: string;
+	notes: string[];
+}
+
 /** The slice of the Tasks plugin's API this plugin uses. */
 interface TasksApi {
 	executeToggleTaskDoneCommand(line: string, path: string): string;
@@ -164,6 +209,22 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	private readonly calendars = new Map<string, CalendarFile>();
 	/** Lam's own event files, keyed by vault path. */
 	private readonly ownFiles = new Map<string, OwnFile>();
+	/**
+	 * Every fetched server resource, per calendar key then UID — the href, etag
+	 * and body a write needs. Memory only: data.json keeps occurrences, never
+	 * response bodies.
+	 */
+	private readonly serverResources = new Map<string, Map<string, ServerResource>>();
+	/**
+	 * Calendars a write was refused on (401/403). They stay read-only until the
+	 * next Discover, even if a later privilege read would allow a write.
+	 */
+	private readonly writeDenied = new Set<string>();
+	/**
+	 * Note renames whose server-side `PUT` failed. Retried after the next refresh,
+	 * which carries fresh bodies — a rename in the vault is never blocked by it.
+	 */
+	private pendingNoteRenames: { oldPath: string; newPath: string }[] = [];
 	private rebuildTimer: number | null = null;
 	private syncTimer: number | null = null;
 	private publishTimer: number | null = null;
@@ -318,6 +379,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					color: typeof entry.color === "string" && entry.color !== "" ? entry.color : paletteColor(0),
 					show: entry.show !== false,
 					...(typeof entry.name === "string" && entry.name !== "" ? { name: entry.name } : {}),
+					// Absent means "not known to be writable", which is read-only:
+					// the next Discover or refresh reads the real privilege set.
+					...(entry.writable === true ? { writable: true } : {}),
 				};
 			}
 		}
@@ -333,6 +397,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			publishServer: typeof stored.publishServer === "string" ? stored.publishServer.trim() : "",
 			publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
 			published: readPublished(stored.published),
+			lastEventCalendar:
+				typeof stored.lastEventCalendar === "string" ? stored.lastEventCalendar.trim() : "",
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -550,8 +616,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 		this.fetching = true;
 		this.lastServerAttempt = { window: `${window.from}..${window.to}`, at: Date.now() };
-		const start = new Date(`${window.from}T00:00:00`);
-		const end = new Date(`${window.to}T23:59:59`);
 
 		let changed = false;
 		let failures = 0;
@@ -580,28 +644,19 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 						}
 						continue;
 					}
-					try {
-						const ics = await fetchCalendarIcs(
-							server.url,
-							server.username,
-							password,
-							parts.path,
-							start,
-							end,
-						);
-						// The same ical.js path as a vault file: REPORT bodies become
-						// exactly the occurrences a `.ics` file would produce.
-						const calendar = IcsCalendar.parse(ics);
-						const events = calendar ? calendar.occurrences(window.from, window.to) : [];
-						if (this.rememberFetch(key, window, events)) changed = true;
-						this.lastSyncAt = Date.now();
-					} catch (error) {
+					const result = await this.loadCalendar(key, server, password, parts.path, window);
+					if (result.ok) this.lastSyncAt = Date.now();
+					else {
 						failures++;
-						console.error("Lam: calendar fetch failed", key, error);
-						if (announce) new Notice(`Lam: ${label} — ${message(error)}`);
+						if (announce) new Notice(`Lam: ${label} — ${result.error}`);
 					}
+					if (result.changed) changed = true;
 				}
 			}
+
+			// A rename whose PUT failed is retried here, against the bodies the
+			// refresh just fetched — it never held the rename in the vault back.
+			if (await this.retryNoteRenames()) changed = true;
 
 			this.offline = failures > 0;
 			if (changed) await this.saveData(this.settings);
@@ -639,6 +694,192 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			events,
 		};
 		return true;
+	}
+
+	/* ---------------- server resources and privileges ---------------- */
+
+	/**
+	 * Fetch ONE server calendar into the cache and into the in-memory resources.
+	 *
+	 * The occurrences take the same `ical.js` path a vault file does — a REPORT
+	 * body becomes exactly the occurrences a `.ics` file would produce — and each
+	 * object's href, etag and verbatim body are kept, because that is what an edit
+	 * or a delete needs (`If-Match: <etag>` against the resource's own href).
+	 * The collection's privilege set is re-read here too, so a calendar that
+	 * gained or lost write access since the last Discover is noticed on its normal
+	 * refresh. Returns whether the cache changed, and what failed.
+	 */
+	private async loadCalendar(
+		key: string,
+		server: CalDavServer,
+		password: string,
+		path: string,
+		window: { from: string; to: string },
+	): Promise<{ ok: boolean; changed: boolean; error: string }> {
+		const start = new Date(`${window.from}T00:00:00`);
+		const end = new Date(`${window.to}T23:59:59`);
+		try {
+			const { ics, resources } = await fetchCalendarObjects(
+				server.url,
+				server.username,
+				password,
+				path,
+				start,
+				end,
+			);
+			const calendar = IcsCalendar.parse(ics);
+			const events = calendar ? calendar.occurrences(window.from, window.to) : [];
+			const changed = this.rememberFetch(key, window, events);
+			this.indexResources(key, resources);
+			await this.readPrivileges(key);
+			return { ok: true, changed, error: "" };
+		} catch (error) {
+			console.error("Lam: calendar fetch failed", key, error);
+			return { ok: false, changed: false, error: message(error) };
+		}
+	}
+
+	/** Replace one calendar's resource index from a fetched reply. */
+	private indexResources(key: string, resources: readonly CalendarResource[]): void {
+		const map = new Map<string, ServerResource>();
+		for (const resource of resources) {
+			const draft = parseOwnEvent(resource.data);
+			const uid = draft?.uid ?? "";
+			if (uid === "") continue;
+			map.set(uid, {
+				href: resource.href,
+				etag: resource.etag,
+				data: resource.data,
+				notes: draft?.notes ?? [],
+			});
+		}
+		this.serverResources.set(key, map);
+	}
+
+	/**
+	 * The resource behind one event UID. A fresh session has no resources until
+	 * its first fetch, and a window may not have covered the event, so a miss
+	 * refetches that one calendar before giving up.
+	 */
+	private async ensureResource(key: string, uid: string): Promise<ServerResource | null> {
+		const known = this.serverResources.get(key)?.get(uid);
+		if (known) return known;
+		await this.refreshServerCalendar(key);
+		return this.serverResources.get(key)?.get(uid) ?? null;
+	}
+
+	/**
+	 * Re-read a collection's privilege set and remember whether Lam may write it.
+	 * A privilege read that fails — or that the server refuses — is read-only;
+	 * and a calendar a write was refused on stays read-only until the next
+	 * Discover (`writeDenied`), whatever a later read says.
+	 */
+	private async readPrivileges(key: string): Promise<void> {
+		const target = this.serverFor(key);
+		if (!target) return;
+		let writable = false;
+		try {
+			writable = await fetchCalendarWritable(
+				target.server.url,
+				target.server.username,
+				target.password,
+				target.path,
+			);
+		} catch (error) {
+			console.warn("Lam: could not read a calendar's privilege set", key, error);
+		}
+		const next = this.writeDenied.has(key) ? false : writable;
+		const settings = this.settings.calendars[key];
+		if (!settings || settings.writable === next) return;
+		this.settings.calendars[key] = { ...settings, writable: next };
+		await this.saveSettings();
+	}
+
+	/** The server, collection and password behind a `caldav:` key; `null` when unusable. */
+	private serverFor(key: string): { server: CalDavServer; path: string; password: string } | null {
+		const parts = caldavKeyParts(key);
+		if (!parts) return null;
+		const server = this.settings.servers.find((item) => item.id === parts.serverId);
+		if (!server) return null;
+		const password = this.serverPassword(server);
+		return password === null ? null : { server, path: parts.path, password };
+	}
+
+	/**
+	 * Refetch ONE server calendar right away — what a successful write does, so
+	 * the view shows the change without waiting for the interval — and refresh the
+	 * in-memory resources with it.
+	 */
+	async refreshServerCalendar(key: string): Promise<void> {
+		const target = this.serverFor(key);
+		if (!target) return;
+		const result = await this.loadCalendar(key, target.server, target.password, target.path, this.fetchWindow(this.lastRange));
+		if (!result.ok) return;
+		if (result.changed) await this.saveData(this.settings);
+		this.invalidateEvents();
+		this.renderViews();
+	}
+
+	/**
+	 * LamSettingTab: a Discover run's result. Every calendar of that server that
+	 * Lam is already tracking takes the privilege set it just read, and the
+	 * "refused" mark is cleared — a Discover is what re-opens a calendar a write
+	 * was refused on.
+	 */
+	async applyDiscovery(serverId: string, found: readonly DiscoveredCalendar[]): Promise<void> {
+		const byPath = new Map(found.map((calendar) => [calendar.path, calendar]));
+		let changed = false;
+		for (const [key, settings] of Object.entries(this.settings.calendars)) {
+			const parts = caldavKeyParts(key);
+			if (!parts || parts.serverId !== serverId) continue;
+			this.writeDenied.delete(key);
+			const calendar = byPath.get(parts.path);
+			if (!calendar) continue;
+			const name = settings.name || calendar.name;
+			if (settings.writable === calendar.writable && settings.name === name) continue;
+			this.settings.calendars[key] = { ...settings, name, writable: calendar.writable };
+			changed = true;
+		}
+		if (changed) await this.saveSettings();
+		this.renderViews();
+	}
+
+	/**
+	 * The calendars a NEW event may go to: the own one first — always, and it is
+	 * in the vault — then every server calendar whose privilege set granted write.
+	 * The publish target is left out: that collection is Lam's own mirror, never a
+	 * place to edit.
+	 */
+	eventCalendars(): CalendarChoice[] {
+		const choices: CalendarChoice[] = [{ key: OWN_KEY, name: `${OWN_CALENDAR_NAME} (vault)` }];
+		const publishKey = this.publishKey();
+		const server: CalendarChoice[] = [];
+		for (const [key, settings] of Object.entries(this.settings.calendars)) {
+			const parts = caldavKeyParts(key);
+			if (!parts || settings.writable !== true || key === publishKey) continue;
+			const name = settings.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path;
+			server.push({ key, name });
+		}
+		server.sort((a, b) => a.name.localeCompare(b.name));
+		return [...choices, ...server];
+	}
+
+	/** The calendar the last event was created on; "" before the first one. */
+	lastCalendarKey(): string {
+		return this.settings.lastEventCalendar;
+	}
+
+	/** Remember the calendar an event was created on, so the next form starts there. */
+	async rememberCalendar(key: string): Promise<void> {
+		if (key === "" || key === this.settings.lastEventCalendar) return;
+		this.settings.lastEventCalendar = key;
+		await this.saveData(this.settings);
+	}
+
+	/** The `caldav:` key of the publish-target collection, or "" when unset. */
+	publishKey(): string {
+		const { publishServer, publishPath } = this.settings;
+		return publishServer !== "" && publishPath !== "" ? caldavKey(publishServer, publishPath) : "";
 	}
 
 	/* ---------------- calendar files ---------------- */
@@ -797,6 +1038,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 						color: own?.color ?? paletteColor(0),
 						source: "own",
 						notes,
+						recurring: occurrence.recurring,
+						recurrenceOverride: occurrence.override,
 					});
 				}
 			}
@@ -808,6 +1051,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			const settings = this.settings.calendars[key];
 			if (!settings || settings.show === false) continue;
 			const name = settings.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path;
+			const resources = this.serverResources.get(key);
 			for (const occurrence of entry.events) {
 				if (!occursWithin(occurrence, from, to)) continue;
 				out.push({
@@ -822,6 +1066,11 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					calendarName: name,
 					color: settings.color,
 					source: "caldav",
+					// Note links live in the resource's own text, which is in memory
+					// for this calendar; a calendar Lam may not write gets none.
+					...(settings.writable === true ? { notes: resources?.get(occurrence.uid)?.notes ?? [] } : {}),
+					recurring: occurrence.recurring,
+					recurrenceOverride: occurrence.override,
 				});
 			}
 		}
@@ -939,21 +1188,77 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		new EventFormModal(this, this.newDraft(seed)).open();
 	}
 
-	/** LamHost: the Edit button in an own event's details. */
+	/**
+	 * LamHost: the Edit button in an event's details. An own event is read back
+	 * from its file; a server event is edited from the resource's fetched body, so
+	 * everything Lam does not manage survives (a recurring series is edited at its
+	 * master, with the RRULE kept).
+	 */
 	editEvent(event: CalendarEvent): void {
-		if (event.source !== "own") return;
-		void this.readOwnDraft(event.calendarPath).then((draft) => {
-			if (!draft) {
-				new Notice("Lam: could not read that event's file.");
-				return;
-			}
-			new EventFormModal(this, draft, event.calendarPath).open();
-		});
+		if (event.source === "own") {
+			void this.readOwnDraft(event.calendarPath).then((draft) => {
+				if (!draft) {
+					new Notice("Lam: could not read that event's file.");
+					return;
+				}
+				new EventFormModal(this, draft, { kind: "own", path: event.calendarPath }).open();
+			});
+			return;
+		}
+		if (event.source !== "caldav") return;
+		if (event.recurrenceOverride === true) {
+			new Notice("Lam: that is one changed occurrence of a series — it is read-only.");
+			return;
+		}
+		void this.openServerEventForm(event.calendarPath, event.uid);
+	}
+
+	/** Read a server resource and open the form on it. */
+	private async openServerEventForm(key: string, uid: string): Promise<void> {
+		// The publish target is Lam's own mirror: never edited in place.
+		if (this.settings.calendars[key]?.writable !== true || key === this.publishKey()) return;
+		const resource = await this.ensureResource(key, uid);
+		const draft = resource ? parseOwnEvent(resource.data) : null;
+		if (!resource || !draft) {
+			new Notice("Lam: could not read that event from the server.");
+			return;
+		}
+		new EventFormModal(this, draft, { kind: "server", calendarKey: key, uid }, key).open();
 	}
 
 	/** LamHost: the Delete button, after the modal asked for confirmation. */
 	async deleteEvent(event: CalendarEvent): Promise<void> {
-		if (event.source !== "own") return;
+		if (event.source === "own") {
+			await this.deleteOwnEvent(event);
+			return;
+		}
+		if (event.source !== "caldav") return;
+		const target = this.serverFor(event.calendarPath);
+		if (!target) {
+			new Notice("Lam: that calendar is not connected — check its server and password.");
+			return;
+		}
+		const resource = await this.ensureResource(event.calendarPath, event.uid);
+		if (!resource) {
+			new Notice("Lam: could not find that event on the server.");
+			await this.refreshServerCalendar(event.calendarPath);
+			return;
+		}
+		// Deleting the resource removes every occurrence of a series, which is what
+		// the modal's "Delete series" confirmation says.
+		const request = deleteEventRequest(
+			target.server.url,
+			resource.href,
+			resource.etag,
+			target.server.username,
+			target.password,
+		);
+		// No UID: a conflict must not reopen a form for an event that is gone.
+		await this.sendWrite(request, event.calendarPath, null, "Deleting the event");
+	}
+
+	/** Delete one own event file (the user's trash setting decides if it is recoverable). */
+	private async deleteOwnEvent(event: CalendarEvent): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(event.calendarPath);
 		if (!(file instanceof TFile)) {
 			new Notice("Lam: that event is already gone.");
@@ -961,7 +1266,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			return;
 		}
 		try {
-			// The user's own trash setting decides whether this is recoverable.
 			const trash = this.app.fileManager.trashFile;
 			if (typeof trash === "function") await trash.call(this.app.fileManager, file);
 			else await this.app.vault.delete(file);
@@ -974,27 +1278,137 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	}
 
 	/**
-	 * OwnCalendarHost: write one draft. A new event becomes `<uid>.ics`; an edit
-	 * rewrites the existing file in place, keeping every property Lam does not
-	 * manage (see `updateEventIcs`).
+	 * OwnCalendarHost: write one draft to the own calendar folder. A new event
+	 * becomes `<uid>.ics`; an edit rewrites the existing file in place, keeping
+	 * every property Lam does not manage (see `updateEventIcs`).
 	 */
-	async saveOwnEvent(draft: OwnEventDraft, existingPath: string | null): Promise<void> {
+	async saveOwnEvent(draft: OwnEventDraft, existing: FormTarget | null): Promise<void> {
 		const folder = this.ownFolderPath();
 		await this.ensureFolder(folder);
-		const path = existingPath ?? ownEventPath(folder, draft.uid);
+		const path = existing !== null && existing.kind === "own" ? existing.path : ownEventPath(folder, draft.uid);
 
-		let existing: string | null = null;
+		let source: string | null = null;
 		try {
-			existing = await this.app.vault.adapter.read(path);
+			source = await this.app.vault.adapter.read(path);
 		} catch {
-			existing = null;
+			source = null;
 		}
 		const body =
-			existing === null ? createEventIcs(draft, this.vaultName()) : updateEventIcs(existing, draft, this.vaultName());
+			source === null ? createEventIcs(draft, this.vaultName()) : updateEventIcs(source, draft, this.vaultName());
 
 		await this.app.vault.adapter.write(path, body);
 		await this.syncCalendars(true);
 		this.schedulePublish();
+	}
+
+	/* ---------------- writing server calendars ---------------- */
+
+	/**
+	 * OwnCalendarHost: write one draft to a server collection — the other calendar
+	 * Lam may edit. A new event is `PUT <collection>/<uid>.ics` with a fresh UID
+	 * and `If-None-Match: *`; an edit starts from the resource's own fetched text,
+	 * changes only the managed fields and `PUT`s it back with `If-Match`.
+	 */
+	async saveServerEvent(draft: OwnEventDraft, calendarKey: string, uid: string | null): Promise<SaveOutcome> {
+		if (calendarKey === this.publishKey()) {
+			new Notice("Lam: that collection is Lam's own mirror — edit the event in the vault calendar instead.");
+			return "failed";
+		}
+		if (this.settings.calendars[calendarKey]?.writable !== true) {
+			new Notice("Lam: that calendar is read-only — the server did not grant write access.");
+			return "failed";
+		}
+		const target = this.serverFor(calendarKey);
+		if (!target) {
+			new Notice("Lam: that calendar is not connected — check its server and password.");
+			return "failed";
+		}
+
+		if (uid === null) {
+			const created: OwnEventDraft = { ...draft, uid: draft.uid || newUid(), notes: [...draft.notes] };
+			const request = createEventRequest(
+				target.server.url,
+				target.path,
+				created.uid,
+				createEventIcs(created, this.vaultName()),
+				target.server.username,
+				target.password,
+			);
+			return this.sendWrite(request, calendarKey, null, "Creating the event");
+		}
+
+		const resource = await this.ensureResource(calendarKey, uid);
+		if (!resource) {
+			new Notice("Lam: could not find that event on the server.");
+			return "failed";
+		}
+		const body = updateEventInCalendar(resource.data, draft, this.vaultName());
+		if (body === null) {
+			new Notice("Lam: that event is not readable iCalendar — nothing was changed.");
+			return "failed";
+		}
+		const request = updateEventRequest(
+			target.server.url,
+			resource.href,
+			body,
+			resource.etag,
+			target.server.username,
+			target.password,
+		);
+		return this.sendWrite(request, calendarKey, uid, "Saving the event");
+	}
+
+	/**
+	 * Send one write and behave the same way whatever comes back:
+	 *
+	 *  - success refetches that one calendar at once, so the view shows the change
+	 *    without waiting for the interval;
+	 *  - `412` means the event changed elsewhere: refetch, say so, and reopen the
+	 *    fresh version (an edit), never overwrite it;
+	 *  - `401`/`403` marks the calendar read-only until the next Discover;
+	 *  - anything else only says so — nothing local changes on a failure.
+	 */
+	private async sendWrite(
+		request: HttpRequest,
+		key: string,
+		uid: string | null,
+		what: string,
+	): Promise<SaveOutcome> {
+		let status: number;
+		try {
+			status = (await sendRequest(request)).status;
+		} catch (error) {
+			new Notice(`Lam: could not reach the server — ${message(error)}`);
+			return "failed";
+		}
+
+		const outcome = writeOutcome(status, what);
+		if (outcome.ok) {
+			await this.refreshServerCalendar(key);
+			return "saved";
+		}
+
+		new Notice(outcome.notice);
+		if (outcome.kind === "conflict") {
+			await this.refreshServerCalendar(key);
+			// An edit reopens on the fresh version; a create or a delete has no
+			// version to reopen, so its form stays as it is with nothing written.
+			if (uid === null) return "failed";
+			await this.openServerEventForm(key, uid);
+			return "conflict";
+		}
+		if (outcome.kind === "forbidden") await this.markReadOnly(key);
+		return "failed";
+	}
+
+	/** A refused write turns the calendar read-only until the next Discover. */
+	private async markReadOnly(key: string): Promise<void> {
+		this.writeDenied.add(key);
+		const settings = this.settings.calendars[key];
+		if (!settings || settings.writable === false) return;
+		this.settings.calendars[key] = { ...settings, writable: false };
+		await this.saveSettings();
+		this.renderViews();
 	}
 
 	/** Create the own folder when it is missing. */
@@ -1011,9 +1425,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		}
 	}
 
-	/** Rewrite every own event that links to a note (or folder) that moved. */
+	/**
+	 * Rewrite every event that links to a note (or folder) that moved, in both
+	 * calendars Lam may write. The vault files are rewritten in place; a server
+	 * event is `PUT` back with `If-Match`, and if that fails the rename is queued
+	 * and retried after the next refresh — a rename in the vault is never blocked
+	 * by a server.
+	 */
 	private async updateLinkedNotes(oldPath: string, newPath: string): Promise<void> {
-		if (this.ownFiles.size === 0) return;
 		let changed = false;
 		for (const [path, file] of this.ownFiles) {
 			const next = renameNoteInIcs(file.source, oldPath, newPath, this.vaultName());
@@ -1025,9 +1444,90 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 				console.error("Lam: could not follow a moved note", path, error);
 			}
 		}
-		if (!changed) return;
-		await this.syncCalendars(true);
-		this.schedulePublish();
+		if (changed) {
+			await this.syncCalendars(true);
+			this.schedulePublish();
+		}
+
+		const result = await this.renameNotesOnServers(oldPath, newPath);
+		// A failure is retried after the next refresh, which carries fresh bodies;
+		// the rename in the vault has already happened either way.
+		if (result.failed) this.pendingNoteRenames.push({ oldPath, newPath });
+	}
+
+	/** Follow one note rename on every fetched server resource. */
+	private async renameNotesOnServers(
+		oldPath: string,
+		newPath: string,
+	): Promise<{ failed: boolean; changed: boolean }> {
+		let failed = false;
+		let changed = false;
+		for (const [key, resources] of this.serverResources) {
+			const target = this.serverFor(key);
+			if (!target) continue;
+			for (const [uid, resource] of resources) {
+				const next = renameNoteInIcs(resource.data, oldPath, newPath, this.vaultName());
+				if (next === null) continue;
+				const reply = await this.putResource(target, resource, next);
+				if (!reply.ok) {
+					failed = true;
+					continue;
+				}
+				resources.set(uid, {
+					...resource,
+					data: next,
+					etag: reply.etag || resource.etag,
+					notes: parseOwnEvent(next)?.notes ?? [],
+				});
+				changed = true;
+			}
+		}
+		if (changed) {
+			this.invalidateEvents();
+			this.renderViews();
+		}
+		return { failed, changed };
+	}
+
+	/**
+	 * Retry note renames whose PUT failed, against the bodies a refresh just
+	 * fetched. Runs as part of a refresh round; returns true when something was
+	 * written. A failure is queued again for the next round.
+	 */
+	private async retryNoteRenames(): Promise<boolean> {
+		if (this.pendingNoteRenames.length === 0) return false;
+		const queue = this.pendingNoteRenames;
+		this.pendingNoteRenames = [];
+		let changed = false;
+		for (const pair of queue) {
+			const result = await this.renameNotesOnServers(pair.oldPath, pair.newPath);
+			if (result.failed) this.pendingNoteRenames.push(pair);
+			if (result.changed) changed = true;
+		}
+		return changed;
+	}
+
+	/** `PUT` one resource body back, guarded by its etag. Never throws on a status. */
+	private async putResource(
+		target: { server: CalDavServer; password: string },
+		resource: ServerResource,
+		body: string,
+	): Promise<{ ok: boolean; etag: string }> {
+		const request = updateEventRequest(
+			target.server.url,
+			resource.href,
+			body,
+			resource.etag,
+			target.server.username,
+			target.password,
+		);
+		try {
+			const reply = await sendRequest(request);
+			return { ok: writeOutcome(reply.status, "Saving the event").ok, etag: reply.etag };
+		} catch (error) {
+			console.error("Lam: could not follow a moved note on the server", resource.href, error);
+			return { ok: false, etag: "" };
+		}
 	}
 
 	/* ---------------- publishing the own calendar (one-way) ---------------- */

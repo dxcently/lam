@@ -12,9 +12,10 @@
  * The groups are "Sources" (the vault folder, then a row per .ics file), "Own
  * calendar" (the one calendar Lam writes — its folder, its row in the list, and
  * the optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
- * stays the default source; servers are OPTIONAL and each is a group of its own)
- * and "Tasks" (how vault tasks are placed). Long explanations live in the README,
- * not under the rows.
+ * stays the default source; servers are OPTIONAL and each is a group of its own,
+ * and a collection whose privilege set does not grant write carries a faint
+ * "read-only" tag) and "Tasks" (how vault tasks are placed). Long explanations
+ * live in the README, not under the rows.
  *
  * The password is the one thing that must never land in data.json: it lives in
  * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
@@ -56,11 +57,22 @@ export const DEFAULT_SETTINGS: LamData = {
 	publishServer: "",
 	publishPath: "",
 	published: {},
+	lastEventCalendar: "",
 	weekStartsMonday: true,
 	showDone: false,
 	overdueOnToday: true,
 	excludedFolders: [],
 };
+
+/** One collection as the settings list shows it, with what discovery learned. */
+interface CalendarRow {
+	path: string;
+	name: string;
+	color: string;
+	components: string[];
+	/** True when the collection's privilege set granted write at the last read. */
+	writable: boolean;
+}
 
 /**
  * A secret *reference*, not a password: secret names are lowercase alphanumeric
@@ -580,6 +592,10 @@ export class LamSettingTab extends PluginSettingTab {
 									server.owner,
 								);
 								this.discovered.set(server.id, calendars);
+								// The privilege set each collection reported decides
+								// whether Lam may edit events there, so a Discover is
+								// also what re-opens a calendar a write was refused on.
+								await this.plugin.applyDiscovery(server.id, calendars);
 								new Notice(
 									calendars.length === 0
 										? "Lam: no calendars found under that principal."
@@ -607,6 +623,14 @@ export class LamSettingTab extends PluginSettingTab {
 					.setDesc(
 						`${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`,
 					);
+
+				// The collection's privilege set decides whether Lam may edit its
+				// events; a missing one is read as read-only, so the tag is honest.
+				// The publish target is excluded from editing anyway, so it gets the
+				// tag only from its own row below.
+				if (!row.writable && key !== this.publishKey()) {
+					setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
+				}
 
 				// The publish target is a MIRROR of the own calendar: reading it back in
 				// would show every own event twice, so it is not offered as a source.
@@ -640,6 +664,7 @@ export class LamSettingTab extends PluginSettingTab {
 									color: known?.color || row.color || this.nextPaletteColor(),
 									show: true,
 									name: row.name,
+									writable: row.writable,
 								};
 							} else {
 								delete this.plugin.settings.calendars[key];
@@ -725,17 +750,15 @@ export class LamSettingTab extends PluginSettingTab {
 	 * with the ones already ticked (so a closed settings tab does not hide a
 	 * calendar that is still on the agenda).
 	 */
-	private calendarRows(
-		server: CalDavServer,
-		found: readonly DiscoveredCalendar[],
-	): { path: string; name: string; color: string; components: string[] }[] {
-		const rows = new Map<string, { path: string; name: string; color: string; components: string[] }>();
+	private calendarRows(server: CalDavServer, found: readonly DiscoveredCalendar[]): CalendarRow[] {
+		const rows = new Map<string, CalendarRow>();
 		for (const calendar of found) {
 			rows.set(calendar.path, {
 				path: calendar.path,
 				name: calendar.name,
 				color: calendar.color,
 				components: calendar.components,
+				writable: calendar.writable,
 			});
 		}
 		for (const [key, value] of Object.entries(this.plugin.settings.calendars)) {
@@ -748,6 +771,9 @@ export class LamSettingTab extends PluginSettingTab {
 				name: value.name || path.replace(/\/+$/, "").split("/").pop() || path,
 				color: value.color,
 				components: [],
+				// A calendar already ticked from an earlier session keeps what the
+				// last Discover or refresh learned; absent means read-only.
+				writable: value.writable === true,
 			});
 		}
 		return Array.from(rows.values()).sort((a, b) => a.name.localeCompare(b.name));
