@@ -24,15 +24,27 @@
  * into the mobile navbar): arrows and the range on the left, the view switcher
  * as a compact segmented control and the Today/reload icons on the right — and
  * every grid is flat: hairlines between days, no fills.
+ *
+ * Since 0.6.1 the `ics` extension is registered to this view, so opening a
+ * calendar file — from the file explorer, the quick switcher or a link — opens
+ * this panel. It reads the file itself (`openFile.ts` decides what the path
+ * means) and, for a calendar file or any other `.ics`, holds a TEMPORARY
+ * view-level filter: only that calendar's events, no tasks, and a chip in the
+ * header to clear it. The filter never writes a show/hide toggle — a calendar
+ * hidden in settings is still shown while filtered — and it is dropped when the
+ * panel closes. One event of Lam's own calendar instead opens the panel on that
+ * event's day with its details modal. Opening the panel the normal way (ribbon,
+ * command, sidebar button) still has no file and no filter at all.
  */
 
-import { WorkspaceLeaf } from "obsidian";
+import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
 	addMonths,
 	dayLabel,
 	firstOfMonth,
 	formatTime,
+	isValidYmd,
 	longDayLabel,
 	monthGrid,
 	monthKey,
@@ -41,9 +53,13 @@ import {
 	todayYmd,
 	weekdayHeaders,
 } from "./dates";
-import { daySlice, layoutDay, type EventIndex, type PlacedSegment } from "./model";
+import { IcsCalendar } from "./ics";
+import { paletteColor } from "./icsFiles";
+import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
+import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
+import { ownFolderFrom, parseOwnEvent } from "./own";
 import { isDone } from "./tasks";
-import type { TaskInstance, ViewMode } from "./types";
+import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
 	HOUR_HEIGHT,
 	LamViewBase,
@@ -78,11 +94,31 @@ const MONTH_CHIPS = 3;
 /** A horizontal drag shorter than this does not count as a swipe. */
 const SWIPE_MIN = 40;
 
+/**
+ * What a filtered panel returns for tasks: nothing. A shared empty map, so the
+ * render path never builds one per call.
+ */
+const EMPTY_TASKS: Map<string, TaskInstance[]> = new Map();
+
 export class LamPanelView extends LamViewBase {
 	mode: ViewMode = "month";
 	anchor: string = todayYmd();
 	private selectedDay: string | null = null;
 	private detailEl: HTMLElement | null = null;
+	/**
+	 * The temporary, view-level filter set by opening an `.ics` file: only this
+	 * calendar's events are drawn, tasks are hidden, and the header shows a chip
+	 * to clear it. Never written to settings, and cleared when the panel closes.
+	 */
+	private filter: { path: string; name: string } | null = null;
+	/**
+	 * The filter's file, parsed for this session. It is what makes a calendar
+	 * hidden in settings, or one outside the calendar folder, still showable
+	 * without adding anything to the settings.
+	 */
+	private session: SessionCalendar | null = null;
+	/** The filtered index for one window, rebuilt when the window or file changes. */
+	private filterCache: { base: EventIndex; path: string; index: EventIndex } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
@@ -98,6 +134,135 @@ export class LamPanelView extends LamViewBase {
 
 	getIcon(): string {
 		return "calendar-days";
+	}
+
+	/* ---------------- opened from a file ---------------- */
+
+	/**
+	 * Obsidian hands a file to a view through the view's state: opening a `.ics`
+	 * file — from the file explorer, the quick switcher, or a link — calls this
+	 * with `state.file`, because the `ics` extension is registered to this view
+	 * type. `openFile.ts` decides what that path means.
+	 *
+	 * This view is deliberately NOT a `FileView`: it owns no file, keeps none in
+	 * its state, and opening the panel the normal way (ribbon, command, sidebar
+	 * button) carries no file at all — `setState` is simply never called with one.
+	 */
+	async setState(state: any, result: ViewStateResult): Promise<void> {
+		await super.setState(state, result);
+		const path = typeof state?.file === "string" ? state.file : null;
+		if (!path) return;
+		// Obsidian opened this file into a leaf of its own. A full calendar that is
+		// already open somewhere else would make that a second panel, so it is
+		// dropped instead: exactly one panel is left, the one the file opened into.
+		const sibling = this.siblingPanel();
+		if (sibling) {
+			// Detached once this state has settled, never while a leaf is being set up.
+			const leaf = sibling.leaf;
+			window.setTimeout(() => leaf.detach(), 0);
+		}
+		await this.openIcsFile(path);
+	}
+
+	/** Another full-calendar tab in this workspace, when there is one. */
+	private siblingPanel(): LamPanelView | null {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LAM_PANEL)) {
+			if (leaf !== this.leaf && leaf.view instanceof LamPanelView) return leaf.view;
+		}
+		return null;
+	}
+
+	/**
+	 * Show what one `.ics` file means: a calendar file — or any other `.ics` in the
+	 * vault — as a TEMPORARY filter over this panel, and an own-calendar event file
+	 * as its day and details modal. Nothing here writes a setting.
+	 */
+	async openIcsFile(path: string): Promise<void> {
+		const target = resolveIcsTarget(
+			path,
+			this.host.settings.calendarFolder,
+			ownFolderFrom(this.host.settings.calendarFolder, this.host.settings.ownCalendarFolder),
+		);
+		if (target.kind === "none") return;
+		if (target.kind === "event") {
+			await this.openOwnEvent(target.path);
+			return;
+		}
+
+		const calendar = await this.readSessionFile(target.path);
+		this.session = calendar
+			? { path: target.path, name: target.name, color: this.calendarColor(target.path), calendar }
+			: null;
+		// A calendar-folder file that will not parse falls back to the plugin's own
+		// index for it; one from elsewhere in the vault has nothing to fall back to.
+		if (!calendar && target.kind === "file") {
+			new Notice(`Lam: ${target.name} is not a usable .ics file.`);
+		}
+		this.filter = { path: target.path, name: target.name };
+		this.filterCache = null;
+		this.redraw();
+	}
+
+	/** One own-calendar event file: its day, and its details modal. No filter. */
+	private async openOwnEvent(path: string): Promise<void> {
+		this.filter = null;
+		this.session = null;
+		this.filterCache = null;
+
+		const source = await this.readText(path);
+		const draft = source === null ? null : parseOwnEvent(source);
+		const day = draft ? draft.start.slice(0, 10) : "";
+		if (draft && isValidYmd(day)) {
+			// Day view is the simpler of the two: one day on screen, nothing to select.
+			this.mode = "day";
+			this.anchor = day;
+			this.selectedDay = null;
+		}
+		this.redraw();
+		if (!draft || !isValidYmd(day)) return;
+
+		// The event is in the plugin's index — one refresh covers the case of a file
+		// the scan has not reached yet. Anything else (a hand-written file that is
+		// not really an own event) still opens its day, just without a modal.
+		const found = (): CalendarEvent | undefined =>
+			this.eventIndex()
+				.on(day)
+				.find((candidate) => candidate.uid === draft.uid);
+		let event = found();
+		if (!event) {
+			await this.host.refreshCalendars();
+			event = found();
+		}
+		if (event) showEventModal(this.host, event);
+	}
+
+	/** The calendar's colour as it is already configured, else a default. */
+	private calendarColor(path: string): string {
+		return this.host.settings.calendars[path]?.color ?? paletteColor(0);
+	}
+
+	/** One `.ics` file's text, through the adapter — which works on mobile too. */
+	private async readText(path: string): Promise<string | null> {
+		try {
+			return await this.app.vault.adapter.read(path);
+		} catch (error) {
+			console.error("Lam: could not read calendar file", path, error);
+			return null;
+		}
+	}
+
+	/** One `.ics` file parsed for this session only; `null` when unusable. */
+	private async readSessionFile(path: string): Promise<IcsCalendar | null> {
+		const source = await this.readText(path);
+		return source === null ? null : IcsCalendar.parse(source);
+	}
+
+	/** Closing the panel ends the temporary filter: it is never persisted. */
+	async onClose(): Promise<void> {
+		this.filter = null;
+		this.session = null;
+		this.filterCache = null;
+		await super.onClose();
 	}
 
 	/* ---------------- shell ---------------- */
@@ -160,6 +325,7 @@ export class LamPanelView extends LamViewBase {
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
 		el(start, "span", "lam-range", this.rangeLabel());
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
+		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
 
 		const modes = el(header, "div", "lam-modes");
@@ -174,6 +340,31 @@ export class LamPanelView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+	}
+
+	/**
+	 * The one-calendar filter, in the header: `<name> ✕`. The whole chip is the
+	 * target — tapping the `✕` (or the name) drops the filter, and the calendar's
+	 * saved show/hide toggle is never touched. Bordered only: no fill, so it
+	 * reads the same in every theme.
+	 */
+	private renderFilterChip(parent: HTMLElement): void {
+		const filter = this.filter;
+		if (!filter) return;
+		const chip = clickable(parent, "div", "lam-filter-chip", () => this.clearFilter());
+		chip.title = `Showing only ${filter.name} — click to clear`;
+		chip.setAttribute("aria-label", `Showing only ${filter.name}. Clear the filter.`);
+		el(chip, "span", "lam-filter-chip-name", filter.name);
+		el(chip, "span", "lam-filter-chip-x", "✕").setAttribute("aria-hidden", "true");
+	}
+
+	/** Drop the temporary filter — the chip, closing the panel, or another file. */
+	private clearFilter(): void {
+		if (!this.filter) return;
+		this.filter = null;
+		this.session = null;
+		this.filterCache = null;
+		this.redraw();
 	}
 
 	/**
@@ -255,12 +446,39 @@ export class LamPanelView extends LamViewBase {
 
 	/* ---------------- data ---------------- */
 
-	/** The one index for what is on screen, built once by the plugin. */
+	/**
+	 * The one index for what is on screen, built once by the plugin.
+	 *
+	 * While the temporary file filter is on, this is a narrower index instead:
+	 * every event of that one calendar and nothing else. Those come from the
+	 * plugin's own index when it has them — so a filtered view still follows the
+	 * file as it changes — and from the session-parsed copy when it does not,
+	 * which is what keeps a calendar hidden in settings (or one outside the
+	 * calendar folder) visible. No setting is touched either way.
+	 */
 	private eventIndex(): EventIndex {
-		return this.host.getEventIndex(this.visibleRange());
+		const range = this.visibleRange();
+		const base = this.host.getEventIndex(range);
+		const filter = this.filter;
+		if (!filter) return base;
+		const cached = this.filterCache;
+		if (cached && cached.base === base && cached.path === filter.path) return cached.index;
+
+		const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
+		const events =
+			fromHost.length > 0 || !this.session ? fromHost : sessionEvents(this.session, range.from, range.to);
+		const index = new EventIndex(events);
+		this.filterCache = { base, path: filter.path, index };
+		return index;
 	}
 
+	/**
+	 * The task index — or nothing at all while a file filter is on: a calendar
+	 * file holds events, so a filtered panel shows that calendar alone and no
+	 * vault tasks beside it.
+	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
+		if (this.filter) return EMPTY_TASKS;
 		return this.host.getTaskIndex();
 	}
 
