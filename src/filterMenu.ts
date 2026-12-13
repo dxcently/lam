@@ -53,6 +53,7 @@ import {
 	type FilterEntry,
 	type FilterSection,
 } from "./sources";
+import { ownFilePath } from "./own";
 import { iconButton, type LamHost } from "./view";
 
 /**
@@ -116,6 +117,8 @@ function openFilterMenu(host: LamHost, view: FilterMenuView, position: MenuPosit
 			vaultPaths: host.vaultPaths(),
 			stored: host.settings.calendars,
 			servers: host.settings.servers,
+			// Lam's own file is its own section, never one of the vault files.
+			ownFile: ownFilePath(host.settings.ownCalendarFile),
 		});
 	}
 

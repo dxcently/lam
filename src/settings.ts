@@ -62,7 +62,7 @@ import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
-import { ownFolderFrom } from "./own";
+import { normalizePath, OWN_FILE_NAME } from "./own";
 import {
 	caldavKey,
 	caldavKeyParts,
@@ -93,7 +93,11 @@ function readWeekStartValue(value: string): number {
 export const DEFAULT_SETTINGS: LamData = {
 	/** One folder to begin with; "Calendar sources" takes any number of them. */
 	sources: [DEFAULT_CALENDAR_FOLDER],
+	/** Empty: `Lam.ics` in the vault root (0.6.17). */
+	ownCalendarFile: "",
+	/** The pre-0.6.17 folder — only the migration reads it. */
 	ownCalendarFolder: "",
+	ownMigrated: false,
 	calendars: {},
 	servers: [],
 	cache: {},
@@ -276,14 +280,23 @@ export class LamSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * Point the own calendar's folder somewhere, or back at its default: `""`
-	 * means "beside the calendar folder", i.e. `<Calendar folder>/lam`. The folder
-	 * does not have to exist — it is made when the first event is saved into it.
+	 * Point the own calendar's FILE somewhere, or back at its default: `""` means
+	 * `Lam.ics` in the vault root (0.6.17 replaced the old per-event folder with
+	 * this one file). Anything that is not an `.ics` path is refused rather than
+	 * turned into one — a folder is not a calendar file, and a typo must not
+	 * silently become `Lam.ics` and look like it worked. The file does not have to
+	 * exist: it is created when the first event is saved into it.
 	 */
-	private async setOwnFolder(value: string): Promise<void> {
-		const next = normalizeFolder(value);
-		if (next === this.plugin.settings.ownCalendarFolder) return;
-		this.plugin.settings.ownCalendarFolder = next;
+	private async setOwnFile(value: string): Promise<void> {
+		const typed = value.trim().replace(/\\/g, "/");
+		if (typed !== "" && !typed.toLowerCase().endsWith(".ics")) {
+			new Notice("Lam: the own calendar has to be an .ics file.");
+			this.display();
+			return;
+		}
+		const next = normalizePath(typed) === OWN_FILE_NAME ? "" : normalizePath(typed);
+		if (next === this.plugin.settings.ownCalendarFile) return;
+		this.plugin.settings.ownCalendarFile = next;
 		await this.plugin.saveSettings();
 		await this.plugin.refreshCalendars();
 	}
@@ -337,7 +350,11 @@ export class LamSettingTab extends PluginSettingTab {
 
 		// The calendars those sources yield, with their colour and show toggle —
 		// the same rows, keyed the same way, as before.
-		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars);
+		// Lam's own file is not one of these, even when it sits in a source folder:
+		// it is the calendar Lam WRITES, and it is its own row above.
+		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars, [
+			this.plugin.ownCalendarPath(),
+		]);
 		for (const entry of entries) {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
@@ -467,7 +484,8 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/**
 	 * The one calendar Lam writes — the only events it may create, edit or delete
-	 * — and the folder it writes them into, one `.ics` file per event.
+	 * — and the single `.ics` FILE it writes them into (0.6.17; before that, a
+	 * folder of one file per event).
 	 *
 	 * Its colour and show/hide flag live where every calendar's do: in the filter
 	 * menu. (0.6.16 removed the two rows that repeated them here, and the second
@@ -477,16 +495,15 @@ export class LamSettingTab extends PluginSettingTab {
 	private renderOwn(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Lam calendar");
 
-		const fallback = ownFolderFrom(this.plugin.settings.sources, "");
-		const chosen = this.plugin.settings.ownCalendarFolder;
+		const chosen = this.plugin.settings.ownCalendarFile;
 
 		group.addSetting((setting) => {
-			setting.setName("Own calendar folder").setDesc("Where Lam saves its own events.");
+			setting.setName("Own calendar file").setDesc("The .ics file Lam keeps its events in.");
 			this.pathPicker(setting, {
-				kind: "folder",
+				kind: "icsFile",
 				value: chosen,
-				placeholder: fallback,
-				onPick: (path) => this.setOwnFolder(path),
+				placeholder: OWN_FILE_NAME,
+				onPick: (path) => this.setOwnFile(path),
 				commitOnLeave: true,
 			});
 			setting.addExtraButton((button) =>
@@ -494,7 +511,7 @@ export class LamSettingTab extends PluginSettingTab {
 					.setIcon("rotate-ccw")
 					.setTooltip("Back to the default")
 					.setDisabled(chosen === "")
-					.onClick(() => void this.setOwnFolder("").then(() => this.display())),
+					.onClick(() => void this.setOwnFile("").then(() => this.display())),
 			);
 		});
 

@@ -248,11 +248,17 @@ export function filterSections(input: {
 	stored: Record<string, CalendarSettings>;
 	/** The configured servers, in the order they were added. */
 	servers: readonly CalDavServer[];
+	/**
+	 * Lam's own calendar FILE (0.6.17), which is never one of the vault files —
+	 * even when it sits inside a source folder. It has its own `Lam` section below.
+	 */
+	ownFile?: string;
 }): FilterSection[] {
 	const vaultEntries: FilterEntry[] = calendarEntries(
 		input.vaultPaths,
 		input.sources,
 		input.stored,
+		input.ownFile ? [input.ownFile] : [],
 	).map((entry) => ({ key: entry.path, name: entry.name, color: entry.color, show: entry.show }));
 
 	const sections: FilterSection[] = [];

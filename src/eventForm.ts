@@ -39,7 +39,11 @@ import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from ".
 import type { OwnEventDraft } from "./own";
 import { OWN_KEY } from "./sources";
 
-/** Which event the form is editing: an own-calendar file, or a server resource. */
+/**
+ * Which event the form is editing: one of Lam's own (0.6.17 — `path` is the one
+ * own calendar FILE, and WHICH event is the draft's UID), or a server resource,
+ * which is still one resource per event.
+ */
 export type FormTarget =
 	| { kind: "own"; path: string }
 	| { kind: "server"; calendarKey: string; uid: string };
@@ -65,8 +69,8 @@ export interface OwnCalendarHost {
 	/** The own calendar first, then every server calendar Lam may write. */
 	eventCalendars(): CalendarChoice[];
 	/**
-	 * Write one draft to the vault: a new file named after the UID, or
-	 * `existing` rewritten in place with its unknown properties kept.
+	 * Write one draft into the own calendar FILE: the event with the draft's UID is
+	 * updated in place with its unknown properties kept, or added when it is new.
 	 */
 	saveOwnEvent(draft: OwnEventDraft, existing: FormTarget | null): Promise<void>;
 	/**

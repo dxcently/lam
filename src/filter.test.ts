@@ -25,7 +25,9 @@ const TODAY = "2026-01-07"; // a Wednesday
 function defaults(): LamData {
 	return {
 		sources: ["Calendar"],
+		ownCalendarFile: "",
 		ownCalendarFolder: "",
+		ownMigrated: true,
 		calendars: {},
 		servers: [],
 		cache: {},

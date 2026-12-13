@@ -107,10 +107,24 @@ export interface LamData {
 	 */
 	sources: string[];
 	/**
-	 * Vault folder Lam writes its OWN events into; empty means
-	 * `<first source folder>/lam`. One file per event, named after its UID.
+	 * Vault path of Lam's OWN calendar file (0.6.17) — the ONE `.ics` file it writes
+	 * every event into, a normal `VCALENDAR` of `VEVENT`s. Empty (the default) means
+	 * `Lam.ics` in the vault root; the file is created when the first event is
+	 * saved, and any vault path ending in `.ics` will do. See `own.ts`.
+	 */
+	ownCalendarFile: string;
+	/**
+	 * The PRE-0.6.17 own-calendar FOLDER, one `.ics` file per event. Nothing writes
+	 * here any more: it is kept only until the migration has folded its files into
+	 * `ownCalendarFile` (see `ownMigrated`), and cleared then.
 	 */
 	ownCalendarFolder: string;
+	/**
+	 * True once the 0.6.17 migration has run — the old per-event folder was found,
+	 * merged into the one own file, and its files moved to the trash. Until then the
+	 * migration is retried on every load, so a failure part-way loses nothing.
+	 */
+	ownMigrated: boolean;
 	/**
 	 * Per-calendar settings for every calendar Lam lists — vault paths for `.ics`
 	 * files, `caldav:<server id>:<collection path>` for server calendars, the one

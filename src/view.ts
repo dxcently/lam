@@ -159,7 +159,7 @@ export interface LamHost {
 	 * Lam may write. A server event with an `RRULE` is edited as a whole series.
 	 */
 	editEvent(event: CalendarEvent): void;
-	/** Delete one own event file, or one server resource (a whole series). */
+	/** Delete one own event, or one server resource (a whole series). */
 	deleteEvent(event: CalendarEvent): Promise<void>;
 	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
 	vaultPaths(): string[];

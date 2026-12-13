@@ -7,8 +7,8 @@
  * blank tab. This module is the whole decision, and it is pure — no Obsidian, no
  * vault — so the rules are unit-testable:
  *
- *   - `<own folder>/<uid>.ics` — ONE event of Lam's own calendar: open the panel
- *     on that event's day and its details modal, with no filter;
+ *   - Lam's own calendar FILE (0.6.17 — one file, `Lam.ics` by default) — open
+ *     the panel filtered to `Lam`, that calendar's events and nothing else;
  *   - a file covered by the calendar SOURCES (in one of their folders, or named
  *     by one of them) — one read-only calendar file: open the panel filtered to
  *     it. The saved show/hide toggles are not touched, so a calendar hidden in
@@ -17,8 +17,9 @@
  *     session only and never added to the settings;
  *   - anything else — not ours.
  *
- * The own folder is checked FIRST: a user may point `ownCalendarFolder` at a
- * source folder itself, and those files must still read as single events.
+ * The own file is checked FIRST: the user may point `ownCalendarFile` inside a
+ * source folder, and that path is still Lam's to write, so it must not read as a
+ * read-only calendar.
  *
  * `sessionEvents` turns one such session-parsed file into the events the panel
  * draws while filtered. They never reach `data.json` and never touch
@@ -28,15 +29,15 @@
 
 import { calendarName, isCoveredCalendar } from "./icsFiles";
 import { IcsCalendar } from "./ics";
-import { isOwnEventFile } from "./own";
+import { isOwnFile } from "./own";
 import type { CalendarEvent } from "./types";
 
 /** What one `.ics` path asks the full panel to show. */
 export type IcsOpenTarget =
 	/** A calendar file in the calendar folder: the panel, filtered to it. */
 	| { kind: "calendar"; path: string; name: string }
-	/** One event of Lam's own calendar: its day and its details modal. */
-	| { kind: "event"; path: string }
+	/** Lam's own calendar file: the panel, filtered to `Lam`. */
+	| { kind: "own"; path: string }
 	/** Some other `.ics` in the vault: the same filter, for this session only. */
 	| { kind: "file"; path: string; name: string }
 	/** Not an `.ics` file — this plugin has no business opening it. */
@@ -48,22 +49,17 @@ export function isIcsPath(path: string): boolean {
 }
 
 /**
- * Which calendar — or which single event — `path` means. `ownFolder` is the
- * resolved own-calendar folder (`ownFolderFrom(sources, ownCalendarFolder)`),
- * never the configured value, so an unset setting is already
- * `<first source folder>/lam`. `sources` is the calendar-sources list: a file in
- * one of its folders, or one it names on its own, is a configured calendar even
- * when it lives somewhere else in the vault.
+ * Which calendar `path` means. `ownFile` is the resolved own-calendar FILE
+ * (`ownFilePath(settings.ownCalendarFile)`), never the configured value, so an
+ * unset setting is already `Lam.ics` in the vault root. `sources` is the
+ * calendar-sources list: a file in one of its folders, or one it names on its
+ * own, is a configured calendar even when it lives somewhere else in the vault.
  */
-export function resolveIcsTarget(
-	path: string,
-	sources: readonly string[],
-	ownFolder: string,
-): IcsOpenTarget {
+export function resolveIcsTarget(path: string, sources: readonly string[], ownFile: string): IcsOpenTarget {
 	if (!isIcsPath(path)) return { kind: "none" };
-	// First: an own event file is `<uid>.ics`, and the own folder may even be a
-	// source folder itself, where the calendar rule would otherwise claim it.
-	if (isOwnEventFile(path, ownFolder)) return { kind: "event", path };
+	// First: the own file may even sit inside a source folder, where the calendar
+	// rule would otherwise claim it as somebody's read-only calendar.
+	if (isOwnFile(path, ownFile)) return { kind: "own", path };
 	const name = calendarName(path);
 	if (isCoveredCalendar(path, sources)) return { kind: "calendar", path, name };
 	return { kind: "file", path, name };

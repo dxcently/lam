@@ -58,17 +58,39 @@ refuses to store a password rather than fall back to a file.
 
 ### The own calendar
 
-Lam can create, edit and delete events in **one calendar of its own**: one `.ics`
-file per event, in its own folder (*Settings → Lam → Lam calendar → Own calendar
-folder*; the default is `<first source folder>/lam`). Its colour and visibility
-live in the filter menu, like every other calendar's.
+Lam can create, edit and delete events in **one calendar of its own**, kept in
+**one ordinary `.ics` file**: *Settings → Lam → Lam calendar → Own calendar file*,
+`Lam.ics` in the vault root by default, anywhere you point it. The file is created
+when you save your first event. It is a normal `VCALENDAR` — `PRODID:-//lam//EN`,
+`VERSION:2.0` — holding every event Lam wrote, so another app or a sync folder can
+take it as it is. It is written in UID order with CRLF line endings, so diffs
+between two versions show the events that changed and nothing else. Its colour and
+visibility live in the filter menu, like every other calendar's.
+
+Until 0.6.16 the own calendar was a FOLDER with one file per event. On the first
+load that finds that folder, Lam merges every event of every file it wrote into
+the one file (`PRODID:-//lam//EN` is what identifies them), moves the old files to
+the vault trash, and records `ownMigrated`. If anything fails part-way the old
+files stay where they are and the next load tries again — merging twice is
+merging once, and UIDs do not change, so nothing is published a second time.
+
+**One file can collide.** Two devices that edit it offline (Syncthing, Obsidian
+Sync) leave a conflict copy beside it — `Lam.sync-conflict-<date>-<time>-<device>.ics`,
+`Lam (conflicted copy …).ics`, or a numbered `Lam 1.ics`. On load, and whenever such
+a file appears next to the own one, Lam merges it in by UID, keeps the copy with
+the higher `SEQUENCE` (then the newer `LAST-MODIFIED`, then the main file's), moves
+the copy to the vault trash and says so in one notice. A numbered copy is only
+merged when it also says `PRODID:-//lam//EN` and shares an event with the file (or
+was made in the last day). **One caveat: a file cannot record a deletion**, so an
+event present on only one side is kept — a deleted event may come back once, and
+is deleted again.
 
 **Publishing** (optional) mirrors it one way into one collection on one server:
-*Publish to* picks the server, *Calendar* the collection. Nothing is read back,
-and Lam only deletes what it put there itself. *Include tasks* also sends your
-dated open tasks, one all-day entry each. A round runs after every change, on
-load, and on the server's interval; the filter menu's **Refresh** runs one by
-hand.
+*Publish to* picks the server, *Calendar* the collection. One resource per event,
+split out of the one file. Nothing is read back, and Lam only deletes what it put
+there itself. *Include tasks* also sends your dated open tasks, one all-day entry
+each. A round runs after every change, on load, and on the server's interval; the
+filter menu's **Refresh** runs one by hand.
 
 ## Views
 
@@ -110,10 +132,11 @@ The filter icon is in both headers, and it is the whole filter:
 - **When** — All, Today, This week, Next 7 days, Overdue. It narrows the *lists*
   only (the sidebar agenda and Upcoming, the panel's Agenda and day lists, and
   `lam` blocks); the grids always show the whole month. It is not saved: a newly
-  opened view starts on All. **Overdue** keeps only the open tasks whose placed
-  or due day is behind today.
-- **Status** — Open and Done. Done covers finished and cancelled tasks and events
-  you marked done; the grids keep drawing a done event, faded.
+  opened view starts on All. **Overdue** keeps the open tasks whose placed or due
+  day is behind today, and every overdue deadline.
+- **Status** — Open and Done. Done covers finished and cancelled tasks, and events
+  that read done — marked done, or passed with nothing said about them. The grids
+  keep drawing a done event, faded.
 - **Calendars** — every calendar Lam reads, grouped by source, with a tick each.
 
 The icon turns accent-coloured whenever anything differs from the defaults.
@@ -126,16 +149,33 @@ data, never written to a calendar, so a read-only file can be marked too. A
 task's checkbox is its status; right-clicking it (or a long press) offers every
 status you defined.
 
+### Passed events
+
+An event whose time is behind you is drawn accordingly, with nothing stored to
+say so — re-decided on every render, and on a minute tick while a view is open:
+
+- a **plain** event that has passed reads exactly like a done one: one cross-out
+  line across the row, faded text, a faded dot in the grids;
+- a **deadline** that has passed and was not marked done reads **overdue**: normal
+  text, a red `late` (on the day it ended) or `N d. late`, and its mark in the
+  grids at full strength. It counts as open for **Status**, and **When → Overdue**
+  shows it.
+
+An event is a deadline when its UID starts with `event-assignment-` (a Canvas
+assignment feed) or when its calendar's **Events are deadlines** switch is on — a
+switch in its row under *Settings → Lam → Sources*, off by default. Marking a
+deadline done crosses it out; un-marking a passed event keeps it un-crossed.
+
 The `lam` code block prints one day's agenda in a note: ` ```lam ` with no
 argument uses the note's date (`YYYY-MM-DD` filename), or today; an argument
 names a day.
 
 ## Settings, briefly
 
-**Sources** — the calendar sources, the calendars they yield, the Tasks colour.
-**Lam calendar** — the own calendar's folder and the publish target. **Servers** —
-per-server URL, account, password, owner, refresh interval, calendars; Add
-server. **Lists** — Upcoming range, overdue on today, warning days, excluded
+**Sources** — the calendar sources, the calendars they yield (colour, shown,
+*Events are deadlines*), the Tasks colour. **Lam calendar** — the own calendar's
+file and the publish target. **Servers** — per-server URL, account, password,
+owner, refresh interval, calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days, excluded
 folders. **Appearance** — marker style (dots or squares), the week's first day,
 week numbers, day numbers.
 

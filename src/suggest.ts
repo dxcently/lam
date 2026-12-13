@@ -24,7 +24,12 @@ import { AbstractInputSuggest, FuzzySuggestModal, prepareFuzzySearch, TFolder, t
 import { rankPaths } from "./paths";
 
 /** What a picker offers: the vault's folders, or its `.ics` files and folders. */
-export type PathKind = "folder" | "ics";
+/**
+ * What a path picker offers: the vault's FOLDERS (`folder`), its `.ics` files AND
+ * folders (`ics` — a calendar SOURCE may be either), or only its `.ics` FILES
+ * (`icsFile`, 0.6.17 — Lam's own calendar is one file, never a folder).
+ */
+export type PathKind = "folder" | "ics" | "icsFile";
 
 /** Every folder in the vault, sorted by path; the root ("/") is left out. */
 export function vaultFolders(app: App): string[] {
@@ -73,13 +78,14 @@ async function walkForIcs(app: App, folder = "/"): Promise<string[]> {
 }
 
 /**
- * Everything a picker of `kind` offers, sorted by path: the vault's folders, or
- * its `.ics` files AND folders (picking a folder there means every `.ics` file
- * directly inside it).
+ * Everything a picker of `kind` offers, sorted by path: the vault's folders
+ * (`folder`), its `.ics` files AND folders (`ics` — picking a folder there means
+ * every `.ics` file directly inside it), or its `.ics` files alone (`icsFile`).
  */
 export async function pathItems(app: App, kind: PathKind): Promise<string[]> {
-	const folders = vaultFolders(app);
-	const items = kind === "folder" ? folders : [...(await vaultIcsFiles(app)), ...folders];
+	if (kind === "folder") return vaultFolders(app);
+	const files = await vaultIcsFiles(app);
+	const items = kind === "icsFile" ? files : [...files, ...vaultFolders(app)];
 	return items.sort((a, b) => a.localeCompare(b));
 }
 
