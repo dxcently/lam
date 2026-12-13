@@ -52,6 +52,7 @@ import {
 	PALETTE,
 	type CalendarEntry,
 } from "./icsFiles";
+import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	showTasks: true,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
+	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
 	extraFiles: [],
 };
@@ -966,6 +968,27 @@ export class LamSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 						this.plugin.renderViews();
 					}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Upcoming range (days)")
+				.setDesc(
+					"How many days ahead the sidebar's Upcoming list looks. It lists only " +
+						"the days in that range that hold something, so a longer range finds " +
+						"the first quiet week's item.",
+				)
+				.addSlider((slider) =>
+					slider
+						.setLimits(UPCOMING_RANGE_MIN, UPCOMING_RANGE_MAX, 1)
+						.setValue(this.plugin.settings.upcomingRangeDays)
+						.setDynamicTooltip()
+						.onChange(async (value) => {
+							this.plugin.settings.upcomingRangeDays = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
 				),
 		);
 

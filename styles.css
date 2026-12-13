@@ -599,6 +599,19 @@
 	font-weight: var(--font-normal);
 }
 
+/* How far off a day is, after its date (0.6.9): "Wed 16 Dec · in 3 d.". Faint
+   and no bolder than its date, until the day is inside the deadline-warning
+   window — then it is the same orange semibold a due task's label uses. */
+.lam-heading-away {
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
+}
+
+.lam-heading-away.is-near {
+	color: var(--color-orange);
+	font-weight: var(--font-semibold);
+}
+
 /*
  * The list is its own size container (0.6.9), so a row can answer "am I narrow
  * enough that the source has to go under the title?" — see the query at the end

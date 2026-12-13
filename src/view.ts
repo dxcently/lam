@@ -45,7 +45,14 @@ import {
 	monthName,
 	todayYmd,
 } from "./dates";
-import { highPriorityTasks, priorityLetter, taskWhenLabel, type WhenLabel } from "./agenda";
+import {
+	dayDistanceLabel,
+	highPriorityTasks,
+	isWithinWarningWindow,
+	priorityLetter,
+	taskWhenLabel,
+	type WhenLabel,
+} from "./agenda";
 import { EventIndex, daySlice, type DaySlice } from "./model";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { isDone } from "./tasks";
@@ -801,15 +808,37 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 }
 
 /**
+ * The faint suffix saying how far off a day is (0.6.9): `· in 3 d.`, `· tomorrow`,
+ * `· 2 d. ago`. Inside the deadline-warning window it is the theme's orange and
+ * semibold instead — the same signal a task's "Due today" carries, so a list of
+ * days says what is nearly here (0.6.9's warning window). `lead` is the space
+ * a plain-label parent (Upcoming's) needs before the dot.
+ */
+export function distanceSuffix(parent: HTMLElement, day: string, warningDays: number, lead = ""): void {
+	const today = todayYmd();
+	const away = dayDistanceLabel(day, today);
+	if (!away) return;
+	const near = isWithinWarningWindow(day, today, warningDays);
+	el(parent, "span", near ? "lam-heading-away is-near" : "lam-heading-away", `${lead}· ${away}`);
+}
+
+/**
  * A day's heading: the date, with the word "Today" after it on today. No pill,
  * no background. Org-agenda-style colour (0.6.9): the date is `--color-blue` and
  * semibold, today's is `--text-accent` — the structure of a list reads before
  * its contents do (styles.css).
+ *
+ * With `distance` (0.6.9), a heading that is not today also carries how far off
+ * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today".
  */
-function dayHeading(parent: HTMLElement, day: string): void {
+function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false): void {
 	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
-	if (day === todayYmd()) el(heading, "span", "lam-heading-today", "Today");
+	if (day === todayYmd()) {
+		el(heading, "span", "lam-heading-today", "Today");
+	} else if (distance) {
+		distanceSuffix(heading, day, host.settings.deadlineWarningDays);
+	}
 }
 
 /**
@@ -850,7 +879,9 @@ export function renderHighPrioritySection(
 
 /**
  * One day's rows: all-day events, then timed events, then tasks. `skip` is what
- * the High priority section already drew, so nothing appears twice.
+ * the High priority section already drew, so nothing appears twice, and
+ * `distance` puts how far off the day is after its heading (Upcoming and the
+ * Agenda view, 0.6.9 — a single day's agenda has no use for it).
  */
 export function renderDayRows(
 	host: LamHost,
@@ -860,9 +891,10 @@ export function renderDayRows(
 	tasks: Map<string, TaskInstance[]>,
 	withHeading: boolean,
 	skip?: ReadonlySet<VaultTask>,
+	distance = false,
 ): void {
 	const slice = daySlice(day, events, tasks);
-	if (withHeading) dayHeading(parent, day);
+	if (withHeading) dayHeading(host, parent, day, distance);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
 	for (const event of slice.timed) renderEventRow(host, list, event);

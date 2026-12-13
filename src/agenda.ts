@@ -9,7 +9,8 @@
  * Lam's three LIST surfaces (the sidebar's day agenda, its Upcoming list and the
  * panel's Agenda, plus every ```lam``` block) draw that line through one shared
  * renderer in `view.ts`; everything decidable without the DOM is decided here,
- * so the labels are directly testable.
+ * so the labels are directly testable. Since 0.6.9 that includes the faint
+ * distance a day heading carries ("in 3 d.").
  *
  * Nothing in this module knows about the vault, the DOM or Obsidian.
  */
@@ -132,6 +133,22 @@ export function taskWhenLabel(
 	const name = (task.statusName ?? "").trim();
 	if (name !== "" && !isCoreStatusName(name)) return { text: name, kind: "status" };
 	return null;
+}
+
+/**
+ * How far a day heading is from today, as the faint suffix a list of days
+ * carries (0.6.9): `tomorrow`, `in 3 d.`, `2 d. ago`. `null` on the day itself,
+ * which every heading already marks with its own "Today".
+ *
+ * Upcoming and the Agenda view read it after the date — "Wed 16 Dec · in 3 d."
+ * — so a list of days is also a list of distances.
+ */
+export function dayDistanceLabel(day: string, today: string): string | null {
+	const days = diffDays(today, day);
+	if (days === 0) return null;
+	if (days === 1) return "tomorrow";
+	if (days > 1) return `in ${days} d.`;
+	return `${-days} d. ago`;
 }
 
 /**

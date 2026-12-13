@@ -41,6 +41,7 @@ import {
 	LamViewBase,
 	clickable,
 	compactDayLabel,
+	distanceSuffix,
 	el,
 	headerRow,
 	iconButton,
@@ -55,8 +56,6 @@ import type { TaskInstance } from "./types";
 
 /** How many days with items the Upcoming list shows after the selected day. */
 const UPCOMING_LIMIT = 7;
-/** How far ahead Upcoming looks before it stops filling. */
-const UPCOMING_SPAN = 60;
 
 export class LamSidebarView extends LamViewBase {
 	/** The `YYYY-MM` on screen — exactly one month at a time. */
@@ -92,7 +91,7 @@ export class LamSidebarView extends LamViewBase {
 	visibleRange(): { from: string; to: string } {
 		const days = monthGrid(this.month, this.host.settings.weekStartsMonday);
 		const last = days[days.length - 1];
-		const upcoming = addDays(this.selectedDay, UPCOMING_SPAN);
+		const upcoming = addDays(this.selectedDay, this.host.settings.upcomingRangeDays);
 		return { from: days[0], to: upcoming > last ? upcoming : last };
 	}
 
@@ -129,14 +128,26 @@ export class LamSidebarView extends LamViewBase {
 		// Upcoming is the same list, day after day — the same rows, not chips.
 		const upcoming = el(scroll, "div", "lam-upcoming");
 		el(upcoming, "div", "lam-section-title", "Upcoming");
-		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, events, tasks, UPCOMING_SPAN);
+		// The range is a setting (0.6.9): a quiet week is skipped, so how far ahead
+		// to keep looking is the user's call.
+		const range = this.host.settings.upcomingRangeDays;
+		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, events, tasks, range);
 		if (days.length === 0) {
-			el(upcoming, "div", "lam-empty", "Nothing in the next 60 days.");
+			el(upcoming, "div", "lam-empty", `Nothing in the next ${range} days.`);
 		}
 		for (const day of days) {
 			const group = el(upcoming, "div", "lam-upcoming-day");
 			const head = el(group, "div", "lam-upcoming-head");
-			clickable(head, "div", "lam-upcoming-day-label", () => this.select(day), compactDayLabel(day));
+			const label = clickable(
+				head,
+				"div",
+				"lam-upcoming-day-label",
+				() => this.select(day),
+				compactDayLabel(day),
+			);
+			// How far off the day is, after its date (0.6.9): "Wed 16 Dec · in 3 d." —
+			// faint, or orange inside the warning window.
+			distanceSuffix(label, day, this.host.settings.deadlineWarningDays, " ");
 			renderDayRows(this.host, group, day, events, tasks, false);
 		}
 	}

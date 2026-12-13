@@ -172,6 +172,22 @@ export function hasItems(day: string, events: EventIndex, tasks: Map<string, Tas
 /** How far ahead `upcomingDays` looks before giving up on filling the list. */
 export const UPCOMING_SPAN_DAYS = 90;
 
+/** The Upcoming range setting (0.6.9): days ahead, and the bounds it is held to. */
+export const UPCOMING_RANGE_DEFAULT = 14;
+export const UPCOMING_RANGE_MIN = 1;
+export const UPCOMING_RANGE_MAX = 90;
+
+/**
+ * The sidebar's Upcoming range as stored: whole days, clamped to 1–90, and the
+ * default when the value is missing or not a number. Pure, so a hand-edited
+ * data.json cannot make the list scan for a century or for nothing.
+ */
+export function clampUpcomingRange(raw: unknown): number {
+	const value = Number(raw);
+	if (raw === undefined || raw === null || !Number.isFinite(value)) return UPCOMING_RANGE_DEFAULT;
+	return Math.min(UPCOMING_RANGE_MAX, Math.max(UPCOMING_RANGE_MIN, Math.round(value)));
+}
+
 /**
  * The next `limit` days after `day` that hold something, scanning at most
  * `span` days ahead. Pure so the sidebar's Upcoming list is directly testable:

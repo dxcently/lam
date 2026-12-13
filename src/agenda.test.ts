@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	dayDistanceLabel,
 	hasDeadlineWarning,
 	highPriorityTasks,
 	isHighPriority,
@@ -110,6 +111,27 @@ describe("isWithinWarningWindow", () => {
 			const inside = isWithinWarningWindow(date, TODAY, 3);
 			expect(warned).toBe(inside && date !== TODAY);
 		}
+	});
+});
+
+describe("dayDistanceLabel", () => {
+	it("says nothing on the day itself, which says Today", () => {
+		expect(dayDistanceLabel(TODAY, TODAY)).toBeNull();
+	});
+
+	it("says tomorrow for one day ahead", () => {
+		expect(dayDistanceLabel("2026-01-11", TODAY)).toBe("tomorrow");
+	});
+
+	it("counts the days ahead", () => {
+		expect(dayDistanceLabel("2026-01-13", TODAY)).toBe("in 3 d.");
+		expect(dayDistanceLabel("2026-01-12", TODAY)).toBe("in 2 d.");
+		expect(dayDistanceLabel("2026-02-09", TODAY)).toBe("in 30 d.");
+	});
+
+	it("counts backwards too, for a day that has passed", () => {
+		expect(dayDistanceLabel("2026-01-09", TODAY)).toBe("1 d. ago");
+		expect(dayDistanceLabel("2026-01-04", TODAY)).toBe("6 d. ago");
 	});
 });
 

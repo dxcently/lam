@@ -1159,7 +1159,8 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const group = el(list, "div", "lam-agenda-day");
 			group.toggleClass("is-today", day === todayYmd());
-			renderDayRows(this.host, group, day, events, tasks, true, skip);
+			// Each day after today also says how far off it is ("· in 3 d.", 0.6.9).
+			renderDayRows(this.host, group, day, events, tasks, true, skip, true);
 		}
 	}
 
