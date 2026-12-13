@@ -33,7 +33,13 @@ import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilte
 import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
-import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
+import {
+	MARK_SLOTS,
+	MARKER_STYLE_CLASSES,
+	dayMarkPlan,
+	markerColor,
+	markerStyleClass,
+} from "../marks";
 import { EventIndex, daySlice, eventTimeRange, timedItems, type DaySlice } from "../model";
 import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
@@ -45,6 +51,7 @@ import type {
 	CalendarEvent,
 	EventSeed,
 	LamData,
+	MarkerStyle,
 	TaskInstance,
 	TaskStatus,
 	TaskStatusType,
@@ -598,6 +605,17 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	let armed = false;
 	let timer: number | null = null;
 	let origin: { x: number; y: number } | null = null;
+	/** When this gesture last opened its menu — see `LONG_PRESS_GRACE_MS`. */
+	let firedAt = 0;
+
+	/** One press, one menu: the `contextmenu` Android fires after a long press is
+	 *  the same gesture, not a second one, so the sheet is not drawn twice. */
+	const open = (at: { x: number; y: number }): void => {
+		const now = Date.now();
+		if (now - firedAt < LONG_PRESS_GRACE_MS) return;
+		firedAt = now;
+		onOpen(at);
+	};
 
 	const clear = (): void => {
 		if (timer !== null) {
@@ -610,18 +628,20 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	target.addEventListener("contextmenu", (evt) => {
 		evt.preventDefault();
 		evt.stopPropagation();
-		onOpen({ x: evt.clientX, y: evt.clientY });
+		open({ x: evt.clientX, y: evt.clientY });
 	});
 
 	target.addEventListener("pointerdown", (evt) => {
 		if (evt.pointerType === "mouse") return;
+		// A row inside another one that watches the same gesture must not also arm.
+		evt.stopPropagation();
 		clear();
 		armed = false;
 		origin = { x: evt.clientX, y: evt.clientY };
 		timer = window.setTimeout(() => {
 			timer = null;
 			armed = true;
-			onOpen({ x: evt.clientX, y: evt.clientY });
+			open({ x: evt.clientX, y: evt.clientY });
 		}, LONG_PRESS_MS);
 	});
 
@@ -639,11 +659,12 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	};
 }
 
-/** A status as its menu row reads: its name in the Tasks settings, then the
- *  character it writes — `Todo [ ]`, `Waiting [/]`. */
-function statusMenuTitle(status: TaskStatus): string {
-	const box = `[${status.symbol}]`;
-	return status.name === "" ? box : `${status.name} ${box}`;
+/** A status as its menu row reads: the box it writes, then its name — `[ ] Todo`. */
+function statusMenuTitle(status: TaskStatus): DocumentFragment {
+	const fragment = createFragment();
+	fragment.createSpan({ cls: "lam-status-mark", text: `[${status.symbol}]` });
+	if (status.name !== "") fragment.appendText(` ${status.name}`);
+	return fragment;
 }
 
 /** The status menu: the task's own text as its title, then every status the
@@ -1016,15 +1037,24 @@ export function renderDayChips(
 	}
 }
 
+/** The one marker-style class a root (or a title line) wears: a style replaces
+ *  the last, so a change of setting cannot leave two of them on the element. */
+function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): void {
+	const styleClass = markerStyleClass(style);
+	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
+}
+
+/** A day's marks in a cell: `cap` of them ("Markers per day"), and a `+` when the
+ *  day holds more. The cell wraps them onto a second row rather than shrinking. */
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 	tasksColor: string,
 	done?: (event: CalendarEvent) => boolean,
-	slots: number = MARK_SLOTS,
+	cap: number = MARK_SLOTS,
 ): void {
-	const plan = dayMarkPlan(events.length, tasks.length, slots);
+	const plan = dayMarkPlan(events.length, tasks.length, cap);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	for (const event of events.slice(0, plan.events)) {
@@ -1128,7 +1158,7 @@ class EventModal extends Modal {
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
 		const line = el(titleEl, "div", "lam-modal-titleline");
-		line.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		applyMarkerStyle(line, this.host.settings.markerStyle);
 		const marker = el(line, "span", "lam-modal-marker");
 		const color = markerColor(this.event.color);
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
@@ -1424,7 +1454,7 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
-		root.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		applyMarkerStyle(root, this.host.settings.markerStyle);
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());

@@ -20,7 +20,7 @@ import { calendarFilterButton } from "./filterMenu";
 import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
-import { MARK_SLOTS, SMALL_MARK_SLOTS } from "../marks";
+import { SMALL_MARK_SLOTS } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
 import { OWN_CALENDAR_NAME, ownFilePath } from "../own";
@@ -545,7 +545,7 @@ export class LamPanelView extends LamViewBase {
 				slice.tasks,
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
-				MARK_SLOTS,
+				this.host.settings.markersPerDay,
 			);
 			return;
 		}

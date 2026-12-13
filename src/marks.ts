@@ -6,6 +6,13 @@ export const MARK_SLOTS = 6;
 
 export const SMALL_MARK_SLOTS = 3;
 
+/** The "Markers per day" setting: its default and the range it allows. */
+export const MARKERS_PER_DAY_DEFAULT = MARK_SLOTS;
+
+export const MARKERS_PER_DAY_MIN = 3;
+
+export const MARKERS_PER_DAY_MAX = 10;
+
 /** One mark's own size, in px — the same for a dot and for a ring. */
 export const MARK_SIZE = 5;
 
@@ -28,11 +35,39 @@ export function markRowWidth(slots: number = MARK_SLOTS, gap: number = MARK_GAP)
 	return slots * MARK_SIZE + Math.max(0, slots - 1) * gap;
 }
 
+export const MARKERS_DOTS_CLASS = "lam-markers-dots";
+
 export const MARKERS_SQUARES_CLASS = "lam-markers-squares";
 
-/** True when the "Marker style" setting draws marks as squares rather than dots. */
-export function squareMarkers(style: MarkerStyle | undefined): boolean {
-	return style === "squares";
+export const MARKERS_SQUIRCLES_CLASS = "lam-markers-squircles";
+
+/** Every class the "Marker style" setting can put on a view's root. */
+export const MARKER_STYLE_CLASSES: readonly string[] = [
+	MARKERS_DOTS_CLASS,
+	MARKERS_SQUARES_CLASS,
+	MARKERS_SQUIRCLES_CLASS,
+];
+
+/** The one root class a view (or a popup's title line) wears for the setting. */
+export function markerStyleClass(style: MarkerStyle | undefined): string {
+	if (style === "squares") return MARKERS_SQUARES_CLASS;
+	if (style === "squircles") return MARKERS_SQUIRCLES_CLASS;
+	return MARKERS_DOTS_CLASS;
+}
+
+/** A stored "Marker style" as a usable one: a value this version does not know
+ *  (or one that is missing) is dots. */
+export function readMarkerStyle(raw: unknown): MarkerStyle {
+	return raw === "squares" || raw === "squircles" ? raw : "dots";
+}
+
+/** A stored "Markers per day" as a usable count: a whole number in range, and
+ *  the default for anything that is not one. */
+export function clampMarkersPerDay(raw: unknown): number {
+	const value = typeof raw === "number" ? raw : NaN;
+	if (!Number.isFinite(value)) return MARKERS_PER_DAY_DEFAULT;
+	const whole = Math.round(value);
+	return Math.min(MARKERS_PER_DAY_MAX, Math.max(MARKERS_PER_DAY_MIN, whole));
 }
 
 export function markerColor(color: string | null | undefined): string {
@@ -49,11 +84,12 @@ export function markerColor(color: string | null | undefined): string {
 	}
 }
 
-export function dayMarkPlan(eventCount: number, taskCount: number, slots: number = MARK_SLOTS): DayMarkPlan {
+export function dayMarkPlan(eventCount: number, taskCount: number, cap: number = MARK_SLOTS): DayMarkPlan {
 	const events = Math.max(0, Math.trunc(eventCount));
 	const tasks = Math.max(0, Math.trunc(taskCount));
+	const slots = Math.max(1, Math.trunc(cap) || MARK_SLOTS);
 	if (events + tasks <= slots) return { events, tasks, more: false };
-	const drawn = Math.max(0, slots - 1);
+	const drawn = slots - 1;
 	const eventMarks = Math.min(events, drawn);
 	return { events: eventMarks, tasks: Math.min(tasks, drawn - eventMarks), more: true };
 }

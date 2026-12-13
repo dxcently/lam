@@ -252,8 +252,9 @@ names a day.
 *Events are deadlines*), the Tasks colour. **Lam calendar** — the own calendar's
 file and the publish target. **Servers** — per-server URL, account, password,
 owner, refresh interval, calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days, excluded
-folders. **Appearance** — marker style (dots or squares), the week's first day,
-week numbers, day numbers.
+folders. **Appearance** — marker style (dots, squares or squircles), how many
+markers a day shows before a `+` (*Markers per day*, 3–10), the week's first
+day, week numbers, day numbers.
 
 ## Privacy
 

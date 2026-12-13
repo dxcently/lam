@@ -4,12 +4,20 @@ import {
 	MARK_GAP_TIGHT,
 	MARK_SIZE,
 	MARK_SLOTS,
+	MARKERS_DOTS_CLASS,
+	MARKERS_PER_DAY_DEFAULT,
+	MARKERS_PER_DAY_MAX,
+	MARKERS_PER_DAY_MIN,
 	MARKERS_SQUARES_CLASS,
+	MARKERS_SQUIRCLES_CLASS,
+	MARKER_STYLE_CLASSES,
 	SMALL_MARK_SLOTS,
+	clampMarkersPerDay,
 	dayMarkPlan,
 	markRowWidth,
 	markerColor,
-	squareMarkers,
+	markerStyleClass,
+	readMarkerStyle,
 } from "./marks";
 
 describe("markRowWidth", () => {
@@ -63,6 +71,32 @@ describe("dayMarkPlan", () => {
 		expect(dayMarkPlan(0, 5, SMALL_MARK_SLOTS)).toEqual({ events: 0, tasks: 2, more: true });
 	});
 
+	it("takes the cap \"Markers per day\" gives it — three, six, ten", () => {
+		expect(dayMarkPlan(3, 0, 3)).toEqual({ events: 3, tasks: 0, more: false });
+		expect(dayMarkPlan(4, 0, 3)).toEqual({ events: 2, tasks: 0, more: true });
+		expect(dayMarkPlan(10, 0, 10)).toEqual({ events: 10, tasks: 0, more: false });
+		expect(dayMarkPlan(11, 0, 10)).toEqual({ events: 9, tasks: 0, more: true });
+		expect(dayMarkPlan(6, 6, 10)).toEqual({ events: 6, tasks: 3, more: true });
+		for (const cap of [3, 4, 5, 6, 7, 8, 9, 10]) {
+			expect(dayMarkPlan(cap, 0, cap).more).toBe(false);
+			const over = dayMarkPlan(cap + 1, 0, cap);
+			expect(over.more).toBe(true);
+			expect(over.events).toBe(cap - 1);
+		}
+	});
+
+	it("never draws more marks than its cap", () => {
+		for (const cap of [3, 6, 10]) {
+			for (let events = 0; events <= 12; events++) {
+				for (let tasks = 0; tasks <= 12; tasks++) {
+					const plan = dayMarkPlan(events, tasks, cap);
+					expect(plan.events + plan.tasks).toBeLessThanOrEqual(plan.more ? cap - 1 : cap);
+					expect(plan.more).toBe(events + tasks > cap);
+				}
+			}
+		}
+	});
+
 	it("never draws more marks than it says it draws", () => {
 		for (let events = 0; events <= 9; events++) {
 			for (let tasks = 0; tasks <= 9; tasks++) {
@@ -85,18 +119,82 @@ describe("dayMarkPlan", () => {
 	});
 });
 
-describe("squareMarkers", () => {
-	it("squares the marks only for the Squares setting", () => {
-		expect(squareMarkers("squares")).toBe(true);
-		expect(squareMarkers("dots")).toBe(false);
+describe("markerStyleClass", () => {
+	it("names one root class per style, and squares and squircles differ", () => {
+		expect(markerStyleClass("dots")).toBe(MARKERS_DOTS_CLASS);
+		expect(markerStyleClass("squares")).toBe(MARKERS_SQUARES_CLASS);
+		expect(markerStyleClass("squircles")).toBe(MARKERS_SQUIRCLES_CLASS);
+		expect(MARKERS_DOTS_CLASS).toBe("lam-markers-dots");
+		expect(MARKERS_SQUARES_CLASS).toBe("lam-markers-squares");
+		expect(MARKERS_SQUIRCLES_CLASS).toBe("lam-markers-squircles");
 	});
 
 	it("rounds them for a missing setting — dots are the default", () => {
-		expect(squareMarkers(undefined)).toBe(false);
+		expect(markerStyleClass(undefined)).toBe(MARKERS_DOTS_CLASS);
 	});
 
-	it("names the one class a view root and the popup's shell both wear", () => {
-		expect(MARKERS_SQUARES_CLASS).toBe("lam-markers-squares");
+	it("lists every class a root may wear, so one style replaces the last", () => {
+		expect(MARKER_STYLE_CLASSES).toEqual([MARKERS_DOTS_CLASS, MARKERS_SQUARES_CLASS, MARKERS_SQUIRCLES_CLASS]);
+		const named = (["dots", "squares", "squircles"] as const).map((style) => markerStyleClass(style));
+		expect(new Set(named).size).toBe(3);
+		for (const cls of named) expect(MARKER_STYLE_CLASSES).toContain(cls);
+	});
+});
+
+describe("readMarkerStyle", () => {
+	it("keeps every style this version draws", () => {
+		expect(readMarkerStyle("dots")).toBe("dots");
+		expect(readMarkerStyle("squares")).toBe("squares");
+		expect(readMarkerStyle("squircles")).toBe("squircles");
+	});
+
+	it("falls back to dots for a missing or unknown stored value", () => {
+		expect(readMarkerStyle(undefined)).toBe("dots");
+		expect(readMarkerStyle(null)).toBe("dots");
+		expect(readMarkerStyle("")).toBe("dots");
+		expect(readMarkerStyle("triangles")).toBe("dots");
+		expect(readMarkerStyle(3)).toBe("dots");
+	});
+});
+
+describe("clampMarkersPerDay", () => {
+	it("keeps a whole number in the range as stored", () => {
+		expect(clampMarkersPerDay(3)).toBe(3);
+		expect(clampMarkersPerDay(6)).toBe(6);
+		expect(clampMarkersPerDay(10)).toBe(10);
+	});
+
+	it("pulls a number outside 3–10 to the nearer end", () => {
+		expect(clampMarkersPerDay(0)).toBe(MARKERS_PER_DAY_MIN);
+		expect(clampMarkersPerDay(2)).toBe(MARKERS_PER_DAY_MIN);
+		expect(clampMarkersPerDay(-4)).toBe(MARKERS_PER_DAY_MIN);
+		expect(clampMarkersPerDay(11)).toBe(MARKERS_PER_DAY_MAX);
+		expect(clampMarkersPerDay(500)).toBe(MARKERS_PER_DAY_MAX);
+	});
+
+	it("rounds a fraction — half a mark is not a count", () => {
+		expect(clampMarkersPerDay(6.4)).toBe(6);
+		expect(clampMarkersPerDay(7.6)).toBe(8);
+	});
+
+	it("answers the default for anything that is not a number", () => {
+		expect(MARKERS_PER_DAY_DEFAULT).toBe(6);
+		expect(clampMarkersPerDay(undefined)).toBe(6);
+		expect(clampMarkersPerDay(null)).toBe(6);
+		expect(clampMarkersPerDay("8")).toBe(6);
+		expect(clampMarkersPerDay("")).toBe(6);
+		expect(clampMarkersPerDay(true)).toBe(6);
+		expect(clampMarkersPerDay({})).toBe(6);
+		expect(clampMarkersPerDay(NaN)).toBe(6);
+		expect(clampMarkersPerDay(Infinity)).toBe(6);
+	});
+
+	it("feeds the plan straight — a clamped cap is the cap it draws", () => {
+		expect(dayMarkPlan(clampMarkersPerDay(2) + 1, 0, clampMarkersPerDay(2))).toEqual({
+			events: 2,
+			tasks: 0,
+			more: true,
+		});
 	});
 });
 

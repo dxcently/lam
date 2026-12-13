@@ -38,7 +38,7 @@ export interface CalDavCacheEntry {
 	events: IcsOccurrence[];
 }
 
-export type MarkerStyle = "dots" | "squares";
+export type MarkerStyle = "dots" | "squares" | "squircles";
 
 /** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {
@@ -60,6 +60,8 @@ export interface LamData {
 	doneEvents: Record<string, string>;
 	weekStart: number;
 	markerStyle: MarkerStyle;
+	/** How many marks a day cell draws before it summarises the rest with `+`. */
+	markersPerDay: number;
 	hourHeight: number;
 	showWeekNumbers: boolean;
 	showDayNumbers: boolean;

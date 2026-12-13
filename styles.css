@@ -159,6 +159,12 @@
 	white-space: normal;
 }
 
+/* A status's own box, in a task's status menu: the character it writes, in the
+   monospace a task line is written in. */
+.lam-status-mark {
+	font-family: var(--font-monospace);
+}
+
 .lam-menu-note {
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
@@ -533,13 +539,19 @@
 	outline-offset: -2px;
 }
 
+/* A day's marks: one line when they fit, a second centred row when they do not —
+   two rows at most, never a third and never a shrunken mark. What the cap leaves
+   out, and what the two rows cannot hold, is the `+` (see `renderDayMarks`). */
 .lam-dots {
 	display: flex;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: center;
 	align-content: flex-start;
 	gap: 2px;
+	max-height: 12px;
 	min-height: 5px;
+	overflow: hidden;
 }
 
 .lam-cell {
@@ -589,11 +601,21 @@
 	background: var(--text-faint);
 }
 
+/* Three corner shapes, one per "Marker style": dots are round by default, and
+   these two replace the radius everywhere a mark is drawn. Squircles are the
+   squares with their corners rounded, hollow rings keeping their outline. */
 .lam-root.lam-markers-squares .lam-dot,
 .lam-root.lam-markers-squares .lam-mini-dot,
 .lam-root.lam-markers-squares .lam-ring,
 .lam-root.lam-markers-squares .lam-mini-ring {
 	border-radius: 0;
+}
+
+.lam-root.lam-markers-squircles .lam-dot,
+.lam-root.lam-markers-squircles .lam-mini-dot,
+.lam-root.lam-markers-squircles .lam-ring,
+.lam-root.lam-markers-squircles .lam-mini-ring {
+	border-radius: 30%;
 }
 
 .lam-root.is-narrow .lam-cell-head,
@@ -1806,6 +1828,10 @@
 	border-radius: 0;
 }
 
+.lam-markers-squircles .lam-modal-marker {
+	border-radius: 30%;
+}
+
 .lam-modal-title {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -2260,6 +2286,7 @@ body:not(.is-phone) .lam-modal-buttons {
 .is-phone .modal .lam-settings .lam-inline-row .setting-item-info {
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: 0;
 }
 
 .lam-settings .lam-inline-row .setting-item-name,
@@ -2269,6 +2296,26 @@ body:not(.is-phone) .lam-modal-buttons {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+	min-height: 0;
+}
+
+.lam-settings .lam-inline-row .setting-item-name,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-name {
+	line-height: 1.3;
+}
+
+/* A row with no description is exactly one line tall: an empty one draws nothing
+   and takes no gap of its own. */
+.lam-settings .lam-inline-row .setting-item-description:empty,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-description:empty {
+	display: none;
+}
+
+/* An icon in front of the text takes the line's own height, not a taller one. */
+.lam-settings .lam-source-icon .svg-icon,
+.is-phone .modal .lam-settings .lam-source-icon .svg-icon {
+	width: 1em;
+	height: 1em;
 }
 
 /* The controls keep their natural width, right-aligned and vertically centred,
@@ -2294,42 +2341,87 @@ body:not(.is-phone) .lam-modal-buttons {
 }
 
 /* A phone stretches every input in a setting row to the full width; a colour
-   swatch is a swatch, so it stays one round 28px dot. */
-.is-phone .modal .lam-settings .setting-item-control input[type="color"] {
+   swatch is a swatch, so it stays one round 28px dot — a complete circle, with
+   no clipped edge from a wider input or a padded inner swatch. */
+.lam-settings .setting-item-control input[type="color"],
+.lam-settings .setting-item.lam-calendar-row .setting-item-control input[type="color"],
+.is-phone .modal .lam-settings .setting-item-control input[type="color"],
+.is-phone .modal .lam-settings .setting-item.lam-calendar-row .setting-item-control input[type="color"] {
+	flex: 0 0 auto;
 	width: 28px;
 	min-width: 28px;
 	height: 28px;
 	padding: 0;
-	border: 0;
+	border: none;
 	border-radius: 50%;
+	overflow: hidden;
 	background: none;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+.lam-settings .setting-item-control input[type="color"]::-webkit-color-swatch-wrapper,
+.is-phone .modal .lam-settings .setting-item-control input[type="color"]::-webkit-color-swatch-wrapper {
+	padding: 0;
+}
+
+.lam-settings .setting-item-control input[type="color"]::-webkit-color-swatch,
+.is-phone .modal .lam-settings .setting-item-control input[type="color"]::-webkit-color-swatch {
+	border: none;
+	border-radius: 50%;
 }
 
 /* ---------------- settings: the deadline line, and the control columns ---------------- */
 
-/* Under a heading: one muted sentence, with no row of its own. */
-.lam-settings-note {
-	padding: 0 0 var(--size-4-2);
+/* Under a heading, above the card: one muted sentence, inset like the rows. */
+.lam-settings .lam-settings-note {
+	margin: 0 var(--size-4-4) var(--size-4-2);
+	padding: 0;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.4;
+	white-space: normal;
 }
 
-/* The three columns a calendar row's controls sit in, named once above them:
-   right-aligned, with the same gap the rows keep between their controls. */
-.lam-settings-cols {
-	display: flex;
-	align-items: center;
+/* One column layout for the legend and for every calendar row's controls: the
+   same three tracks, the same gap, right-aligned. A control narrower than its
+   track is centred in it, so label and control always share a centre line. */
+.lam-settings {
+	--lam-col-swatch: 28px;
+	--lam-col-switch: 40px;
+	--lam-col-gap: var(--size-4-2);
+}
+
+.lam-settings .setting-item.lam-calendar-row .setting-item-control,
+.is-phone .modal .lam-settings .setting-item.lam-calendar-row .setting-item-control {
+	display: grid;
+	grid-template-columns: var(--lam-col-swatch) var(--lam-col-switch) var(--lam-col-switch);
 	justify-content: flex-end;
-	gap: var(--size-4-2);
-	padding: 0 0 var(--size-4-1);
+	justify-items: center;
+	align-items: center;
+	gap: var(--lam-col-gap);
+	width: auto;
+	margin: 0;
+}
+
+.lam-settings-cols,
+.is-phone .modal .lam-settings .setting-item.lam-settings-cols {
+	display: grid;
+	grid-template-columns: var(--lam-col-swatch) var(--lam-col-switch) var(--lam-col-switch);
+	justify-content: flex-end;
+	justify-items: center;
+	align-items: center;
+	gap: var(--lam-col-gap);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
+/* A label sits centred in its track and never grows it; the short third label
+   ("Due") is what keeps the legend inside the card on a narrow screen. */
 .lam-settings-cols span {
-	flex: 0 0 auto;
+	min-width: 0;
 	white-space: nowrap;
+	text-align: center;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */
