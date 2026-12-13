@@ -2391,46 +2391,58 @@
 
 /* The title bar (0.6.15): the event's title goes in Obsidian's own `Modal.titleEl`,
    on the same line as the close ✕ and NOT in the body, so the body starts with
-   When / Where. In the order of its children: TITLE (and, since 0.6.20, nothing
-   else but the status word), and the ✕ the theme pins to the modal's corner — room
-   is left at the end for that ✕, its own `--size-4-4` inset plus its 32px box, so
-   a long title wraps before it and never under it. The calendar's colour is no
-   longer drawn in here: it is the box's left edge (see above). */
+   When / Where. Room is left at the end of that element for Obsidian's own close
+   ✕, which the theme pins to the modal's corner: its `--size-4-4` inset plus its
+   box, so a long title wraps before that ✕ and never under it.
+
+   This element is Obsidian's, and Obsidian's `.is-mobile` / `.is-phone` rules
+   restyle it — on a phone a flex row put here floated the marker above-left of a
+   CENTRED, two-line title. So the bar carries no layout of its own; the flex row
+   is Lam's own element inside it (`.lam-modal-titleline`). */
 .lam-modal-titlebar {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--size-4-2, 8px);
 	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
 }
 
-/* THE POPUP'S COLOURED EDGE (0.6.20). A 4px strip down the whole left side of the
-   details popup, in the event's calendar colour, is what says which calendar the
-   event is from. It replaces the 10px marker 0.6.16-0.6.19 drew beside the title,
-   and the "Calendar" row the body used to open with: one glance at the edge, and
-   the title keeps its whole line.
+/* The row Lam lays out itself, inside Obsidian's title element: the calendar's
+   colour MARKER, then the title's text. `align-items: flex-start` and not
+   `center`: a title may wrap onto any number of lines (0.6.20), and the marker
+   belongs to the FIRST of them — its own `margin-top` centres it on that line. */
+.lam-modal-titleline {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2, 8px);
+}
 
-   Three things make it land where it should:
+/* The calendar's colour MARKER (0.6.16; restored in 0.6.20 after one release
+   drew the colour as the box's left edge instead): 10px, first in the title bar
+   and never shrunk away from the title, centred on the title's first line.
 
-    - it is an INSET BOX-SHADOW, not a border: the popup's own height and width are
-      unchanged, nothing shifts to the right, and it cannot be pushed off the
-      rounded corner the theme gives `.modal` (a border would follow that corner
-      round and, on a theme with a big radius, read as a hook rather than a strip);
-    - the selector is `.modal.lam-modal-shell.lam-modal-detail`, and the class is
-      put on the BOX by `EventModal.onOpen` only — the edit form, the delete
-      confirmation and Go to date wear `lam-modal-shell` without `lam-modal-detail`,
-      so none of them grows an edge;
-    - the `.is-mobile` / `.is-phone` selectors repeat it, three classes deep, for the
-      same reason the ✕ rules above do: Obsidian's own phone rules for `.modal` are
-      written at that depth and would otherwise win. A phone's sheet has the edge
-      too — that is where the extra height rules below start from.
+   `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
+   `<span>` is inline, and width/height do not apply to a non-replaced inline box,
+   so the marker only had a size while the flex run it sat in happened to give it
+   one — in the DOM, invisible on the phone. Its colour arrives as
+   `--lam-marker-color` from the event's calendar (`markerColor()` in marks.ts)
+   and falls back to `--text-muted`: exactly what a month cell's dot falls back to
+   for a calendar with no colour of its own.
 
-   The colour arrives as `--lam-edge-color` from `markerColor()` (marks.ts), and
-   falls back to `--text-muted` — exactly the colour a month cell's dot gives a
-   calendar whose stored colour is empty. */
-.modal.lam-modal-shell.lam-modal-detail,
-.is-mobile .modal.lam-modal-shell.lam-modal-detail,
-.is-phone .modal.lam-modal-shell.lam-modal-detail {
-	box-shadow: inset 4px 0 0 0 var(--lam-edge-color, var(--text-muted));
+   Its `margin-top` is half of what a line box leaves over its 10px: the title sets
+   `line-height: 1.4` (below), and `1em` here is that same size, so the marker's
+   centre lands on the centre of the first line's text. */
+.lam-modal-marker {
+	display: block;
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-top: calc((1em * 1.4 - 10px) / 2);
+	border-radius: 50%;
+	background: var(--lam-marker-color, var(--text-muted));
+}
+
+/* "Marker style: Squares" reaches the popup too (0.6.19): the title bar's own
+   wrapper carries the same class a view root does, so the marker is a square when
+   the setting says so. */
+.lam-markers-squares .lam-modal-marker {
+	border-radius: 0;
 }
 
 /* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
@@ -2441,6 +2453,8 @@
 	min-width: 0;
 	overflow: hidden;
 	color: var(--text-normal);
+	/* The marker's centring is computed from this: `1em * 1.4` (see above). */
+	line-height: 1.4;
 	white-space: normal;
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;

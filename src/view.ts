@@ -1501,10 +1501,11 @@ export function renderDayMarks(
  * "Show less" text link under it that opens the source details too. The body
  * scrolls when it has to, inside Obsidian's own modal padding.
  *
- * 0.6.20 moved three things around that description: the calendar's colour is the
- * box's left EDGE now rather than a mark in the title bar, the status word has its
- * own line under the title, and the "Calendar" row joined the details under "Show
- * more" — see `onOpen`, `renderStatus` and `renderSource`.
+ * 0.6.20 moved two things around that bar: the status word has its own line under
+ * the title (rather than beside it), and the description is Markdown. The
+ * calendar's colour stayed where 0.6.16 put it — a 10px marker first in the title
+ * bar — after one release drew it as the popup's left edge instead; the marker's
+ * placement is `renderTitleBar`, the edge is gone.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
@@ -1555,15 +1556,6 @@ class EventModal extends Modal {
 		lamModalShell(this);
 		this.markdown = new Component();
 		this.markdown.load();
-		// The popup's colour EDGE (0.6.20): a 4px strip down its whole left side, in
-		// the calendar's own colour, is what says which calendar this event is from —
-		// the box wears the class and the colour, `styles.css` draws the strip. Since
-		// 0.6.20 that is the popup's ONLY use of the colour: the 10px title-bar marker
-		// is gone, and "Marker style" no longer reaches this modal at all.
-		this.modalEl.addClass("lam-modal-detail");
-		const color = markerColor(this.event.color);
-		if (color !== "") this.modalEl.style.setProperty("--lam-edge-color", color);
-
 		// The title goes through Obsidian's own `setTitle` first, and the title bar is
 		// drawn into the element AFTER it: on mobile a modal's title element is
 		// rebuilt when the modal opens, so anything written into `titleEl` before that
@@ -1623,16 +1615,25 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * The event's TITLE, in the modal's OWN title bar (0.6.15) — the line the close
-	 * `×` sits on — wrapping to at most two lines and never under the `×`.
+	 * The event's TITLE, in the modal's OWN title bar (0.6.15) — the line
+	 * Obsidian's close `×` sits on.
 	 *
-	 * Since 0.6.20 the bar holds the title and nothing else. The calendar's colour
-	 * is the box's left EDGE now (see `onOpen`), a 4px strip down the whole side,
-	 * which is a better answer than a 10px mark beside the title: it says the same
-	 * thing at a glance and costs the title no room. The "Marker style" setting no
-	 * longer reaches this popup — a coloured edge has no round or square form — and
-	 * the status word moved out of the bar to its own line under the title
-	 * (`renderStatus`).
+	 * The bar opens with the calendar's colour MARKER (0.6.16; restored in 0.6.20
+	 * after one release drew the colour as the box's left edge instead): 10px, in
+	 * the calendar's own colour, round for **Dots** and square for **Squares**, on
+	 * the same line as the FIRST line of the title and vertically centred on it.
+	 *
+	 * It is not put directly in Obsidian's title element. `.modal-title` is
+	 * Obsidian's, and its `.is-mobile` / `.is-phone` rules restyle it — on the
+	 * phone the marker ended up floating above-left of a centred, two-line title
+	 * — so Lam owns a wrapper INSIDE it (`.lam-modal-titleline`) and puts the flex
+	 * row on that: `align-items: flex-start`, so the marker sits on the title's
+	 * first line rather than in the middle of a wrapped one, and the marker's own
+	 * `margin-top` (half of what is left of a line box) centres it on that line.
+	 *
+	 * "Marker style: Squares" reaches the popup as the one class a view root wears
+	 * (`MARKERS_SQUARES_CLASS`), on the wrapper that holds the marker: a modal sits
+	 * outside `.lam-root`, so nothing else would carry it here.
 	 *
 	 * The element is read fresh from the modal each time instead of trusting the
 	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
@@ -1641,7 +1642,15 @@ class EventModal extends Modal {
 		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
-		el(titleEl, "span", "lam-modal-title", this.event.title);
+		const line = el(titleEl, "div", "lam-modal-titleline");
+		// Round for Dots, square for Squares — the same one class a view root wears,
+		// on the element that wraps the marker (0.6.19).
+		line.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		const marker = el(line, "span", "lam-modal-marker");
+		const color = markerColor(this.event.color);
+		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
+		marker.setAttribute("aria-hidden", "true");
+		el(line, "span", "lam-modal-title", this.event.title);
 	}
 
 	/**
