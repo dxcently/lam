@@ -122,8 +122,9 @@ Both views share one parsed index, so they always agree about a day.
 Every list row — either view, the Agenda's High priority section, a search
 result, a `lam` block — wears a 3px colour edge down its left side in its
 calendar's colour instead of its calendar's name (a task's edge is the Tasks
-calendar's colour); a task row still names the note it lives in. The grids'
-chips and blocks are unchanged.
+calendar's colour); a task row never names the note it lives in — that stays in
+the task's note — and carries nothing after its title but `N d. late` when it is
+overdue. The grids' chips and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
@@ -163,6 +164,16 @@ installed. A task is placed on its ⏳ scheduled day, else its 📅
 due day; an unfinished task from a past day shows under today, marked overdue;
 a 🔁 task also appears on the days it repeats.
 
+A task is drawn only under its own day: no deadline warning repeats it on today,
+and the window's days only highlight the day headings. A priority is a small
+arrow before the title — red `chevrons-up` for 🔺, orange `chevron-up` for ⏫, a
+muted pointer for the rest.
+
+The Tasks format has no time of day, so a task's time is read from the START of
+its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
+`-`/`–`/`—`/`to`). The time leaves the title, and the task becomes timed: a time
+column in the list, a block in the Week/Day grid, a timed VEVENT when published.
+
 *Lists* holds the few knobs: how far **Upcoming** looks ahead, whether overdue
 tasks are pulled onto today, how many days the warning window covers, and which
 folders to leave out.
@@ -196,7 +207,9 @@ shown.
 
 An event row's time flips that event's own done mark — Lam's data, never written
 to a calendar, so a read-only file can be marked too. A task's checkbox is its
-status; right-clicking it (or a long press) offers every status you defined.
+status; a long press anywhere on its row (a right click on desktop) opens a menu
+titled with the task's text and listing every status you defined, name and
+checkbox character, the current one ticked.
 
 ### Passed events
 
