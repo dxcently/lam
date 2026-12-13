@@ -260,8 +260,9 @@ export class LamSidebarView extends LamViewBase {
 			el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
 
 			const slice = daySlice(day, events, tasks);
-			// Events are squares in their calendar's colour, tasks are outlines in the
-			// Tasks calendar's (0.6.12): the two kinds read as two calendars.
+			// Events are round dots in their calendar's colour, tasks are round rings in
+			// the Tasks calendar's (0.6.12, round again since 0.6.13): the two kinds
+			// read as two calendars.
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor());
 
 			// Tapping a day ONLY changes the agenda below it.

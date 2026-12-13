@@ -1014,13 +1014,14 @@ export function renderDayChips(
 }
 
 /**
- * A day's marks under its number: squares for events (filled, in the calendar's
- * colour) and outlines for tasks. At most `MAX_DAY_MARKS` of them — past three
- * the cell says nothing more rather than growing a `+N` line.
+ * A day's marks under its number: round dots for events (filled, in the
+ * calendar's colour) and round rings for tasks (0.6.13 — 0.6.10 had made both
+ * square). At most `MAX_DAY_MARKS` of them — past three the cell says nothing more
+ * rather than growing a `+N` line.
  *
- * `tasksColor` is the Tasks calendar's own colour (0.6.12): a task's square is an
- * outline in it, exactly as an event's square is a fill in its calendar's, so the
- * two kinds read as two calendars and not as two shapes.
+ * `tasksColor` is the Tasks calendar's own colour (0.6.12): a task's ring is an
+ * outline in it, exactly as an event's dot is a fill in its calendar's, so the two
+ * kinds read as two calendars and not as two shapes.
  */
 export const MAX_DAY_MARKS = 3;
 
