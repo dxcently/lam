@@ -12,8 +12,10 @@
  *
  *  - **Add note** picks an existing Markdown file with Obsidian's own
  *    `FuzzySuggestModal`;
- *  - **New note for this event** creates `<title> <YYYY-MM-DD>.md` in the
- *    vault's default new-note location (`app.fileManager.getNewFileParent`),
+ *  - **New note** (0.6.15 — it was "New note for this event", which the row's own
+ *    "Add note" and the event beside it already said) creates
+ *    `<title> <YYYY-MM-DD>.md` in the vault's default new-note location
+ *    (`app.fileManager.getNewFileParent`),
  *    with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter, links it and opens
  *    it — so the note is where the user is, ready to write in.
  *
@@ -355,9 +357,14 @@ export class EventFormModal extends Modal {
 					}).open();
 				}),
 			)
-			.addButton((button) =>
-				button.setButtonText("New note for this event").onClick(() => void this.newNote()),
-			);
+			// "New note", and the aria-label says what it is next to: a note linked to
+			// THIS event, in the vault's default new-note location (0.6.15 shortened
+			// the visible text — the row is already the event's own Linked notes row).
+			.addButton((button) => {
+				button.setButtonText("New note").onClick(() => void this.newNote());
+				button.buttonEl.setAttribute("aria-label", "Create a new note linked to this event");
+				return button;
+			});
 
 		this.notesEl = parent.createDiv({ cls: "lam-form-notes" });
 		this.renderNotes();

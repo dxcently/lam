@@ -247,9 +247,10 @@ clickable in other calendar apps.
 
 - The form's **Add note** picks a Markdown file with Obsidian's own
   `FuzzySuggestModal`; **Remove** drops it from the list.
-- **New note for this event** creates `<title> <YYYY-MM-DD>.md` in your default
-  new-note location, with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter,
-  links it and opens it.
+- **New note** (0.6.15 — it read "New note for this event", which the row it sits
+  on already says) creates `<title> <YYYY-MM-DD>.md` in your default new-note
+  location, with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter, links it and
+  opens it. Its `aria-label` is "Create a new note linked to this event".
 - The details modal lists linked notes as internal links; tapping one opens the
   note.
 - Rename or move a linked note — or a folder holding one — and every event Lam
