@@ -22,7 +22,13 @@ import {
 } from "../icsFiles";
 import { weekdayName } from "../dates";
 import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "../model";
-import { clampMarkersPerDay, MARKERS_PER_DAY_DEFAULT, MARKERS_PER_DAY_MAX, MARKERS_PER_DAY_MIN, readMarkerStyle } from "../marks";
+import {
+	clampMarkersPerDay,
+	MARKERS_PER_DAY_DEFAULT,
+	MARKERS_PER_DAY_MAX,
+	MARKERS_PER_DAY_MIN,
+	readMarkerStyle,
+} from "../marks";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "../main";
