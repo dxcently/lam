@@ -511,6 +511,9 @@ const MAIN_CLASS = "lam-row-main";
 /** The trailing cell: only a "3 d. late" ever goes in it. */
 const RIGHT_CLASS = "lam-row-right";
 
+/** One flex run across the lead and title columns: an untimed task's box and title. */
+const RUN_CLASS = "lam-row-run";
+
 interface DoneTarget {
 	done: boolean;
 	toggle: () => void;
@@ -624,8 +627,10 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	row.dataset.task = task.statusSymbol;
 	row.dataset.taskType = type;
 
-	const lead = el(row, "span", LEAD_CLASS);
-	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
+	// An untimed task's box and title are one run across the lead and title
+	// columns: the title starts a gap after the box, not at the time column.
+	const run = el(row, "span", RUN_CLASS);
+	const marker = el(run, "span", `${MARKER_CLASS} task-list-item`);
 	marker.dataset.task = task.statusSymbol;
 	marker.dataset.taskType = type;
 	if (instance.future) marker.addClass("is-projected");
@@ -651,7 +656,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.toggleTask(task);
 	});
 
-	const main = el(row, "span", MAIN_CLASS);
+	const main = el(run, "span", MAIN_CLASS);
 	const letter = priorityLetter(task.priority);
 	if (letter) {
 		const prio = el(main, "span", "lam-row-prio", letter);
