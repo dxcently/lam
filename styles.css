@@ -2249,21 +2249,28 @@ body:not(.is-phone) .lam-modal-buttons {
 
 /* ---------------- settings: a list row that keeps its controls ---------------- */
 
-.lam-settings .setting-item.lam-inline-row {
+/* Restated for a phone, where `.is-phone .modal .setting-item:not(…toggle…)`
+   (0,4,0) turns every ordinary row into a column with a full-width control. */
+.lam-settings .setting-item.lam-inline-row,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row {
 	flex-direction: row;
 	align-items: center;
 	flex-wrap: nowrap;
+	gap: var(--size-4-2);
 }
 
 /* The label takes whatever the controls leave, and ellipsises rather than
    pushing them off the row; the whole value is the element's `title`. */
-.lam-settings .lam-inline-row .setting-item-info {
+.lam-settings .lam-inline-row .setting-item-info,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-info {
 	flex: 1 1 auto;
 	min-width: 0;
 }
 
 .lam-settings .lam-inline-row .setting-item-name,
-.lam-settings .lam-inline-row .setting-item-description {
+.lam-settings .lam-inline-row .setting-item-description,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-name,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-description {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
@@ -2271,7 +2278,8 @@ body:not(.is-phone) .lam-modal-buttons {
 
 /* The controls keep their natural width, right-aligned and vertically centred,
    and never wrap under the label. */
-.lam-settings .lam-inline-row .setting-item-control {
+.lam-settings .lam-inline-row .setting-item-control,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .setting-item-control {
 	flex: 0 0 auto;
 	flex-wrap: nowrap;
 	justify-content: flex-end;
@@ -2281,11 +2289,25 @@ body:not(.is-phone) .lam-modal-buttons {
 
 /* A "×" is a tap target, not a 16px glyph: at least 32px square either way. It
    stays Obsidian's own `clickable-icon`, only its box grows. */
-.lam-settings .lam-inline-row .setting-item-control .clickable-icon {
+.lam-settings .lam-inline-row .setting-item-control .clickable-icon,
+.is-phone .modal .lam-settings .lam-inline-row .setting-item-control .clickable-icon {
 	align-items: center;
 	justify-content: center;
+	width: auto;
 	min-width: 32px;
 	min-height: 32px;
+}
+
+/* A phone stretches every input in a setting row to the full width; a colour
+   swatch is a swatch, so it stays one round 28px dot. */
+.is-phone .modal .lam-settings .setting-item-control input[type="color"] {
+	width: 28px;
+	min-width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */
