@@ -185,8 +185,6 @@ describe("filterEvents / filterTasks", () => {
 		expect(narrowed.all().map((item) => item.title)).toEqual(["Garden work"]);
 	});
 
-	// 0.6.13: a done EVENT is found by `done`, exactly as a done task is — the
-	// mark is Lam's own data, so the searcher is told about it.
 	it("finds a done event by `done`, and an undone one by nothing of the sort", () => {
 		const index = new EventIndex([event(), event({ uid: "f", title: "Garden work" })]);
 		const done = (item: CalendarEvent): OccurrenceState =>

@@ -1,31 +1,4 @@
-/**
- * iCalendar → occurrences.
- *
- * The contents of one `.ics` file (written into the vault by a server-side
- * exporter) become the occurrences that fall inside a visible window. ical.js
- * does the parsing and the RRULE/RDATE/EXDATE expansion:
- *
- *  - recurring masters are iterated with `Event.iterator()`, which honours
- *    RRULE, RDATE and EXDATE; each instance keeps the master's duration;
- *  - `RECURRENCE-ID` overrides are read from their own VEVENT: the overridden
- *    instance is skipped on the master and the override is placed at its own
- *    start/end, so a moved instance can move into — or out of — the window;
- *  - all-day values (`VALUE=DATE`) are kept as `YYYY-MM-DD` strings with an
- *    inclusive end, so a multi-day all-day event spans whole days;
- *  - timed values are converted to the machine's local time once, at expansion,
- *    and a timed event with no `DTEND`/`DURATION` is ZERO-LENGTH — kept, never
- *    stretched — so the views can show its start time alone (0.6.12);
- *  - `STATUS` is carried (`cancelled` / `tentative` / `confirmed`), because the
- *    list rows draw a cancelled event struck through and a tentative one
- *    labelled. Since 0.6.8 a cancelled VEVENT is no longer skipped.
- *
- * `IcsCalendar` parses a file ONCE and expands it per visible window, which is
- * what makes "re-parse only the files whose mtime moved" cheap: the expensive
- * part (ical.js parsing, TZID resolution) happens once per file change, not
- * once per render.
- *
- * Nothing here touches Obsidian, so the module is directly testable.
- */
+/** iCalendar to occurrences, through ical.js. */
 
 import ICAL from "ical.js";
 import { addDays, diffDays, formatLocalDateTime, isValidYmd, pad2, parseYmd } from "./dates";
@@ -41,29 +14,11 @@ export interface IcsOccurrence {
 	end: string;
 	location: string;
 	description: string;
-	/**
-	 * The event's `CATEGORIES`, one entry per value. Optional because occurrences
-	 * cached by an older Lam carry none — search treats a missing list as empty.
-	 */
 	categories?: string[];
-	/**
-	 * The VEVENT's `STATUS`, lowercased. Optional because occurrences cached by
-	 * an older Lam carry none — a missing status reads as confirmed.
-	 */
 	status?: EventStatus;
 	/** True when the occurrence came from a repeating series. */
 	recurring: boolean;
-	/**
-	 * True when this occurrence is one instance of a series that was changed on its
-	 * own (`RECURRENCE-ID`) — the exception's own VEVENT, not its master.
-	 */
 	override: boolean;
-	/**
-	 * True when the VEVENT carries `X-LAM-TASK` — one of the tasks Lam published
-	 * with its calendar (0.6.12). Kept so a published task read back is recognised
-	 * and never drawn as an event; optional because occurrences cached by an
-	 * earlier Lam carry none.
-	 */
 	lamTask?: boolean;
 }
 
@@ -84,12 +39,6 @@ function textOf(event: ICAL.Event, prop: string): string {
 	return String(value);
 }
 
-/**
- * An event's `CATEGORIES` as a list: ical.js hands back one value per
- * comma-separated entry (`CATEGORIES:work,deep` is two), and one written with
- * its own separator is split again here so both spellings read the same. The
- * header search matches these as `#work` / `#deep`, by prefix.
- */
 function categoriesOf(event: ICAL.Event): string[] {
 	const property = event.component.getFirstProperty("categories");
 	if (!property) return [];
@@ -108,11 +57,6 @@ function isPublishedTaskProperty(event: ICAL.Event): boolean {
 	return event.component.getFirstProperty("x-lam-task") != null;
 }
 
-/**
- * An event's `STATUS` as Lam draws it: `CANCELLED` and `TENTATIVE` are carried
- * through (they change how the row reads), anything else — including no
- * `STATUS` at all — is a confirmed event.
- */
 function statusOf(event: ICAL.Event): EventStatus {
 	const value = textOf(event, "status").trim().toUpperCase();
 	if (value === "CANCELLED") return "cancelled";
@@ -135,10 +79,6 @@ function durationOf(event: ICAL.Event): { ms: number; days: number } {
 	}
 }
 
-/**
- * One occurrence of `event`, starting at `start` (its own DTSTART unless a
- * recurrence instance is given) and lasting the series' duration.
- */
 function makeOccurrence(
 	event: ICAL.Event,
 	uid: string,
@@ -185,9 +125,6 @@ function makeOccurrence(
 	} catch {
 		return null;
 	}
-	// A `DTSTART` without `DTEND`/`DURATION` is a ZERO-LENGTH event (0.6.12): it
-	// used to be stretched by a minute, which showed every such event as
-	// "16:00–16:01". The views draw a point in time as its start time alone.
 	const endMs = startDate.getTime() + Math.max(0, length.ms);
 	const endDate = new Date(endMs);
 
@@ -224,12 +161,6 @@ function msOf(time: ICAL.Time | null | undefined): number | null {
 	}
 }
 
-/**
- * Identity of an instance, for matching a master occurrence to its
- * RECURRENCE-ID override. Date values are compared as dates: a `VALUE=DATE`
- * instant means "that calendar day", and converting it to an instant would make
- * the comparison depend on the machine's time zone.
- */
 function instanceKey(time: ICAL.Time | null | undefined): string | null {
 	if (!time) return null;
 	if (time.isDate) return `D:${dateOnly(time)}`;
@@ -246,10 +177,6 @@ interface Group {
 export class IcsCalendar {
 	private constructor(private readonly groups: Map<string, Group>) {}
 
-	/**
-	 * Parse the contents of one `.ics` file. `null` when the file is empty,
-	 * unreadable as iCalendar, or holds no usable VEVENT.
-	 */
 	static parse(source: string): IcsCalendar | null {
 		if (!source.trim()) return null;
 
@@ -279,8 +206,6 @@ export class IcsCalendar {
 			} catch {
 				continue;
 			}
-			// A cancelled VEVENT is kept, not skipped: the row draws it struck
-			// through with the word "cancelled" after it (0.6.8).
 			const uid = textOf(event, "uid") || "no-uid";
 			let group = groups.get(uid);
 			if (!group) {
@@ -370,11 +295,6 @@ export class IcsCalendar {
 	}
 }
 
-/**
- * Parse and expand in one step. The views keep an `IcsCalendar` instead, so a
- * file is parsed once and expanded per window; this is the convenient form for
- * callers holding a one-off body (and for the tests).
- */
 export function parseCalendarData(source: string, from: string, to: string): IcsOccurrence[] {
 	const calendar = IcsCalendar.parse(source);
 	return calendar ? calendar.occurrences(from, to) : [];

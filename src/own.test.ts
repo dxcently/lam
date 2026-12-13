@@ -287,7 +287,6 @@ describe("contentHash", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* The own calendar as ONE file (0.6.17)                               */
 /* ------------------------------------------------------------------ */
 
 /** A file holding the drafts given, in the order they are added. */
@@ -531,7 +530,6 @@ describe("conflictCopyKind", () => {
 });
 
 describe("migrating the old one-file-per-event folder", () => {
-	/** One 0.6.16 per-event file, as the old version wrote it. */
 	const perEvent = (uid: string, title: string, sequence = 0): string =>
 		createEventIcs(draft({ uid, title }), VAULT).replace("SEQUENCE:0", `SEQUENCE:${sequence}`);
 

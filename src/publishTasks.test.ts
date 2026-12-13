@@ -175,11 +175,6 @@ describe("taskPublishSet", () => {
 	});
 });
 
-/*
- * The shape the publish round actually uses: the desired set, hashed, against
- * what Lam last published. This is what makes a tick a DELETE and a re-date a
- * PUT rather than a new orphaned resource.
- */
 describe("the publish plan a task set produces", () => {
 	const plan = (lines: string[], published: Record<string, string>) =>
 		publishDiff(

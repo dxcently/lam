@@ -1,6 +1,6 @@
 {
 	"name": "lam",
-	"version": "0.6.20",
+	"version": "0.6.22",
 	"description": "Lam — a calendar view of the .ics files in the vault or CalDAV, editing on its own calendar and on writable server calendars, and Obsidian Tasks",
 	"main": "main.js",
 	"scripts": {

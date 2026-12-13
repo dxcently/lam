@@ -1,20 +1,8 @@
-/**
- * Expansion of Obsidian Tasks `🔁` recurrence rules for display.
- *
- * Supported forms (the subset the Tasks plugin writes):
- *   every day / every N days
- *   every week / every N weeks / every week on Monday, Wednesday
- *   every month / every N months / every month on the 1st / on the last
- *   every year / every N years
- *
- * `when done` (and anything unparseable) cannot be projected onto future days —
- * the next date is decided when the task is ticked — so it expands to nothing
- * and the task simply stays on its own date.
- */
+/** Expanding an `RRULE`/`RDATE` series into its occurrences. */
 
 import { addDays, daysInMonth, isValidYmd, startOfWeek } from "./dates";
 
-export type RecurKind = "daily" | "weekly" | "monthly" | "yearly" | "whenDone" | "unknown";
+type RecurKind = "daily" | "weekly" | "monthly" | "yearly" | "whenDone" | "unknown";
 
 export interface RecurRule {
 	kind: RecurKind;
@@ -46,11 +34,6 @@ const WEEKDAYS: Record<string, number> = {
 	sun: 7,
 };
 
-/** ISO weekday number, 1 = Monday … 7 = Sunday. */
-export function isoWeekday(ymd: string): number {
-	const d = new Date(`${ymd}T00:00:00Z`);
-	return ((d.getUTCDay() + 6) % 7) + 1;
-}
 
 function parseWeekdayList(text: string): number[] {
 	const out: number[] = [];
@@ -151,15 +134,6 @@ function stampToYm(stamp: number): string {
 	return `${Math.floor(stamp / 12)}-${String((stamp % 12) + 1).padStart(2, "0")}`;
 }
 
-/**
- * Occurrences after `start` and up to `until` (both inclusive bounds on the
- * returned dates; `start` itself is not repeated). At most `maxOccurrences`
- * dates are produced.
- *
- * `notBefore` keeps a long-running series cheap: dates earlier than it are
- * computed but not collected, so a daily task placed years ago still projects
- * into a window far from its anchor without producing thousands of dates.
- */
 export function expandOccurrences(
 	rule: string | RecurRule,
 	start: string,
@@ -200,8 +174,6 @@ export function expandOccurrences(
 					if (out.length >= maxOccurrences) break;
 				}
 			} else {
-				// ISO weeks, always from Monday: this is the recurrence rule's own
-				// arithmetic, not the display's "Week starts on" (0.6.14).
 				const weekStart = startOfWeek(start, 1);
 				for (let k = 0; k <= MAX_STEPS; k++) {
 					const block = addDays(weekStart, 7 * parsed.interval * k);
@@ -259,8 +231,3 @@ export function expandOccurrences(
 	return out.slice(0, maxOccurrences);
 }
 
-/** `true` when the rule can be projected forward for display. */
-export function isExpandable(rule: string): boolean {
-	const kind = parseRecurrence(rule).kind;
-	return kind !== "unknown" && kind !== "whenDone";
-}

@@ -1,34 +1,4 @@
-/**
- * The write half of Lam's CalDAV support: the three requests it sends, and what
- * an HTTP status means — both as pure data, so they are testable without a
- * network.
- *
- * Writing to a server was introduced in 0.6.0 and is the ONE thing Lam does to a
- * collection it did not mint itself (the optional publish mirror in `publish.ts`
- * is the other, and it only ever touches resources it published). It is enabled
- * per calendar: a collection is written to only when its
- * `DAV:current-user-privilege-set` granted `write`/`write-content` at the last
- * Discover or refresh, and the collection the own calendar is mirrored to is
- * excluded — that one is Lam's own mirror, not a source to edit in place.
- *
- * Three rules the requests encode:
- *
- *  - **Create** is a `PUT` of `<collection>/<uid>.ics` guarded by
- *    `If-None-Match: *`, so it can never overwrite an object that appeared in the
- *    meantime;
- *  - **Edit** starts from the resource's own body as fetched — `VTIMEZONE`,
- *    `VALARM`, `RRULE` and unknown properties included (see
- *    `own.ts`'s `updateEventInCalendar`) — and `PUT`s it back to the resource's
- *    OWN href guarded by `If-Match: <etag>`;
- *  - **Delete** is a `DELETE` of the same href, guarded the same way.
- *
- * A `412 Precondition Failed` therefore means "someone else changed this event
- * between the fetch and the write": Lam does not overwrite it. `writeOutcome`
- * turns each status into the one sentence the user gets, and `main.ts` acts on
- * the kind — refetch and reopen, or mark the calendar read-only.
- *
- * Nothing here imports Obsidian; `caldav.ts` puts these behind `requestUrl`.
- */
+/** The three CalDAV write requests, and what an HTTP status means for a write. */
 
 import { authHeaders, calendarUrl } from "./caldavXml";
 
@@ -41,28 +11,19 @@ export interface HttpRequest {
 }
 
 /** Why a write did not land, as far as Lam behaves differently. */
-export type WriteFailure = "conflict" | "forbidden" | "failed";
+type WriteFailure = "conflict" | "forbidden" | "failed";
 
 /** The verdict on one write's HTTP status. */
-export type WriteOutcome = { ok: true } | { ok: false; kind: WriteFailure; notice: string };
+type WriteOutcome = { ok: true } | { ok: false; kind: WriteFailure; notice: string };
 
-/**
- * One path segment, encoded but still recognisable: the sub-delimiters a URL path
- * may carry (`@ : $ & + , ; =`) are put back after `encodeURIComponent`, because
- * a UID is usually an email address and a href the server sent should come back
- * as the same href rather than as a fully escaped twin.
- */
+// `@ : $ & + , ; =` are put back after encoding: a UID is often an email, and a
+// server's href must come back as the same href.
 function encodeSegment(segment: string): string {
 	return encodeURIComponent(segment).replace(/%40|%3A|%24|%26|%2B|%2C|%3B|%3D/gi, (escape) =>
 		decodeURIComponent(escape),
 	);
 }
 
-/**
- * An absolute URL for a server-relative path (one starting `/`, as
- * `hrefToPath` returns), with each segment encoded. `hrefToPath` decodes what it
- * is given, so encoding here is what makes a name with a space work again.
- */
 export function resourceUrl(serverUrl: string, href: string): string {
 	const path = href.startsWith("/") ? href : `/${href}`;
 	const encoded = path.split("/").map(encodeSegment).join("/");
@@ -77,10 +38,6 @@ export function eventResourceUrl(serverUrl: string, collectionPath: string, uid:
 
 const CALENDAR_TYPE = "text/calendar; charset=utf-8";
 
-/**
- * `PUT <collection>/<uid>.ics` with a fresh `UID`, refused when anything already
- * exists at that name (`If-None-Match: *`).
- */
 export function createEventRequest(
 	serverUrl: string,
 	collectionPath: string,
@@ -101,12 +58,6 @@ export function createEventRequest(
 	};
 }
 
-/**
- * `PUT` a changed body to the resource's OWN href, refused when the resource
- * moved on since it was fetched (`If-Match: <etag>`). With no etag the guard
- * degrades to `*` — "only if it is still there" — never to an unconditional
- * overwrite.
- */
 export function updateEventRequest(
 	serverUrl: string,
 	href: string,
@@ -145,18 +96,8 @@ export function deleteEventRequest(
 	};
 }
 
-/**
- * What one write's status means. `what` names the operation for the sentence, so
- * the same rules serve a save, a delete and a rename follow-up.
- *
- *  - `2xx` — done;
- *  - `412` — **conflict**: the event changed elsewhere. Lam reloads and reopens
- *    the fresh version instead of overwriting it;
- *  - `401`/`403` — **forbidden**: the login may not write this calendar, which
- *    stays read-only until the next Discover;
- *  - anything else — **failed**, reported with its status and otherwise ignored:
- *    nothing local changes.
- */
+// 412 is a conflict (reload, never overwrite) and 401/403 a refusal (read-only until
+// the next Discover); everything else only reports.
 export function writeOutcome(status: number, what: string): WriteOutcome {
 	if (status >= 200 && status < 300) return { ok: true };
 	if (status === 412) {

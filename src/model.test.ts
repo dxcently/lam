@@ -150,10 +150,6 @@ describe("buildTaskIndex", () => {
 	});
 });
 
-/*
- * 0.6.12: a timed event with a DTSTART and no DTEND/DURATION is a point in
- * time, and every surface says its start time alone.
- */
 describe("a timed event with no end (0.6.12)", () => {
 	const point = event({ start: "2026-01-05T16:00", end: "2026-01-05T16:00" });
 

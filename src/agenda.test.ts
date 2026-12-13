@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	dayDistanceLabel,
+	dayHeadingSeparator,
 	hasDeadlineWarning,
 	highPriorityTasks,
 	isHighPriority,
@@ -19,12 +20,6 @@ function task(line: string, statuses = normaliseStatuses(undefined)): VaultTask 
 	return makeTask("notes/todo.md", 0, line, statuses)!;
 }
 
-/**
- * The label the row would draw for one occurrence of `line`: the real line unless
- * `future` says it is a projected 🔁 copy. Every label test below goes through
- * this, so a change to what an occurrence is never has to be threaded through
- * each call by hand.
- */
 function when(line: string, today = TODAY, warningDays = 3, future = false) {
 	return taskWhenLabel({ task: task(line), future }, today, warningDays);
 }
@@ -77,7 +72,6 @@ describe("taskWhenLabel", () => {
 		expect(when("- [ ] call 📅 2026-01-07", TODAY, 3)).toEqual({ text: "3 d. late", kind: "late" });
 	});
 
-	/* 0.6.12: a ⏳ date in the past is said out loud, in the warning colour. */
 	it("says Sched. N d. ago for a scheduled date in the past", () => {
 		expect(when("- [ ] call ⏳ 2026-01-07", TODAY, 3)).toEqual({
 			text: "Sched. 3 d. ago",
@@ -128,10 +122,6 @@ describe("taskWhenLabel", () => {
 		expect(when("- [-] call 📅 2026-01-07", TODAY, 3)).toBeNull();
 	});
 
-	// A projected 🔁 occurrence is a COPY of the line, drawn on a future day. The
-	// labels are about the real line — "In 3 d.", "3 d. late" — so a copy must not
-	// borrow one: the 6 January copy of a task due on the 10th is not "In 3 d.", it
-	// is simply a Tuesday in the series.
 	it("says nothing for a projected future occurrence, whatever the real line says", () => {
 		expect(when("- [ ] call 📅 2026-01-12", TODAY, 3, true)).toBeNull();
 		expect(when("- [ ] call 📅 2026-01-10", TODAY, 3, true)).toBeNull();
@@ -194,6 +184,22 @@ describe("dayDistanceLabel", () => {
 	it("counts backwards too, for a day that has passed", () => {
 		expect(dayDistanceLabel("2026-01-09", TODAY)).toBe("1 d. ago");
 		expect(dayDistanceLabel("2026-01-04", TODAY)).toBe("6 d. ago");
+	});
+});
+
+describe("dayHeadingSeparator", () => {
+	it("is a middle dot and a space", () => {
+		expect(dayHeadingSeparator()).toBe("· ");
+	});
+
+	it("brings the space a plain label needs before it", () => {
+		expect(dayHeadingSeparator(" ")).toBe(" · ");
+	});
+
+	it("reads as the suffix a heading's words follow", () => {
+		expect(`${dayHeadingSeparator()}in 3 d.`).toBe("· in 3 d.");
+		expect(`${dayHeadingSeparator()}W50`).toBe("· W50");
+		expect(`${dayHeadingSeparator()}Today`).toBe("· Today");
 	});
 });
 

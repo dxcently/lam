@@ -1,42 +1,4 @@
-/**
- * Lam's OWN calendar: the events Lam writes itself.
- *
- * Lam can change exactly two things: this calendar, and — since 0.6.0 — a CalDAV
- * collection whose server grants `write` (see `caldavWrite.ts`, which reuses the
- * editor below for the fetched resources). Since **0.6.17** this one is ONE
- * ordinary calendar file — `Lam.ics` in the vault root by default, anywhere the
- * user points it — holding every event Lam wrote as a normal `VCALENDAR` of
- * `VEVENT`s (and the `VTIMEZONE`s they need). It reads like any other calendar
- * file, opens like one, and can be handed to another app or a sync folder as it
- * is. Until 0.6.16 it was a FOLDER of one `.ics` file per event; `mergeOwnCalendars`
- * and the plugin's migration turn that layout into this one, losslessly.
- *
- * The vault is the authority. Publishing to a CalDAV collection is a one-way
- * mirror of these events (`publish.ts`) — one resource per UID, split out of the
- * one file by `eventIcs` — never a second copy Lam reads from.
- *
- * Editing MODIFIES the event's own `VEVENT` in place — every property Lam does not
- * manage (`URL`, `CATEGORIES`, `VALARM`, another app's `X-` fields) is kept — and
- * always bumps `SEQUENCE`, stamps `LAST-MODIFIED` and `DTSTAMP`. Timed events are
- * written in UTC (`…Z`); all-day events as `VALUE=DATE` with an EXCLUSIVE `DTEND`.
- * The file is written one way and one way only — `serializeOwnCalendar` sorts the
- * `VEVENT`s by UID and uses CRLF — so two devices' copies differ only where their
- * events do, which is what makes a diff (and a merge) readable.
- *
- * Linked notes ("tracking notes within events") are two properties per note: an
- * `ATTACH` holding an `obsidian://open?vault=…&file=…` URI, which other calendar
- * apps show as a clickable link, and an `X-LAM-NOTE:<vault path>`, which is what
- * Lam reads back.
- *
- * ONE FILE is the price of this: two devices that edit the same calendar offline
- * produce two files, and a sync tool keeps both (Syncthing, Obsidian Sync). So
- * `conflictCopyKind` recognises such a copy and `mergeOwnCalendars` folds it back
- * in, by UID, keeping the newer copy of an event that both sides changed. A
- * deletion cannot be inferred from a file, so an event only one side has is KEPT:
- * a deleted event may come back once, and is deleted again.
- *
- * Pure: no Obsidian, no vault, no I/O — so every rule below is unit-testable.
- */
+/** Lam's own calendar file: parse, upsert, remove, rename and fingerprint events. */
 
 import ICAL from "ical.js";
 import { addDays, formatLocalDateTime, isValidYmd, pad2, parseLocalDateTime } from "./dates";
@@ -50,14 +12,10 @@ export const OWN_PRODID = "-//lam//EN";
 /** The default own calendar file: `Lam.ics`, in the vault root. */
 export const OWN_FILE_NAME = "Lam.ics";
 
-/**
- * The subfolder of the calendar folder the PRE-0.6.17 layout used, one file per
- * event. Kept for `ownFolderFrom`, which the migration reads to find them.
- */
-export const OWN_FOLDER_NAME = "lam";
+const OWN_FOLDER_NAME = "lam";
 
 /** The property carrying a linked note's vault path — what Lam reads back. */
-export const NOTE_PROPERTY = "x-lam-note";
+const NOTE_PROPERTY = "x-lam-note";
 
 /** One own event, in the shape the form edits and the file is written from. */
 export interface OwnEventDraft {
@@ -73,18 +31,9 @@ export interface OwnEventDraft {
 	description: string;
 	/** Vault-relative paths of the notes this event links to. */
 	notes: string[];
-	/**
-	 * True when the file carries an `RRULE` (or `RDATE`). This version cannot
-	 * edit a series, so the form refuses rather than silently flattening it.
-	 */
 	recurring: boolean;
 }
 
-/**
- * The own calendar FILE as configured: `ownCalendarFile` when it is set, else
- * `Lam.ics` in the vault root. Normalised, so a leading `/` or a doubled one
- * cannot make two spellings of one file.
- */
 export function ownFilePath(ownCalendarFile: string): string {
 	const path = normalizePath(ownCalendarFile);
 	return path === "" ? OWN_FILE_NAME : path;
@@ -102,32 +51,16 @@ export function folderOf(path: string): string {
 }
 
 /** The file name of a vault path, without its folders. */
-export function fileNameOf(path: string): string {
+function fileNameOf(path: string): string {
 	return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/**
- * `<calendar folder>/lam` — the PRE-0.6.17 own-calendar folder, normalised;
- * `""` (vault root) stays `"lam"`. Nothing writes here any more: this is what
- * `ownFolderFrom` hands the 0.6.17 migration.
- */
 export function ownFolder(calendarFolder: string): string {
 	return folderOr(calendarFolder, OWN_FOLDER_NAME);
 }
 
-/**
- * The parent folder the own calendar falls back to when no calendar source is a
- * FOLDER — a source list of `.ics` files alone has no "beside it" to use.
- */
-export const DEFAULT_OWN_PARENT = "Calendar";
+const DEFAULT_OWN_PARENT = "Calendar";
 
-/**
- * The OLD (pre-0.6.17) own folder: the stored `ownCalendarFolder` when it is set,
- * else `<first source folder>/lam` (0.6.16 — the first FOLDER among the calendar
- * sources, since that list may also hold single `.ics` files), else
- * `Calendar/lam`. Only the migration reads it now, to find the per-event files
- * and merge them into the one own file.
- */
 export function ownFolderFrom(sources: readonly string[], ownCalendarFolder: string): string {
 	const own = normalizePath(ownCalendarFolder);
 	if (own !== "") return own;
@@ -145,11 +78,6 @@ function folderOr(parent: string, name: string): string {
 	return base === "" ? name : `${base}/${name}`;
 }
 
-/**
- * The file name for one UID. The vault and the published collection use the
- * same name, so a UID always maps to the same resource on both sides. Characters
- * a file name cannot hold are folded to `-`; a UID Lam minted needs none of that.
- */
 export function ownFileName(uid: string): string {
 	const safe = uid.trim().replace(/[^A-Za-z0-9@._-]+/g, "-").replace(/^-+|-+$/g, "");
 	return `${safe === "" ? "event" : safe}.ics`;
@@ -175,7 +103,7 @@ function isNoteUri(value: string): boolean {
 }
 
 /** The note paths an event links to, in file order. */
-export function notesOf(component: ICAL.Component): string[] {
+function notesOf(component: ICAL.Component): string[] {
 	const out: string[] = [];
 	for (const property of component.getAllProperties(NOTE_PROPERTY)) {
 		const value = String(property.getFirstValue() ?? "").trim();
@@ -200,12 +128,7 @@ function localEndOf(start: ICAL.Time, end: ICAL.Time | null): string {
 	return formatLocalDateTime(to);
 }
 
-/**
- * Read one `VEVENT` back into a draft. `null` when it has no usable `DTSTART`.
- * Nothing is validated beyond that: a hand-edited file must still open in the
- * form.
- */
-export function draftOf(component: ICAL.Component): OwnEventDraft | null {
+function draftOf(component: ICAL.Component): OwnEventDraft | null {
 	const start = component.getFirstPropertyValue("dtstart") as ICAL.Time | null;
 	if (!(start instanceof ICAL.Time)) return null;
 	const end = component.getFirstPropertyValue("dtend") as ICAL.Time | null;
@@ -255,12 +178,6 @@ export function draftOf(component: ICAL.Component): OwnEventDraft | null {
 	};
 }
 
-/**
- * Read ONE event out of an iCalendar body — its master `VEVENT` — into a draft.
- * `null` when the body is not iCalendar or holds no `VEVENT` with a start. This is
- * what a server resource (one event per resource) is read with; a whole own
- * calendar file is read with `parseOwnCalendar`.
- */
 export function parseOwnEvent(source: string): OwnEventDraft | null {
 	let component: ICAL.Component | null;
 	try {
@@ -288,11 +205,6 @@ function setOrRemove(component: ICAL.Component, name: string, value: string): vo
 	else component.updatePropertyWithValue(name, value);
 }
 
-/**
- * Write every property Lam manages from `draft`. Everything else on the
- * component (unknown properties, alarms, attachments that are not note links) is
- * left exactly as it was.
- */
 function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: string, sequence: number): void {
 	component.updatePropertyWithValue("uid", draft.uid);
 	component.updatePropertyWithValue("summary", draft.title.trim() === "" ? "(no title)" : draft.title);
@@ -347,11 +259,6 @@ export function createEventIcs(draft: OwnEventDraft, vaultName: string): string 
 	return root.toString();
 }
 
-/**
- * The VEVENT the managed fields live on: a series' master (the one VEVENT with no
- * `RECURRENCE-ID`), else the first one. A server resource that holds a whole
- * series must have its master edited, never one of its overrides.
- */
 function masterComponent(root: ICAL.Component): ICAL.Component | null {
 	let components: ICAL.Component[] = [];
 	try {
@@ -363,16 +270,6 @@ function masterComponent(root: ICAL.Component): ICAL.Component | null {
 	return components.find((component) => component.getFirstPropertyValue("recurrence-id") == null) ?? components[0];
 }
 
-/**
- * The edited body of an existing calendar: the master `VEVENT` is modified in
- * place, so every property and subcomponent Lam does not manage survives —
- * `VTIMEZONE`, `VALARM`, `RRULE`, another app's `X-` fields — and `SEQUENCE` is
- * bumped. `null` when the body is not iCalendar or holds no `VEVENT`.
- *
- * This is what a fetched CalDAV resource is edited through — and what
- * `upsertOwnEvent` uses for the one own file: the only difference between the two
- * is where the bytes come from.
- */
 export function updateEventInCalendar(
 	existing: string,
 	draft: OwnEventDraft,
@@ -403,11 +300,6 @@ function movedNote(note: string, oldPath: string, newPath: string): string | nul
 	return null;
 }
 
-/**
- * Rewrite one `VEVENT`'s note links after the note (or a folder holding it) was
- * renamed or moved, and bump its revision. `true` when something moved — the one
- * part both a single-resource body and a whole own calendar file share.
- */
 function renameNotesInComponent(
 	vevent: ICAL.Component,
 	oldPath: string,
@@ -442,12 +334,6 @@ function renameNotesInComponent(
 	return true;
 }
 
-/**
- * Rewrite ONE event's note links in a body that holds it — a fetched CalDAV
- * resource. Returns the new body, or `null` when this event links to nothing that
- * moved. A whole own calendar file goes through `renameNoteInOwnCalendar`, which
- * does the same for every `VEVENT` in it.
- */
 export function renameNoteInIcs(
 	source: string,
 	oldPath: string,
@@ -478,11 +364,6 @@ function decodeNotePath(uri: string): string | null {
 	}
 }
 
-/**
- * A short, stable fingerprint of one event file, used to decide whether a
- * publish has anything to send. Not a security hash — just cheap change
- * detection over a body that is ours.
- */
 export function contentHash(source: string): string {
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < source.length; i++) {
@@ -497,7 +378,7 @@ export function contentHash(source: string): string {
 /* ------------------------------------------------------------------ */
 
 /** One `VEVENT` of the own calendar file, with what a merge ranks it by. */
-export interface OwnEventEntry {
+interface OwnEventEntry {
 	/** The `VEVENT`'s `UID` — the event's identity, and its key in the file. */
 	uid: string;
 	/** What the form edits; `null` when the `VEVENT` has no usable `DTSTART`. */
@@ -509,15 +390,10 @@ export interface OwnEventEntry {
 }
 
 /** A whole own calendar file, parsed: every `VEVENT` in it, in file order. */
-export interface OwnCalendar {
+interface OwnCalendar {
 	/** The parsed root; `null` when the body is not iCalendar at all. */
 	root: ICAL.Component | null;
 	entries: OwnEventEntry[];
-	/**
-	 * True when the body says `PRODID:-//lam//EN`. A migration only ever takes
-	 * events out of a file Lam wrote, and a `<name> 1.ics` copy has to prove it is
-	 * one before it is merged.
-	 */
 	lam: boolean;
 }
 
@@ -554,11 +430,6 @@ function parseRoot(source: string): ICAL.Component | null {
 	}
 }
 
-/**
- * Read a whole own calendar file. Never throws: a body that will not parse comes
- * back as an empty calendar with `root: null`, which every caller treats as "not
- * mine to touch" rather than as an error to report.
- */
 export function parseOwnCalendar(source: string): OwnCalendar {
 	const root = parseRoot(source);
 	if (root === null) return { root: null, entries: [], lam: false };
@@ -577,20 +448,12 @@ export function isLamCalendar(source: string): boolean {
 	return parseOwnCalendar(source).lam;
 }
 
-/**
- * `\n` → `\r\n` with no doubled `\r`. ical.js writes CRLF already, but a body
- * another app rewrote may not, and Lam's own file is only ever written one way.
- */
-export function toCrlf(source: string): string {
+// RFC 5545 lines end CRLF, and a body another app rewrote may have lost them.
+function toCrlf(source: string): string {
 	return source.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
 }
 
-/**
- * The own file as it is written: `PRODID`/`VERSION` present, every `VEVENT` in
- * `UID` order, and CRLF line endings. Stable ordering is the point — two devices
- * that add different events produce files that differ only by those events, so a
- * diff reads and a merge (even a text one) behaves.
- */
+// UID order and CRLF on every write, so two devices produce identical bytes.
 export function serializeOwnCalendar(root: ICAL.Component): string {
 	if (!root.getFirstPropertyValue("prodid")) root.updatePropertyWithValue("prodid", OWN_PRODID);
 	if (!root.getFirstPropertyValue("version")) root.updatePropertyWithValue("version", "2.0");
@@ -612,14 +475,6 @@ function eventsWithUid(root: ICAL.Component, uid: string): ICAL.Component[] {
 	return (root.getAllSubcomponents("vevent") ?? []).filter((component) => textOf(component, "uid") === uid);
 }
 
-/**
- * The own file with one draft written into it: the `VEVENT` carrying the draft's
- * `UID` is MODIFIED in place (every property and subcomponent Lam does not manage
- * survives, `SEQUENCE` is bumped), or — when the file has no such event — a new
- * `VEVENT` is added and the file created. A body that will not parse is replaced
- * by a fresh calendar rather than half-edited, exactly as `updateEventInCalendar`
- * does for a fetched resource.
- */
 export function upsertOwnEvent(source: string, draft: OwnEventDraft, vaultName: string): string {
 	const root = parseRoot(source) ?? newCalendar();
 	if (!root.getFirstPropertyValue("prodid")) root.updatePropertyWithValue("prodid", OWN_PRODID);
@@ -636,14 +491,6 @@ export function upsertOwnEvent(source: string, draft: OwnEventDraft, vaultName: 
 	return serializeOwnCalendar(root);
 }
 
-/**
- * The own file without the event carrying `uid` — every `VEVENT` with that UID
- * goes, so a series cannot leave half of itself behind. `null` when the file is
- * unreadable or holds no such event, which the caller reports rather than
- * rewriting the file for nothing.
- *
- * The file itself is kept: it is a calendar, and an empty one is still a calendar.
- */
 export function removeOwnEvent(source: string, uid: string): string | null {
 	const root = parseRoot(source);
 	if (!root) return null;
@@ -653,11 +500,6 @@ export function removeOwnEvent(source: string, uid: string): string | null {
 	return serializeOwnCalendar(root);
 }
 
-/**
- * The own file rewritten after a note (or a folder holding notes) moved, so every
- * event that links to it keeps pointing at it — the whole-file half of
- * `renameNoteInIcs`. `null` when nothing in it linked to the old path.
- */
 export function renameNoteInOwnCalendar(
 	source: string,
 	oldPath: string,
@@ -673,16 +515,6 @@ export function renameNoteInOwnCalendar(
 	return changed ? serializeOwnCalendar(root) : null;
 }
 
-/**
- * One event of the own file as a calendar of its OWN: what is published, one
- * resource per UID. Everything Lam does not manage comes with it (unknown
- * properties, `VALARM`, `RRULE`), and so do the `VTIMEZONE`s its dates refer to —
- * a resource another app reads has to stand on its own.
- *
- * `null` when the file has no such event. Re-parses the body, so a caller that
- * splits many events out of one file parses it once per event: publishing is a
- * debounced, one-at-a-time job over a personal calendar, not a hot path.
- */
 export function eventIcs(source: string, uid: string): string | null {
 	const root = parseRoot(source);
 	if (!root) return null;
@@ -695,11 +527,6 @@ export function eventIcs(source: string, uid: string): string | null {
 	return out.toString();
 }
 
-/**
- * The `VTIMEZONE` components `components` refer to, by `TZID` — and, when one of
- * their properties carries a `TZID` no zone in `root` defines, nothing: a missing
- * definition is not Lam's to invent.
- */
 function timezonesFor(root: ICAL.Component, components: readonly ICAL.Component[]): ICAL.Component[] {
 	const wanted = new Set<string>();
 	for (const component of components) {
@@ -722,7 +549,7 @@ function timezonesFor(root: ICAL.Component, components: readonly ICAL.Component[
 /* ------------------------------------------------------------------ */
 
 /** What a merge produced. */
-export interface OwnMerge {
+interface OwnMerge {
 	/** The merged body: serialized (UID order, CRLF). */
 	body: string;
 	/** `VEVENT`s only the merged side had. */
@@ -733,21 +560,6 @@ export interface OwnMerge {
 	merged: number;
 }
 
-/**
- * Fold one or more other calendars into `base` BY UID — the one rule behind both
- * the 0.6.17 migration (the old per-event folder) and the sync-conflict merge
- * (a `Lam.sync-conflict-….ics` or `Lam (conflicted copy …).ics` beside the file):
- *
- *  - the union of events, and of the `VTIMEZONE`s they need;
- *  - for a UID both sides hold, the one with the higher `SEQUENCE`, then the newer
- *    `LAST-MODIFIED`, then `base`'s — a tie is not a change;
- *  - a body that will not parse is IGNORED (`merged: 0`), never written back;
- *  - a deletion cannot be inferred from a file, so an event only one side has is
- *    KEPT: a deleted event may come back once, and is deleted again.
- *
- * The result is always serialized through `serializeOwnCalendar`, so merging twice
- * is merging once.
- */
 export function mergeOwnCalendars(base: string, incoming: readonly string[]): OwnMerge {
 	const root = parseRoot(base) ?? newCalendar();
 	let added = 0;
@@ -795,27 +607,13 @@ function newerEvent(candidate: ICAL.Component, current: ICAL.Component): boolean
 }
 
 /** How a file next to the own one can look like a sync-conflict copy of it. */
-export type ConflictCopyKind = "syncthing" | "obsidian" | "numbered";
+type ConflictCopyKind = "syncthing" | "obsidian" | "numbered";
 
 /** A literal string as a regular expression. */
 function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * What kind of sync-conflict copy of `ownPath` is `path` — `null` when it is not
- * one. The three shapes a sync tool leaves beside the file:
- *
- *  - `syncthing` — `Lam.sync-conflict-20260105-101530-ABCDEFG.ics`;
- *  - `obsidian`  — `Lam (conflicted copy 2026-01-05 101530).ics`, and the other
- *                  "conflicted copy" spellings Obsidian Sync and friends write;
- *  - `numbered`  — `Lam 1.ics`, which is ONLY a guess: a file-copy sync tool and a
- *                  user duplicating a file both write it, so the caller has to
- *                  check its `PRODID` and its UIDs before merging it.
- *
- * Only a file in the OWN file's folder counts: a same-named file elsewhere in the
- * vault is another calendar.
- */
 export function conflictCopyKind(path: string, ownPath: string): ConflictCopyKind | null {
 	const own = normalizePath(ownPath);
 	const candidate = normalizePath(path);

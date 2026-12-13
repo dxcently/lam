@@ -1,41 +1,4 @@
-/**
- * Settings.
- *
- * Laid out the way Obsidian's own settings pages are: one `SettingGroup` per
- * subject, each rendering as a single rounded card whose rows are hairlined
- * apart, with the group's title as plain text above the card. Every row is a
- * plain `Setting` — name, one short description, controls added through the
- * standard `add*` methods — so Obsidian does the layout itself (control on the
- * right on desktop, stacked on mobile). Settings inputs are Obsidian's own, with
- * no Lam styling: `styles.css` adds only a faint "(missing)" note and the width
- * of an unlabelled "add one" row.
- *
- * Every path a setting needs — a folder, or an `.ics` file — is answered through
- * the one `pathPicker` helper: a text field with Obsidian's fuzzy suggest over the
- * vault (whole-path matching, full paths shown) AND a "Browse" button that opens
- * Obsidian's own fuzzy picker (`suggest.ts`). So the calendar sources, the own
- * calendar's folder and the excluded folders all take a path the same way.
- *
- * Five groups, plain headings, and short rows (0.6.16: most of the descriptions
- * are gone, because the row names say what the rows do — the long explanations
- * live in the README):
- *
- *   Sources        ONE "Calendar sources" list — each entry a vault FOLDER whose
- *                  `.ics` files are read, or a single `.ics` file — the calendars
- *                  it discovers with their colour and show toggle, and the Tasks
- *                  calendar's colour
- *   Lam calendar   the folder the own calendar is written to
- *   Servers        each server's URL, account, password, owner and interval, its
- *                  discovered calendars, and "Add server"
- *   Lists          how the sidebar's Upcoming list and vault tasks behave
- *   Appearance     the marker style, the week's first day, week/day numbers
- *
- * The password is the one thing that must never land in data.json: it lives in
- * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
- * name of that secret (`secretId`). When secret storage is unavailable the
- * plugin refuses to store a password at all — there is no fallback, and it says
- * so.
- */
+/** The settings tab. */
 
 import {
 	Notice,
@@ -47,7 +10,7 @@ import {
 	type SecretStorage,
 	type TextComponent,
 } from "obsidian";
-import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "./caldav";
+import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "../caldav";
 import {
 	calendarEntries,
 	DEFAULT_CALENDAR_FOLDER,
@@ -56,13 +19,13 @@ import {
 	PALETTE,
 	sourceToAdd,
 	type CalendarEntry,
-} from "./icsFiles";
-import { weekdayName } from "./dates";
-import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
-import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
+} from "../icsFiles";
+import { weekdayName } from "../dates";
+import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "../model";
+import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
-import type LamPlugin from "./main";
-import { normalizePath, OWN_FILE_NAME } from "./own";
+import type LamPlugin from "../main";
+import { normalizePath, OWN_FILE_NAME } from "../own";
 import {
 	caldavKey,
 	caldavKeyParts,
@@ -70,18 +33,13 @@ import {
 	serverSectionTitle,
 	tasksColor,
 	TASKS_KEY,
-} from "./sources";
-import type { CalDavServer, CalendarSettings, LamData } from "./types";
-import { HOUR_HEIGHT_DEFAULT } from "./zoom";
+} from "../sources";
+import type { CalDavServer, CalendarSettings, LamData } from "../types";
+import { HOUR_HEIGHT_DEFAULT } from "../zoom";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;
 
-/**
- * The seven days of the "Week starts on" dropdown, in the order a week is
- * usually read: Monday first, Sunday last. The VALUE is the weekday number
- * (0 = Sunday … 6 = Saturday), which is what the date helpers take.
- */
 const WEEK_START_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 /** A dropdown's value as a week start; anything unusable stays Monday. */
@@ -93,9 +51,7 @@ function readWeekStartValue(value: string): number {
 export const DEFAULT_SETTINGS: LamData = {
 	/** One folder to begin with; "Calendar sources" takes any number of them. */
 	sources: [DEFAULT_CALENDAR_FOLDER],
-	/** Empty: `Lam.ics` in the vault root (0.6.17). */
 	ownCalendarFile: "",
-	/** The pre-0.6.17 folder — only the migration reads it. */
 	ownCalendarFolder: "",
 	ownMigrated: false,
 	calendars: {},
@@ -108,15 +64,10 @@ export const DEFAULT_SETTINGS: LamData = {
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
 	weekStart: 1,
-	/** 0.6.14: round dots and rings, as 0.6.13 drew them. */
 	markerStyle: "dots",
-	/** 0.6.14: the Week/Day hour row, 44px until a pinch or Ctrl/⌘ + wheel. */
 	hourHeight: HOUR_HEIGHT_DEFAULT,
-	/** 0.6.14: off until asked for — the grids stay as clean as they were. */
 	showWeekNumbers: false,
-	/** 0.6.14: off by default too — a heading says the date, not the day count. */
 	showDayNumbers: false,
-	/** The filter menu's saved ticks (0.6.16): both kinds and Open on, Done off. */
 	showEvents: true,
 	showOpen: true,
 	showDone: false,
@@ -136,11 +87,6 @@ interface CalendarRow {
 	writable: boolean;
 }
 
-/**
- * A secret *reference*, not a password: secret names are lowercase alphanumeric
- * with optional dashes, so a value that is not one is refused rather than
- * written into data.json.
- */
 function looksLikeSecretId(value: string): boolean {
 	return /^[a-z0-9][a-z0-9-]*$/.test(value);
 }
@@ -149,13 +95,6 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * An input that holds a URL, an account or a path — text that is used verbatim
- * and is case-sensitive on the server. Mobile keyboards otherwise capitalise the
- * first letter (`khoa` → `Khoa`, which is a different CalDAV path and a 403) and
- * the spellchecker underlines every path. Nothing here changes the VALUE: only
- * the keyboard's help is switched off.
- */
 function noTextAssist(input: HTMLInputElement): HTMLInputElement {
 	input.setAttribute("autocapitalize", "none");
 	input.setAttribute("autocorrect", "off");
@@ -180,9 +119,6 @@ export class LamSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
-		// Lam's own settings container, so the one layout rule this tab needs
-		// (`lam-inline-row`, below and in styles.css) can be scoped to it and never
-		// reach a core setting.
 		this.containerEl.addClass("lam-settings");
 		this.containerEl.empty();
 		this.renderSources();
@@ -194,24 +130,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- path settings ---------------- */
 
-	/**
-	 * THE path picker, shared by every setting that needs a vault path — a folder
-	 * (Own calendar folder, an excluded folder) or an `.ics` file (a calendar
-	 * source). One Setting row gets BOTH ways to answer it:
-	 *
-	 *  - a text field with Obsidian's own fuzzy suggest (`PathSuggest`), matching
-	 *    the whole path and showing full vault paths — typed, pasted or completed;
-	 *  - a small "Browse" button that opens Obsidian's own fuzzy picker modal
-	 *    (`PathPickerModal`) over the same items.
-	 *
-	 * Enter in the field and leaving the field both accept what was typed, so the
-	 * two ways end in the same `onPick` call. `kind` chooses what is offered: the
-	 * vault's folders, or its `.ics` files AND folders (picking a folder there
-	 * adds every `.ics` file directly inside it).
-	 *
-	 * The field and the popover are Obsidian's: the input is a plain
-	 * `Setting.addText` with no Lam class, so it looks like every other setting.
-	 */
 	private pathPicker(
 		setting: Setting,
 		options: {
@@ -223,11 +141,6 @@ export class LamSettingTab extends PluginSettingTab {
 			placeholder: string;
 			/** Clear the field once the pick is handled — for an "add one" row. */
 			clearOnPick?: boolean;
-			/**
-			 * Accept what is typed when the field is left, not only on Enter. A
-			 * setting's own value does (there is nothing else to do with it); an
-			 * "add one" row does not — leaving it half-typed must not add anything.
-			 */
 			commitOnLeave?: boolean;
 			/** Called after a value was taken on leaving the field. */
 			onLeave?: () => void;
@@ -255,10 +168,6 @@ export class LamSettingTab extends PluginSettingTab {
 				void take(text.getValue());
 			});
 			if (options.commitOnLeave === true) {
-				// Leaving the field accepts what was typed — but the page is only
-				// rebuilt when the value actually moved. A plain focus-and-leave (or
-				// the blur that a click on Browse causes) must not swap the row out
-				// from under the click.
 				const rendered = (options.value ?? "").trim();
 				text.inputEl.addEventListener("blur", () => {
 					const typed = text.getValue().trim();
@@ -283,14 +192,6 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/**
-	 * Point the own calendar's FILE somewhere, or back at its default: `""` means
-	 * `Lam.ics` in the vault root (0.6.17 replaced the old per-event folder with
-	 * this one file). Anything that is not an `.ics` path is refused rather than
-	 * turned into one — a folder is not a calendar file, and a typo must not
-	 * silently become `Lam.ics` and look like it worked. The file does not have to
-	 * exist: it is created when the first event is saved into it.
-	 */
 	private async setOwnFile(value: string): Promise<void> {
 		const typed = value.trim().replace(/\\/g, "/");
 		if (typed !== "" && !typed.toLowerCase().endsWith(".ics")) {
@@ -307,27 +208,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Calendar sources ---------------- */
 
-	/**
-	 * THE sources list (0.6.16): one entry per vault FOLDER whose `.ics` files are
-	 * read as calendars, or per single `.ics` FILE from anywhere in the vault. It
-	 * replaced the old "Calendar folder" + "Additional calendar files" pair, and a
-	 * 0.6.15 data.json is migrated into it on load (`readSources`), so the folder
-	 * it named is the first row and its additional files follow.
-	 *
-	 * Each row is the path itself with a folder or file icon beside it, and an
-	 * "×" to stop reading it. A path the vault no longer has keeps its row — the
-	 * user's to correct — with a faint "(missing)" note and no events.
-	 *
-	 * The path row carries `lam-inline-row` (0.6.18): a phone stacks a Setting's
-	 * control under its name, which put that "×" on a line of its own, and this
-	 * class keeps label and buttons on one line (styles.css). The label ellipsises,
-	 * so the row's `title` carries the whole path.
-	 *
-	 * The add row is the shared `pathPicker` in its `.ics` mode, which offers the
-	 * vault's FOLDERS and its `.ics` FILES alike: picking a folder adds the folder
-	 * itself (not its files one by one), so later files in it are picked up
-	 * without touching settings again.
-	 */
 	private renderSources(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Sources");
 		const sources = this.plugin.settings.sources;
@@ -337,7 +217,6 @@ export class LamSettingTab extends PluginSettingTab {
 		for (const source of sources) {
 			const missing = isSourceFile(source) ? !vaultPaths.includes(source) : !folders.has(normalizeFolder(source));
 			group.addSetting((setting) => {
-				// Label + one small "×": it stays on ONE line on a phone (0.6.18).
 				setting.setClass("lam-inline-row");
 				setting.setName(this.sourceLabel(source, missing));
 				setting.nameEl.setAttribute("title", source);
@@ -360,10 +239,6 @@ export class LamSettingTab extends PluginSettingTab {
 			});
 		});
 
-		// The calendars those sources yield, with their colour and show toggle —
-		// the same rows, keyed the same way, as before.
-		// Lam's own file is not one of these, even when it sits in a source folder:
-		// it is the calendar Lam WRITES, and it is its own row above.
 		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars, [
 			this.plugin.ownCalendarPath(),
 		]);
@@ -371,9 +246,6 @@ export class LamSettingTab extends PluginSettingTab {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
 
-		// The Tasks calendar's colour, and only its colour (0.6.16): whether the
-		// tasks are shown at all is the filter menu's "Show → Tasks". One more
-		// `lam-inline-row` (0.6.18): a label and a small swatch, on one line.
 		group.addSetting((setting) =>
 			setting.setClass("lam-inline-row").setName("Tasks colour").addColorPicker((picker) =>
 				picker.setValue(tasksColor(this.plugin.settings.calendars)).onChange(async (value) => {
@@ -394,12 +266,6 @@ export class LamSettingTab extends PluginSettingTab {
 		});
 	}
 
-	/**
-	 * Add one path to the sources: the `.ics` file itself, or the FOLDER (its
-	 * files are read through it, so a file added to it later needs nothing more).
-	 * Only something the vault has is taken — a typo must not become a
-	 * "(missing)" row — and a path already listed is left as the row it is.
-	 */
 	private async addSource(path: string): Promise<void> {
 		const sources = this.plugin.settings.sources;
 		const source = sourceToAdd(path, this.plugin.vaultPaths(), vaultFolders(this.app));
@@ -433,13 +299,6 @@ export class LamSettingTab extends PluginSettingTab {
 		return created;
 	}
 
-	/**
-	 * One vault .ics file: its colour and its show/hide toggle on one row.
-	 *
-	 * `lam-inline-row` (0.6.18) keeps the name, the colour and the switches on one
-	 * line on a phone too, instead of stacking them under the label; the path in the
-	 * description ellipsises and its whole value is the element's `title`.
-	 */
 	private calendarRow(setting: Setting, entry: CalendarEntry): void {
 		setting.setClass("lam-inline-row");
 		setting.setName(entry.name).setDesc(entry.path);
@@ -475,19 +334,6 @@ export class LamSettingTab extends PluginSettingTab {
 		this.addDeadlineToggle(setting, entry.path);
 	}
 
-	/**
-	 * "Events are deadlines" (0.6.17), on every calendar that can carry it — a
-	 * vault `.ics` file and a server collection, never `Lam` (the one Lam writes) or
-	 * `Tasks` (a view of the notes). Off by default.
-	 *
-	 * It says one thing: an event of this calendar that has PASSED and is not marked
-	 * done is OVERDUE — normal text with a red `N d. late` label, its mark in the
-	 * grids at full strength — instead of being crossed out. A Canvas assignment
-	 * entry is a deadline whatever this says (`passed.ts`).
-	 *
-	 * No description: the name is the whole rule, and a row already carrying a
-	 * colour and two switches has no room for a paragraph.
-	 */
 	private addDeadlineToggle(setting: Setting, key: string, saved?: CalendarSettings): void {
 		const current = saved ?? this.plugin.settings.calendars[key];
 		setting.addToggle((toggle) =>
@@ -503,16 +349,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Lam calendar ---------------- */
 
-	/**
-	 * The one calendar Lam writes — the only events it may create, edit or delete
-	 * — and the single `.ics` FILE it writes them into (0.6.17; before that, a
-	 * folder of one file per event).
-	 *
-	 * Its colour and show/hide flag live where every calendar's do: in the filter
-	 * menu. (0.6.16 removed the two rows that repeated them here, and the second
-	 * "Tasks" row with them — the Tasks calendar keeps its colour picker, beside
-	 * the calendar list, and nothing else.)
-	 */
 	private renderOwn(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Lam calendar");
 
@@ -539,22 +375,6 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderPublish(group);
 	}
 
-	/**
-	 * The optional one-way copy of the own calendar into one CalDAV collection.
-	 * "Publish to" picks a server, "Calendar" the collection on it; both empty
-	 * (the default) means the own calendar never leaves the vault. Changing
-	 * either forgets what was published — the record belongs to the collection it
-	 * was written to, and Lam does not delete anything it cannot vouch for.
-	 *
-	 * Since 0.6.12 the same copy carries the vault's dated open TASKS, one
-	 * all-day event each, and "Include tasks" (on by default) is the switch that
-	 * adds them. It is one-way too: a tick happens in Obsidian, never in the
-	 * calendar app, and nothing is ever read back.
-	 *
-	 * There is no "Publish now" row any more (0.6.16): publishing stays automatic
-	 * — after every change, on load, and on the server's refresh interval — and
-	 * the filter menu's "Refresh" runs a round by hand.
-	 */
 	private renderPublish(group: SettingGroup): void {
 		const servers = this.plugin.settings.servers;
 		const current = servers.some((server) => server.id === this.plugin.settings.publishServer)
@@ -624,12 +444,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- CalDAV servers ---------------- */
 
-	/**
-	 * The optional second source. Each server is a group of its own, headed by
-	 * its host (0.6.16 dropped the user-set "Name" field), and "Add server"
-	 * closes the section. With no server configured Lam makes no network
-	 * requests at all.
-	 */
 	private renderServers(): void {
 		const servers = this.plugin.settings.servers;
 
@@ -663,8 +477,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/** One server: a connection (URL, account, password, owner, interval) plus its calendars. */
 	private renderServer(server: CalDavServer): void {
-		// Headed by its host: there is no user-set name any more (0.6.16), and a
-		// server that is still being filled in says its URL for now.
 		const group = new SettingGroup(this.containerEl).setHeading(serverSectionTitle(server));
 
 		group.addSetting((setting) =>
@@ -676,9 +488,6 @@ export class LamSettingTab extends PluginSettingTab {
 						.setPlaceholder("https://radicale.example.com")
 						.setValue(server.url)
 						.onChange(async (value) => {
-							// Pasting the address the browser shows is normal, so the value
-							// is normalised rather than rejected: trailing `/.web` and
-							// slashes are the two things a copied UI URL always carries.
 							const next = normalizeServerUrl(value);
 							if (next === server.url) return;
 							server.url = next;
@@ -762,11 +571,6 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/**
-	 * The password row. There is deliberately no fallback: without secret
-	 * storage the field is disabled and a notice says why, rather than writing a
-	 * password into data.json.
-	 */
 	private renderPassword(group: SettingGroup, server: CalDavServer): void {
 		const storage = this.secretStorage();
 
@@ -829,9 +633,6 @@ export class LamSettingTab extends PluginSettingTab {
 									server.owner,
 								);
 								this.discovered.set(server.id, calendars);
-								// The privilege set each collection reported decides
-								// whether Lam may edit events there, so a Discover is
-								// also what re-opens a calendar a write was refused on.
 								await this.plugin.applyDiscovery(server.id, calendars);
 								new Notice(
 									calendars.length === 0
@@ -866,10 +667,6 @@ export class LamSettingTab extends PluginSettingTab {
 				const detail = `${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`;
 				setting.setName(row.name).setDesc(detail);
 
-				// The collection's privilege set decides whether Lam may edit its
-				// events; a missing one is read as read-only, so the tag is honest.
-				// The publish target is excluded from editing anyway, so it gets the
-				// tag only from its own row below.
 				if (!row.writable && key !== this.publishKey()) {
 					setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
 				}
@@ -884,10 +681,6 @@ export class LamSettingTab extends PluginSettingTab {
 					return;
 				}
 
-				// A source row: the name, its colour and its switches — a
-				// `lam-inline-row` (0.6.18), so a phone keeps them on one line instead
-				// of stacking them under the name. The path (with its components)
-				// ellipsises in the description, and its whole value is the `title`.
 				setting.setClass("lam-inline-row");
 				setting.descEl.setAttribute("title", detail);
 
@@ -901,8 +694,6 @@ export class LamSettingTab extends PluginSettingTab {
 							this.plugin.renderViews();
 						}),
 					);
-					// "Events are deadlines" (0.6.17): a server calendar may hold due
-					// dates too, so it gets the same switch a vault file does.
 					this.addDeadlineToggle(setting, key, known);
 				}
 
@@ -935,14 +726,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Lists ---------------- */
 
-	/**
-	 * One card for what the LISTS do: how far the sidebar's Upcoming looks, and
-	 * how vault tasks are placed on days.
-	 *
-	 * There is no "Show tasks" row (0.6.12) and no "Show done items" row (0.6.16):
-	 * the first is the filter menu's "Show → Tasks", the second its "Status →
-	 * Done".
-	 */
 	private renderTasks(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Lists");
 
@@ -996,14 +779,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Appearance ---------------- */
 
-	/**
-	 * How the calendar LOOKS, as opposed to what it reads. Every row here ends up
-	 * as a class or a value on the views, so the difference is drawn by CSS and
-	 * the data layer never learns about it.
-	 *
-	 * "Marker style" (0.6.14): the shape of the marks under a day number, which
-	 * Month, Year and the sidebar mini-month all draw through `renderDayMarks`.
-	 */
 	private renderDisplay(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Appearance");
 
@@ -1063,20 +838,6 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/**
-	 * Excluded folders as a native list: one row per folder with its path as the
-	 * name and an "×" to drop it, and under the list a `pathPicker` row that adds
-	 * one — typed with the folder dropdown, or browsed. A folder that exists in the
-	 * vault is added as it is; the field clears afterwards.
-	 *
-	 * The stored value is still a plain array of vault paths
-	 * (`settings.excludedFolders`), so data.json does not change shape and a list
-	 * written by an earlier version keeps working.
-	 *
-	 * Each path row is a `lam-inline-row` (0.6.18), so its "×" stays beside the path
-	 * on a phone rather than dropping under it; the add row below keeps the full
-	 * field stacked, as a wide control should.
-	 */
 	private renderExcludedFolders(group: SettingGroup): void {
 		const excluded = this.plugin.settings.excludedFolders;
 
@@ -1084,7 +845,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 		for (const folder of excluded) {
 			group.addSetting((setting) => {
-				// Path + "×" on one line, phone included (0.6.18).
 				setting.setClass("lam-inline-row");
 				setting.setName(folder);
 				setting.nameEl.setAttribute("title", folder);
@@ -1108,11 +868,6 @@ export class LamSettingTab extends PluginSettingTab {
 		});
 	}
 
-	/**
-	 * Exclude one folder. Only a folder the vault has is taken — a mistyped path
-	 * would exclude nothing and clutter the list — and a folder already excluded
-	 * is left as the entry it is.
-	 */
 	private async addExcluded(folder: string): Promise<void> {
 		if (!hasFolder(vaultFolders(this.app), folder)) {
 			new Notice(`Lam: there is no folder “${folder}” in the vault.`);
@@ -1134,11 +889,6 @@ export class LamSettingTab extends PluginSettingTab {
 		this.display();
 	}
 
-	/**
-	 * What this server should list: the collections it just discovered, unioned
-	 * with the ones already ticked (so a closed settings tab does not hide a
-	 * calendar that is still on the agenda).
-	 */
 	private calendarRows(server: CalDavServer, found: readonly DiscoveredCalendar[]): CalendarRow[] {
 		const rows = new Map<string, CalendarRow>();
 		for (const calendar of found) {
@@ -1174,11 +924,6 @@ export class LamSettingTab extends PluginSettingTab {
 		return publishServer !== "" && publishPath !== "" ? caldavKey(publishServer, publishPath) : "";
 	}
 
-	/**
-	 * The published collection is a MIRROR, not a source: if it was ticked before
-	 * it became the publish target, untick it, so a device never shows every own
-	 * event twice and never fetches what it just wrote.
-	 */
 	private forgetPublishSource(): void {
 		const key = this.publishKey();
 		if (key === "") return;
@@ -1193,12 +938,6 @@ export class LamSettingTab extends PluginSettingTab {
 		return PALETTE[Object.keys(this.plugin.settings.calendars).length % PALETTE.length];
 	}
 
-	/**
-	 * Drop this server's calendars (and their cached occurrences) — used when the
-	 * server is removed, and when its URL or owner changes so the cache cannot be
-	 * trusted. With `withCalendars: false` the ticked calendars stay configured
-	 * but their cache is cleared, ready for the next fetch.
-	 */
 	private forgetServerCalendars(server: CalDavServer, withCalendars: boolean): void {
 		for (const key of Object.keys(this.plugin.settings.calendars)) {
 			const parts = caldavKeyParts(key);

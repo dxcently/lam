@@ -14,12 +14,6 @@ import {
 } from "./caldavXml";
 import { parseCalendarData } from "./ics";
 
-/*
- * These are Lam's CalDAV parsing tests, restored from 0.2.0 and adapted: they
- * exercise the half of the client that has no Obsidian import (`caldavXml.ts`),
- * so they run under plain Node. `caldav.ts` only wraps these in `requestUrl`.
- */
-
 /** A Radicale-shaped `PROPFIND Depth: 1` reply: the principal itself, an event
  * calendar, a VTODO-only calendar, and a collection that is not a calendar. */
 const DISCOVERY = `<?xml version="1.0" encoding="utf-8"?>

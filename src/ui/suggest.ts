@@ -1,34 +1,9 @@
-/**
- * How Lam asks for a path: one shared picker, for folders and for `.ics` files.
- *
- * Every place Lam needs a vault path — the calendar folder, the own calendar
- * folder, the additional calendar files and the excluded folders — offers the
- * SAME two ways to give it, and `pathPicker` in `settings.ts` builds both on one
- * Setting row:
- *
- *  - **type** — a text field with Obsidian's own `AbstractInputSuggest`: the
- *    dropdown fuzzy-matches the WHOLE path through `prepareFuzzySearch`, best
- *    score first, showing full vault paths, so `clap` finds
- *    `02 ◇ BALTHASAR/Calendar/Personal.ics`;
- *  - **browse** — a small "Browse" button that opens Obsidian's own
- *    `FuzzySuggestModal` over the same items, for when typing a long path is
- *    worse than picking it.
- *
- * The two lists this module offers are `vaultFolders` and `vaultIcsFiles`; the
- * `.ics` picker offers both, because picking a folder there means "every `.ics`
- * file directly inside it". Nothing here paints anything: the field is
- * Obsidian's `Setting.addText`, and the popover and modal are Obsidian's own.
- */
+/** The shared vault-path picker, for folders and for `.ics` files. */
 
 import { AbstractInputSuggest, FuzzySuggestModal, prepareFuzzySearch, TFolder, type App } from "obsidian";
-import { rankPaths } from "./paths";
+import { rankPaths } from "../paths";
 
 /** What a picker offers: the vault's folders, or its `.ics` files and folders. */
-/**
- * What a path picker offers: the vault's FOLDERS (`folder`), its `.ics` files AND
- * folders (`ics` — a calendar SOURCE may be either), or only its `.ics` FILES
- * (`icsFile`, 0.6.17 — Lam's own calendar is one file, never a folder).
- */
 export type PathKind = "folder" | "ics" | "icsFile";
 
 /** Every folder in the vault, sorted by path; the root ("/") is left out. */
@@ -40,15 +15,7 @@ export function vaultFolders(app: App): string[] {
 		.sort((a, b) => a.localeCompare(b));
 }
 
-/**
- * Every `.ics` file in the vault, anywhere in it, sorted by path.
- *
- * The vault's own file index is the normal answer. A non-Markdown file may never
- * be indexed, though (the same reason the `.ics` watcher polls mtimes), so when
- * the index knows of no `.ics` file at all the folders are walked on disk with
- * `adapter.list` instead.
- */
-export async function vaultIcsFiles(app: App): Promise<string[]> {
+async function vaultIcsFiles(app: App): Promise<string[]> {
 	const indexed = app.vault
 		.getFiles()
 		.map((file) => file.path)
@@ -77,11 +44,6 @@ async function walkForIcs(app: App, folder = "/"): Promise<string[]> {
 	return out;
 }
 
-/**
- * Everything a picker of `kind` offers, sorted by path: the vault's folders
- * (`folder`), its `.ics` files AND folders (`ics` — picking a folder there means
- * every `.ics` file directly inside it), or its `.ics` files alone (`icsFile`).
- */
 export async function pathItems(app: App, kind: PathKind): Promise<string[]> {
 	if (kind === "folder") return vaultFolders(app);
 	const files = await vaultIcsFiles(app);
@@ -90,21 +52,12 @@ export async function pathItems(app: App, kind: PathKind): Promise<string[]> {
 }
 
 /** What one `PathSuggest` offers and what it does with a pick. */
-export interface PathSuggestOptions {
-	/**
-	 * The paths to offer. Read again for every keystroke, so the list may follow
-	 * the vault (and may be async, for the `.ics` walk).
-	 */
+interface PathSuggestOptions {
 	items: () => readonly string[] | Promise<readonly string[]>;
 	/** The pick: fill and save a setting, add a file to a list, … */
 	onPick: (path: string) => void | Promise<void>;
 }
 
-/**
- * Obsidian's fuzzy suggest over a list of vault paths, attached to a text input.
- * The whole path is matched, so a query can be the tail of it (`balt/pers`) as
- * easily as the head, and the full path is what the dropdown shows and fills in.
- */
 export class PathSuggest extends AbstractInputSuggest<string> {
 	private readonly options: PathSuggestOptions;
 

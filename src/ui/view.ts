@@ -1,0 +1,1372 @@
+/** The two views' shared base: the view class, the list rows and ```lam``` blocks. */
+
+import {
+	Component,
+	getIconIds,
+	ItemView,
+	MarkdownRenderer,
+	Menu,
+	Modal,
+	Setting,
+	TFile,
+	setIcon,
+	type App,
+	type WorkspaceLeaf,
+} from "obsidian";
+import {
+	dayOfYear,
+	formatTime,
+	isValidYmd,
+	longDayLabel,
+	monthName,
+	todayYmd,
+	weekNumber,
+	weekday,
+} from "../dates";
+import {
+	dayDistanceLabel,
+	dayHeadingSeparator,
+	highPriorityTasks,
+	isWithinWarningWindow,
+	priorityLetter,
+	taskWhenLabel,
+	type WhenLabel,
+} from "../agenda";
+import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
+import type { FilterMenuView } from "./filterMenu";
+import { descriptionMarkdown } from "../description";
+import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
+import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
+import { eventDueRow, type EventState } from "../passed";
+import { sourcePlacement, sourceText } from "../rows";
+import { matchesTask, parseQuery, type SearchQuery } from "../search";
+import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
+import { isDone } from "../tasks";
+import { ownFilePath } from "../own";
+import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "../types";
+
+/** The right-sidebar view: one compact month plus that day's agenda. */
+export const VIEW_TYPE_LAM = "lam-view";
+/** The full calendar, opened as a tab in the main workspace area. */
+export const VIEW_TYPE_LAM_PANEL = "lam-panel";
+
+/** Container width below which the compact layouts are used. */
+const NARROW_WIDTH = 560;
+
+/** What the views and the code block need from the plugin. */
+export interface LamHost {
+	/** Obsidian's app handle — what a modal needs to open itself. */
+	app: App;
+	settings: LamData;
+	getTasks(): VaultTask[];
+	/** Every event overlapping a window, indexed by day — built once for all views. */
+	getEventIndex(range: { from: string; to: string }): EventIndex;
+	/** The one task index (real lines, 🔁 projections, overdue pulls). */
+	getTaskIndex(): Map<string, TaskInstance[]>;
+	/** Re-read the calendar files — and any CalDAV server — now. */
+	refreshCalendars(): Promise<void>;
+	publishOwn(): Promise<void>;
+	ensureRange(range: { from: string; to: string }): void;
+	/** True when the last server fetch failed and the cache is what is shown. */
+	isOffline(): boolean;
+	/** `last synced HH:MM`, or "" before the first successful server fetch. */
+	lastSyncLabel(): string;
+	toggleTask(task: VaultTask): Promise<void>;
+	eventState(event: CalendarEvent): EventState;
+	isEventDone(event: CalendarEvent): boolean;
+	toggleEventDone(event: CalendarEvent): Promise<void>;
+	taskStatuses(): TaskStatus[];
+	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
+	openTask(task: VaultTask): Promise<void>;
+	/** Reveal the full calendar panel, reusing its tab when it is open. */
+	openPanel(): Promise<void>;
+	/** Open the "new event" form for Lam's own calendar, pre-filled from `seed`. */
+	createEvent(seed: EventSeed): void;
+	editEvent(event: CalendarEvent): void;
+	/** Delete one own event, or one server resource (a whole series). */
+	deleteEvent(event: CalendarEvent): Promise<void>;
+	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
+	vaultPaths(): string[];
+	saveSettings(): Promise<void>;
+	/** Redraw every open view — and every ```lam``` block — in place. */
+	renderViews(): void;
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM helpers                                                         */
+/* ------------------------------------------------------------------ */
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+	parent: HTMLElement,
+	tag: K,
+	cls?: string,
+	text?: string,
+): HTMLElementTagNameMap[K] {
+	const node = parent.createEl(tag);
+	if (cls) node.className = cls;
+	if (text !== undefined) node.setText(text);
+	return node;
+}
+
+export function clickable<K extends keyof HTMLElementTagNameMap>(
+	parent: HTMLElement,
+	tag: K,
+	cls: string,
+	onActivate: (evt: Event) => void,
+	text?: string,
+): HTMLElementTagNameMap[K] {
+	const node = el(parent, tag, cls, text);
+	const target: HTMLElement = node;
+	target.setAttribute("role", "button");
+	target.tabIndex = 0;
+	target.addEventListener("click", (evt) => onActivate(evt));
+	// A double click is the "new event here" gesture on a DAY CELL, so a chip
+	// inside one must not pass its own double click up to the cell.
+	target.addEventListener("dblclick", (evt) => evt.stopPropagation());
+	target.addEventListener("keydown", (evt) => {
+		if (evt.key !== "Enter" && evt.key !== " ") return;
+		evt.preventDefault();
+		onActivate(evt);
+	});
+	return node;
+}
+
+export function lamModalShell(modal: Modal): void {
+	modal.modalEl.addClass("lam-modal-shell");
+	modal.containerEl.addClass("lam-modal-shell");
+}
+
+function canEditEvent(host: LamHost, event: CalendarEvent): boolean {
+	if (event.recurrenceOverride === true) return false;
+	if (event.source === "own") return true;
+	if (event.source !== "caldav") return false;
+	return host.settings.calendars[event.calendarPath]?.writable === true;
+}
+
+export function watchEventLongPress(host: LamHost, element: HTMLElement, event: CalendarEvent): void {
+	element.addClass("lam-hold");
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+	/** When this element's gesture last ran — see `LONG_PRESS_GRACE_MS`. */
+	let firedAt = 0;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	/** The click that ends a press, stopped before anything on the page hears it. */
+	const swallow = (evt: Event): void => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		window.removeEventListener("click", swallow, true);
+	};
+
+	const fire = (): void => {
+		clear();
+		const now = Date.now();
+		if (now - firedAt < LONG_PRESS_GRACE_MS) return;
+		firedAt = now;
+		window.addEventListener("click", swallow, true);
+		// A press that produces no click at all must not leave the swallow listening
+		// for a later, unrelated one.
+		window.setTimeout(() => window.removeEventListener("click", swallow, true), LONG_PRESS_GRACE_MS);
+		if (canEditEvent(host, event)) host.editEvent(event);
+		else showEventModal(host, event);
+	};
+
+	element.addEventListener("pointerdown", (evt) => {
+		// A mouse waits for no hold: the right click below is its gesture.
+		if (evt.pointerType === "mouse") return;
+		evt.stopPropagation();
+		clear();
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(fire, LONG_PRESS_MS);
+	});
+
+	element.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) {
+			clear();
+		}
+	});
+	element.addEventListener("pointerup", clear);
+	element.addEventListener("pointercancel", clear);
+
+	element.addEventListener("contextmenu", (evt) => {
+		evt.preventDefault();
+		fire();
+	});
+}
+
+export function watchLongPress(target: HTMLElement, onActivate: () => void): () => boolean {
+	let armed = false;
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	target.addEventListener("dblclick", (evt) => {
+		evt.preventDefault();
+		onActivate();
+	});
+
+	target.addEventListener("pointerdown", (evt) => {
+		if (evt.pointerType === "mouse") return;
+		armed = false;
+		clear();
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(() => {
+			timer = null;
+			armed = true;
+			onActivate();
+		}, LONG_PRESS_MS);
+	});
+
+	// Scrolling or dragging a finger away cancels the press.
+	target.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) {
+			clear();
+		}
+	});
+	target.addEventListener("pointerup", clear);
+	target.addEventListener("pointercancel", clear);
+
+	return (): boolean => {
+		if (!armed) return false;
+		armed = false;
+		return true;
+	};
+}
+
+/** How long a touch must be held to count as a long press. */
+const LONG_PRESS_MS = 500;
+
+/** How far a finger may drift before a long press is cancelled (px). */
+const LONG_PRESS_SLOP = 10;
+
+const LONG_PRESS_GRACE_MS = 700;
+
+export function todayIcon(): string {
+	let ids: string[] = [];
+	try {
+		ids = getIconIds();
+	} catch {
+		// An environment without the icon registry: the long-standing name.
+		return "calendar";
+	}
+	return ids.includes("lucide-calendar-1") ? "calendar-1" : "calendar";
+}
+
+export function iconButton(parent: HTMLElement, icon: string, title: string, onClick: () => void): HTMLButtonElement {
+	const button = el(parent, "button", "clickable-icon");
+	button.type = "button";
+	button.setAttribute("aria-label", title);
+	button.title = title;
+	setIcon(button, icon);
+	button.addEventListener("click", (evt) => {
+		evt.preventDefault();
+		onClick();
+	});
+	return button;
+}
+
+export function headerRow(parent: HTMLElement): {
+	header: HTMLElement;
+	start: HTMLElement;
+	actions: HTMLElement;
+} {
+	const header = el(parent, "div", "lam-header");
+	const start = el(header, "div", "lam-header-start");
+	const actions = el(header, "div", "lam-header-actions");
+	return { header, start, actions };
+}
+
+export function renderSyncNote(host: LamHost, header: HTMLElement): void {
+	if (!host.isOffline()) return;
+	const label = host.lastSyncLabel();
+	el(header, "span", "lam-sync-note", label === "" ? "offline" : `offline · ${label}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+
+/** How long the field waits after a keystroke before the view is re-drawn. */
+const SEARCH_DEBOUNCE_MS = 150;
+
+const SEARCH_TAP_DEDUPE_MS = 700;
+
+export class HeaderSearch {
+	private text = "";
+	private open = false;
+	/** Set by `show()`: the next field drawn takes focus, and only that one. */
+	private wantsFocus = false;
+	private timer: number | null = null;
+	private buttonEl: HTMLButtonElement | null = null;
+	/** When the ✕ last handled a `pointerdown`, so the `click` it may also fire is ignored. */
+	private tappedAt = 0;
+	private readonly redraw: () => void;
+	private readonly refresh: () => void;
+
+	constructor(redraw: () => void, refresh: () => void) {
+		this.redraw = redraw;
+		this.refresh = refresh;
+	}
+
+	/** What the matcher should see: the empty query while the field is closed. */
+	get query(): SearchQuery {
+		return parseQuery(this.text);
+	}
+
+	/** True while the field holds text — what makes the icon accent-coloured. */
+	get active(): boolean {
+		return this.text !== "";
+	}
+
+	/** The lucide `search` icon, beside the filter icon in the header. */
+	button(parent: HTMLElement): void {
+		const button = iconButton(parent, "search", "Search", () => this.toggle());
+		button.toggleClass("is-active", this.active);
+		this.buttonEl = button;
+	}
+
+	/** The field's row, under the header — drawn only while the search is open. */
+	row(parent: HTMLElement): void {
+		if (!this.open) return;
+		const row = el(parent, "div", "lam-search");
+		const input = el(row, "input", "lam-input lam-search-input");
+		// `text`, not `search`: Chromium draws its own clear ✕ on a search field,
+		// and this row has one of its own.
+		input.type = "text";
+		input.value = this.text;
+		input.placeholder = "Search";
+		input.spellcheck = false;
+		input.setAttribute("aria-label", "Search");
+		input.addEventListener("input", () => {
+			this.text = input.value;
+			this.syncButton();
+			this.schedule();
+		});
+		input.addEventListener("keydown", (evt) => {
+			if (evt.key !== "Escape") return;
+			evt.preventDefault();
+			this.dismiss();
+		});
+		const clear = iconButton(row, "x", "Clear search", () => this.tap());
+		clear.addClass("lam-search-clear");
+		clear.addEventListener("pointerdown", (evt) => {
+			evt.preventDefault();
+			this.tappedAt = Date.now();
+			this.dismiss();
+		});
+
+		if (this.wantsFocus) {
+			this.wantsFocus = false;
+			window.setTimeout(() => {
+				if (input.isConnected) input.focus();
+			}, 0);
+		}
+	}
+
+	/** Drop the query and the field — when the view closes. */
+	reset(): void {
+		this.cancel();
+		this.text = "";
+		this.open = false;
+		this.wantsFocus = false;
+		this.buttonEl = null;
+	}
+
+	private toggle(): void {
+		if (this.open) {
+			this.dismiss();
+			return;
+		}
+		this.open = true;
+		this.wantsFocus = true;
+		this.redraw();
+	}
+
+	private dismiss(): void {
+		this.cancel();
+		this.text = "";
+		this.open = false;
+		this.wantsFocus = false;
+		this.syncButton();
+		this.redraw();
+	}
+
+	/** The `click` a ✕ press may also fire — ignored while it is the tap already handled. */
+	private tap(): void {
+		if (Date.now() - this.tappedAt < SEARCH_TAP_DEDUPE_MS) return;
+		this.dismiss();
+	}
+
+	private syncButton(): void {
+		this.buttonEl?.toggleClass("is-active", this.active);
+	}
+
+	private schedule(): void {
+		this.cancel();
+		this.timer = window.setTimeout(() => {
+			this.timer = null;
+			this.refresh();
+		}, SEARCH_DEBOUNCE_MS);
+	}
+
+	private cancel(): void {
+		if (this.timer === null) return;
+		window.clearTimeout(this.timer);
+		this.timer = null;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+
+export class GoToDateModal extends Modal {
+	private readonly current: string;
+	private readonly onPick: (day: string) => void;
+	private input: HTMLInputElement | null = null;
+
+	constructor(app: App, current: string, onPick: (day: string) => void) {
+		super(app);
+		this.current = current;
+		this.onPick = onPick;
+	}
+
+	onOpen(): void {
+		this.titleEl.setText("Go to date");
+		this.contentEl.addClass("lam-form");
+		lamModalShell(this);
+		new Setting(this.contentEl)
+			.setName("Date")
+			.setClass("lam-form-field")
+			.addText((text) => {
+				this.input = text.inputEl;
+				text.inputEl.type = "date";
+				text.inputEl.addClass("lam-input");
+				text.setValue(isValidYmd(this.current) ? this.current : todayYmd());
+				// Enter inside a native date field counts as Go.
+				text.inputEl.addEventListener("keydown", (evt) => {
+					if (evt.key !== "Enter") return;
+					evt.preventDefault();
+					this.go();
+				});
+			});
+		new Setting(this.contentEl)
+			.addButton((button) => button.setButtonText("Go").setCta().onClick(() => this.go()))
+			.addButton((button) => button.setButtonText("Today").onClick(() => this.pick(todayYmd())));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+
+	/** The date in the field, when it is a real one. */
+	private go(): void {
+		const day = this.input?.value ?? "";
+		if (!isValidYmd(day)) return;
+		this.pick(day);
+	}
+
+	private pick(day: string): void {
+		this.close();
+		this.onPick(day);
+	}
+}
+
+export function formatRange(from: string, to: string): string {
+	const shortMonth = (day: string): string => monthName(Number(day.slice(5, 7)) - 1).slice(0, 3);
+	const dayNum = (day: string): string => String(Number(day.slice(8, 10)));
+	if (from === to) return `${shortMonth(from)} ${dayNum(from)}, ${from.slice(0, 4)}`;
+	if (from.slice(0, 4) === to.slice(0, 4)) {
+		return `${shortMonth(from)} ${dayNum(from)} – ${shortMonth(to)} ${dayNum(to)}, ${to.slice(0, 4)}`;
+	}
+	return `${shortMonth(from)} ${dayNum(from)}, ${from.slice(0, 4)} – ${shortMonth(to)} ${dayNum(to)}, ${to.slice(0, 4)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared row renderers (views and the code block)                     */
+/* ------------------------------------------------------------------ */
+
+/** The row's marker: the real Obsidian checkbox, inside the leading cell. */
+const MARKER_CLASS = "lam-row-marker";
+
+/** The leading cell: a task's checkbox, or an event's time. */
+const LEAD_CLASS = "lam-row-lead";
+
+/** The title cell: the title, and a task's priority letter in front of it. */
+const MAIN_CLASS = "lam-row-main";
+
+/** A row whose source is too wide for the title's line, so it gets its own. */
+const SOURCE_BELOW_CLASS = "is-source-below";
+
+interface DoneTarget {
+	done: boolean;
+	toggle: () => void;
+}
+
+/** "Mark done" / "Mark not done" — what the two done controls say they do. */
+function doneLabel(done: boolean): string {
+	return done ? "Mark not done" : "Mark done";
+}
+
+function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
+	const time = target
+		? clickable(lead, "span", "lam-row-time lam-row-toggle", (evt) => {
+				// The row's own click opens the details modal; this one marks the day.
+				evt.stopPropagation();
+				target.toggle();
+			})
+		: el(lead, "span", "lam-row-time");
+	el(time, "span", "lam-row-time-text", text);
+	if (target) {
+		time.setAttribute("aria-label", doneLabel(target.done));
+		time.title = doneLabel(target.done);
+	}
+}
+
+function rowSource(
+	row: HTMLElement,
+	name: string,
+	when: WhenLabel | null,
+	color?: string,
+	target?: DoneTarget,
+	late = "",
+): void {
+	const label = when?.text ?? "";
+	const placed = late === "" ? name : `${late} · ${name}`;
+	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(placed, label)) === "below");
+
+	const right = el(row, "span", "lam-row-right");
+	if (late !== "") {
+		el(right, "span", "lam-row-when is-late lam-row-late", late);
+		if (name !== "") el(right, "span", "lam-row-sep", " · ");
+	}
+	if (name !== "") {
+		if (target) {
+			const source = clickable(right, "span", "lam-row-source lam-row-toggle", (evt) => {
+				evt.stopPropagation();
+				target.toggle();
+			}, name);
+			if (color) source.style.color = color;
+			source.setAttribute("aria-label", doneLabel(target.done));
+			source.title = doneLabel(target.done);
+		} else {
+			const source = el(right, "span", "lam-row-source", name);
+			if (color) source.style.color = color;
+		}
+	}
+	if (when) {
+		if (name !== "") el(right, "span", "lam-row-sep", " · ");
+		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
+	}
+}
+
+/** The note a task lives in, without its path or `.md` — the row's source. */
+function taskSource(task: VaultTask): string {
+	const name = task.file.split("/").pop() ?? "";
+	return name.replace(/\.md$/i, "");
+}
+
+/** Two checkbox characters naming the same status — `[X]` is `[x]`. */
+function sameStatusSymbol(a: string, b: string): boolean {
+	return a === b || a.toLowerCase() === b.toLowerCase();
+}
+
+function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
+	let armed = false;
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	target.addEventListener("contextmenu", (evt) => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		onOpen({ x: evt.clientX, y: evt.clientY });
+	});
+
+	target.addEventListener("pointerdown", (evt) => {
+		if (evt.pointerType === "mouse") return;
+		clear();
+		armed = false;
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(() => {
+			timer = null;
+			armed = true;
+			onOpen({ x: evt.clientX, y: evt.clientY });
+		}, LONG_PRESS_MS);
+	});
+
+	target.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) clear();
+	});
+	target.addEventListener("pointerup", clear);
+	target.addEventListener("pointercancel", clear);
+
+	return (): boolean => {
+		if (!armed) return false;
+		armed = false;
+		return true;
+	};
+}
+
+function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: number }): void {
+	const menu = new Menu();
+	let any = false;
+	for (const status of host.taskStatuses()) {
+		// A NON_TASK symbol is not a task state; it cannot be chosen here.
+		if (status.type === "NON_TASK") continue;
+		any = true;
+		menu.addItem((item) =>
+			item
+				.setTitle(status.name === "" ? `[${status.symbol}]` : status.name)
+				.setChecked(sameStatusSymbol(status.symbol, task.statusSymbol))
+				.onClick(() => void host.setTaskStatus(task, status.symbol)),
+		);
+	}
+	if (!any) return;
+	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
+function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstance): void {
+	const { task } = instance;
+	const type = task.statusType;
+	const classes = ["lam-row", "lam-row-task"];
+	if (instance.future) classes.push("is-future");
+	if (instance.overdue) classes.push("is-overdue");
+	if (instance.deadline) classes.push("is-deadline");
+	if (type === "DONE") classes.push("is-done");
+	if (type === "CANCELLED") classes.push("is-cancelled");
+	const row = el(parent, "div", classes.join(" "));
+	row.dataset.task = task.statusSymbol;
+	row.dataset.taskType = type;
+
+	const lead = el(row, "span", LEAD_CLASS);
+	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
+	marker.dataset.task = task.statusSymbol;
+	marker.dataset.taskType = type;
+	if (instance.future) marker.addClass("is-projected");
+
+	const box = el(marker, "input", "task-list-item-checkbox");
+	box.type = "checkbox";
+	box.dataset.task = task.statusSymbol;
+	box.checked = type !== "TODO";
+	box.disabled = instance.future;
+	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
+	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
+
+	const consumePress = watchMenuPress(marker, (at) => {
+		if (instance.future) return;
+		openStatusMenu(host, task, at);
+	});
+	box.addEventListener("click", (evt) => {
+		evt.stopPropagation();
+		if (instance.future) return;
+		// The click that ends a long press already opened the menu.
+		if (consumePress()) return;
+		box.disabled = true;
+		void host.toggleTask(task);
+	});
+
+	const main = el(row, "span", MAIN_CLASS);
+	const letter = priorityLetter(task.priority);
+	if (letter) {
+		const prio = el(main, "span", "lam-row-prio", letter);
+		// `[A]` -> `A`, which is all the CSS needs to pick a colour.
+		prio.dataset.prio = letter.charAt(1);
+	}
+
+	const title = el(main, "span", "lam-row-title", task.text);
+	title.addEventListener("click", (evt) => {
+		evt.stopPropagation();
+		void host.openTask(task);
+	});
+
+	const when = taskWhenLabel(instance, todayYmd(), host.settings.deadlineWarningDays);
+	row.toggleClass("is-custom-status", when?.kind === "status");
+	const color = tasksColor(host.settings.calendars);
+	const edge = markerColor(color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
+	rowSource(row, taskSource(task), when, color);
+}
+
+function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
+	const status = event.status ?? "confirmed";
+	const state = host.eventState(event);
+	const classes = ["lam-row", "lam-row-event"];
+	if (status === "cancelled") classes.push("is-cancelled");
+	if (status === "tentative") classes.push("is-tentative");
+	if (state.done) classes.push("is-done");
+	if (state.overdue) classes.push("is-overdue");
+	const row = el(parent, "div", classes.join(" "));
+
+	const edge = markerColor(event.color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
+
+	// A cancelled event has no done mark to flip, so neither of its two controls
+	// exists; every other event — a read-only calendar's included — has both.
+	const target: DoneTarget | undefined =
+		status === "cancelled"
+			? undefined
+			: {
+					done: state.done,
+					toggle: () => {
+						void host.toggleEventDone(event);
+					},
+				};
+
+	const lead = el(row, "span", LEAD_CLASS);
+	rowTime(lead, eventTimeRange(event), target);
+
+	const main = el(row, "span", MAIN_CLASS);
+	const title = el(main, "span", "lam-row-title", event.title);
+	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
+	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
+
+	rowSource(row, event.calendarName, null, event.color, target, state.late);
+	row.addEventListener("click", () => showEventModal(host, event));
+	watchEventLongPress(host, row, event);
+}
+
+export function distanceSuffix(parent: HTMLElement, day: string, warningDays: number, lead = ""): void {
+	const today = todayYmd();
+	const away = dayDistanceLabel(day, today);
+	if (!away) return;
+	const near = isWithinWarningWindow(day, today, warningDays);
+	el(parent, "span", near ? "lam-heading-away is-near" : "lam-heading-away", `${dayHeadingSeparator(lead)}${away}`);
+}
+
+export function dayHeadingNotes(
+	host: LamHost,
+	parent: HTMLElement,
+	day: string,
+	firstShownWeek = false,
+	lead = "",
+): void {
+	const { showWeekNumbers, showDayNumbers, weekStart } = host.settings;
+	if (showWeekNumbers && (firstShownWeek || weekday(day) === weekStart)) {
+		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}W${weekNumber(day, weekStart)}`);
+	}
+	if (showDayNumbers) {
+		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}day ${dayOfYear(day)}`);
+	}
+}
+
+function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false, firstShownWeek = false): void {
+	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
+	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
+	dayHeadingNotes(host, heading, day, firstShownWeek);
+	if (day === todayYmd()) {
+		todaySuffix(heading);
+	} else if (distance) {
+		distanceSuffix(heading, day, host.settings.deadlineWarningDays);
+	}
+}
+
+function todaySuffix(parent: HTMLElement): void {
+	const suffix = el(parent, "span", "lam-heading-away", dayHeadingSeparator());
+	el(suffix, "span", "lam-heading-today", "Today");
+}
+
+export function renderHighPrioritySection(
+	host: LamHost,
+	parent: HTMLElement,
+	query?: SearchQuery,
+): Set<VaultTask> {
+	if (!tasksShown(host.settings.calendars)) return new Set();
+	const today = todayYmd();
+	const tasks = highPriorityTasks(host.getTasks(), today, host.settings.deadlineWarningDays).filter((task) =>
+		query
+			? matchesTask(query, { date: task.placement, task, future: false, overdue: task.placement < today }, today)
+			: true,
+	);
+	if (tasks.length === 0) return new Set();
+
+	const box = el(parent, "div", "lam-agenda-priority");
+	el(box, "div", "lam-section-title", "High priority");
+	const list = el(box, "div", "lam-day-rows");
+	for (const task of tasks) {
+		renderTaskRow(host, list, {
+			date: task.placement,
+			task,
+			future: false,
+			overdue: task.placement < today,
+			deadline: false,
+		});
+	}
+	return new Set(tasks);
+}
+
+function listSlice(
+	host: LamHost,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
+): DaySlice {
+	const applied = filter ?? defaultFilter(host);
+	const now = new Date();
+	let slice = daySlice(day, events, tasks);
+	if (applied.when === "overdue" && day === applied.today) {
+		slice = overdueSlice(slice, events, host.settings.calendars, host.settings.doneEvents, now);
+	}
+	return filterSlice(slice, applied, host.settings.doneEvents, host.settings.calendars, now);
+}
+
+/** The filter a list surface uses when it has no header of its own. */
+function defaultFilter(host: LamHost): ListFilter {
+	return listFilter(host.settings, "all", todayYmd());
+}
+
+export function listTasks(
+	host: LamHost,
+	tasks: Map<string, TaskInstance[]>,
+	filter: ListFilter,
+): Map<string, TaskInstance[]> {
+	if (filter.when !== "overdue") return tasks;
+	return new Map([[filter.today, overdueInstances(host.getTasks(), filter.today)]]);
+}
+
+export function dayHasRows(
+	host: LamHost,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
+): boolean {
+	return sliceSize(listSlice(host, day, events, tasks, filter)) > 0;
+}
+
+export function renderDayRows(
+	host: LamHost,
+	parent: HTMLElement,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	withHeading: boolean,
+	skip?: ReadonlySet<VaultTask>,
+	distance = false,
+	firstShownWeek = false,
+	filter?: ListFilter,
+): void {
+	const slice = listSlice(host, day, events, tasks, filter);
+	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
+	const list = el(parent, "div", "lam-day-rows");
+	for (const event of slice.allDay) renderEventRow(host, list, event);
+	for (const event of slice.timed) renderEventRow(host, list, event);
+	for (const instance of slice.tasks) {
+		if (skip?.has(instance.task)) continue;
+		renderTaskRow(host, list, instance);
+	}
+	// "Nothing scheduled" only when the day really holds nothing: a task drawn
+	// in the High priority section above is not a blank day.
+	if (slice.allDay.length + slice.timed.length + slice.tasks.length === 0) {
+		el(list, "div", "lam-empty", "Nothing scheduled.");
+	}
+}
+
+/** How many compact chips a day's slice can produce at most. */
+function sliceSize(slice: DaySlice): number {
+	return slice.allDay.length + slice.timed.length + slice.tasks.length;
+}
+
+export function renderDayChips(
+	host: LamHost,
+	parent: HTMLElement,
+	slice: DaySlice,
+	max: number,
+	onMore?: () => void,
+): void {
+	let shown = 0;
+	for (const event of [...slice.allDay, ...slice.timed]) {
+		if (shown >= max) break;
+		const chip = clickable(parent, "div", "lam-chip", (evt) => {
+			evt.stopPropagation();
+			showEventModal(host, event);
+		});
+		watchEventLongPress(host, chip, event);
+		const bar = el(chip, "span", "lam-chip-bar");
+		bar.style.backgroundColor = event.color;
+		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
+		el(chip, "span", "lam-chip-title", event.title);
+		chip.toggleClass("is-done", host.isEventDone(event));
+		shown++;
+	}
+	const color = tasksColor(host.settings.calendars);
+	for (const instance of slice.tasks) {
+		if (shown >= max) break;
+		const chip = clickable(parent, "div", "lam-chip lam-chip-task", (evt) => {
+			evt.stopPropagation();
+			void host.openTask(instance.task);
+		});
+		chip.style.setProperty("--lam-cal-color", color);
+		el(chip, "span", "lam-box").toggleClass("is-done", isDone(instance.task));
+		el(chip, "span", "lam-chip-title", instance.task.text);
+		chip.toggleClass("is-future", instance.future);
+		chip.toggleClass("is-overdue", instance.overdue);
+		shown++;
+	}
+	const count = sliceSize(slice);
+	if (onMore && count > shown) {
+		clickable(parent, "div", "lam-more", (evt) => {
+			evt.stopPropagation();
+			onMore();
+		}, `+${count - shown} more`);
+	}
+}
+
+export function renderDayMarks(
+	parent: HTMLElement,
+	events: CalendarEvent[],
+	tasks: TaskInstance[],
+	tasksColor: string,
+	done?: (event: CalendarEvent) => boolean,
+	slots: number = MARK_SLOTS,
+): void {
+	const plan = dayMarkPlan(events.length, tasks.length, slots);
+	const dots = el(parent, "div", "lam-dots");
+	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
+	for (const event of events.slice(0, plan.events)) {
+		const dot = el(dots, "span", "lam-dot");
+		dot.style.backgroundColor = event.color;
+		dot.toggleClass("is-done", done?.(event) === true);
+	}
+	for (const instance of tasks.slice(0, plan.tasks)) {
+		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
+	}
+	// The day holds more than the cell drew: the last place says so, quietly.
+	if (plan.more) el(dots, "span", "lam-mark-more", "+");
+}
+
+/* ------------------------------------------------------------------ */
+/* Event details (a Modal)                                             */
+/* ------------------------------------------------------------------ */
+
+class EventModal extends Modal {
+	private readonly host: LamHost;
+	private readonly event: CalendarEvent;
+	private expanded = false;
+	/** The description block "Show more" un-clamps; null when there is none. */
+	private descEl: HTMLElement | null = null;
+	private markdown: Component | null = null;
+
+	constructor(host: LamHost, event: CalendarEvent) {
+		super(host.app);
+		this.host = host;
+		this.event = event;
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.addClass("lam-modal");
+		lamModalShell(this);
+		this.markdown = new Component();
+		this.markdown.load();
+		this.setTitle(this.event.title);
+		this.renderTitleBar();
+		this.renderStatus();
+
+		const rows = el(contentEl, "div", "lam-modal-rows");
+		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
+		const facts: [string, string][] = [[due.label, due.value]];
+		if (this.event.location) facts.push(["Where", this.event.location]);
+		facts.push(["Calendar", this.event.calendarName]);
+		for (const [label, value] of facts) this.renderRow(rows, label, value);
+
+		if (this.event.description.trim() !== "") this.renderDescription(rows);
+		this.renderToggle(rows);
+		this.renderSource(rows);
+
+		const notes = this.event.notes ?? [];
+		if (notes.length > 0) this.renderNotes(rows, notes);
+
+		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
+
+		const editable = canEditEvent(this.host, this.event);
+		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
+		if (cancelled && !editable) return;
+		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
+		if (editable) this.renderActions(buttons, cancelled);
+		else this.renderDoneAction(buttons);
+	}
+
+	private renderTitleBar(): void {
+		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
+		titleEl.empty();
+		titleEl.addClass("lam-modal-titlebar");
+		const line = el(titleEl, "div", "lam-modal-titleline");
+		line.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		const marker = el(line, "span", "lam-modal-marker");
+		const color = markerColor(this.event.color);
+		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
+		marker.setAttribute("aria-hidden", "true");
+		el(line, "span", "lam-modal-title", this.event.title);
+	}
+
+	private renderStatus(): void {
+		const status = this.event.status ?? "confirmed";
+		if (status === "confirmed") return;
+		el(this.contentEl, "div", "lam-modal-status", status);
+	}
+
+	onClose(): void {
+		this.markdown?.unload();
+		this.markdown = null;
+		this.contentEl.empty();
+	}
+
+	private renderRow(parent: HTMLElement, label: string, value: string, more = false): void {
+		const line = el(parent, "div", more ? "lam-modal-row lam-modal-more" : "lam-modal-row");
+		el(line, "span", "lam-modal-label", label);
+		el(line, "span", "lam-modal-value", value);
+	}
+
+	private renderSource(parent: HTMLElement): void {
+		const event = this.event;
+		if (event.source === "own") {
+			this.renderRow(parent, "File", ownFilePath(this.host.settings.ownCalendarFile), true);
+			return;
+		}
+		const parts = caldavKeyParts(event.calendarPath);
+		if (event.source !== "caldav" || parts === null) {
+			this.renderRow(parent, "File", event.calendarPath, true);
+			return;
+		}
+		const server = this.host.settings.servers.find((entry) => entry.id === parts.serverId);
+		if (server) {
+			this.renderRow(parent, "Server", serverSectionTitle(server), true);
+			this.renderRow(parent, "Account", accountLabel(server), true);
+		}
+		this.renderRow(parent, "Path", parts.path, true);
+	}
+
+	private renderDescription(parent: HTMLElement): void {
+		const text = descriptionMarkdown(this.event.description);
+		if (text === "") return;
+		const desc = el(parent, "div", "lam-modal-desc");
+		this.descEl = desc;
+		const component = this.markdown;
+		if (component === null) return;
+
+		desc.addEventListener(
+			"click",
+			(evt) => {
+				const target = evt.target;
+				const link = target instanceof HTMLElement ? target.closest("a.internal-link") : null;
+				if (link === null) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				const note = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
+				this.close();
+				void this.app.workspace.openLinkText(note, this.descriptionSourcePath(), false);
+			},
+			true,
+		);
+
+		void MarkdownRenderer.render(this.app, text, desc, this.descriptionSourcePath(), component).then(() => {
+			// Nothing remote survives, whatever way it got in.
+			const remote = desc.querySelectorAll("img, iframe, audio, video, .internal-embed, .external-embed");
+			for (const node of Array.from(remote)) node.remove();
+		});
+	}
+
+	/** What a relative link in the description resolves against: the event's note, or "". */
+	private descriptionSourcePath(): string {
+		return this.event.notes?.[0] ?? "";
+	}
+
+	private renderToggle(parent: HTMLElement): void {
+		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");
+		toggle.type = "button";
+		toggle.addEventListener("click", () => {
+			this.expanded = !this.expanded;
+			parent.toggleClass("is-expanded", this.expanded);
+			this.descEl?.toggleClass("is-expanded", this.expanded);
+			toggle.setText(this.expanded ? "Show less" : "Show more");
+		});
+	}
+
+	/** The notes this own event tracks, as internal links that open them. */
+	private renderNotes(parent: HTMLElement, notes: string[]): void {
+		const line = el(parent, "div", "lam-modal-row");
+		el(line, "span", "lam-modal-label", "Notes");
+		const list = el(line, "span", "lam-modal-value lam-modal-notes");
+		for (const note of notes) {
+			const link = clickable(list, "span", "lam-modal-link", () => this.openNote(note), note);
+			link.title = `Open ${note}`;
+		}
+	}
+
+	private openNote(note: string): void {
+		this.close();
+		const file = this.app.vault.getAbstractFileByPath(note);
+		if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
+		else void this.app.workspace.openLinkText(note, "", false);
+	}
+
+	private renderDoneAction(actions: HTMLElement): void {
+		const done = this.host.isEventDone(this.event);
+		const button = el(actions, "button", "", done ? "Mark not done" : "Mark done");
+		button.type = "button";
+		button.addEventListener("click", () => {
+			this.close();
+			void this.host.toggleEventDone(this.event);
+		});
+	}
+
+	private renderActions(actions: HTMLElement, cancelled = false): void {
+		// Only a server series gets the "series" wording: deleting an own event
+		// removes the whole event from its file, and its form refuses an RRULE.
+		const series = this.event.source === "caldav" && this.event.recurring === true;
+
+		if (!cancelled) this.renderDoneAction(actions);
+		const edit = el(actions, "button", "mod-cta", series ? "Edit series" : "Edit");
+		edit.type = "button";
+		edit.addEventListener("click", () => {
+			this.close();
+			this.host.editEvent(this.event);
+		});
+	}
+}
+
+/** A one-question confirmation, in Obsidian's own modal chrome. */
+class ConfirmModal extends Modal {
+	private readonly question: string;
+	private readonly message: string;
+	private readonly confirmLabel: string;
+	private readonly onConfirm: () => void;
+
+	constructor(app: App, question: string, message: string, confirmLabel: string, onConfirm: () => void) {
+		super(app);
+		this.question = question;
+		this.message = message;
+		this.confirmLabel = confirmLabel;
+		this.onConfirm = onConfirm;
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.question);
+		this.contentEl.addClass("lam-modal");
+		lamModalShell(this);
+		el(this.contentEl, "p", "lam-modal-value", this.message);
+		new Setting(this.contentEl)
+			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((button) =>
+				button
+					.setButtonText(this.confirmLabel)
+					.setWarning()
+					.onClick(() => {
+						this.close();
+						this.onConfirm();
+					}),
+			);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+interface DeleteHost {
+	app: App;
+	deleteEvent(event: CalendarEvent): Promise<void>;
+}
+
+function deleteEventPrompt(event: CalendarEvent): { question: string; message: string; label: string } {
+	const series = event.source === "caldav" && event.recurring === true;
+	const own = event.source === "own";
+	const where = own ? "Lam's own calendar" : `“${event.calendarName}”`;
+	if (series) {
+		return {
+			question: "Delete this series?",
+			message: `Every occurrence of “${event.title}” will be removed from ${where}. This cannot be undone.`,
+			label: "Delete series",
+		};
+	}
+	return {
+		question: "Delete this event?",
+		message: own
+			? `“${event.title}” will be removed from Lam's own calendar. This cannot be undone.`
+			: `“${event.title}” will be deleted from ${where}. This cannot be undone.`,
+		label: "Delete",
+	};
+}
+
+export function confirmDeleteEvent(host: DeleteHost, event: CalendarEvent, after?: () => void): void {
+	const { question, message, label } = deleteEventPrompt(event);
+	new ConfirmModal(host.app, question, message, label, () => {
+		after?.();
+		void host.deleteEvent(event);
+	}).open();
+}
+
+/** Open one event's details. */
+export function showEventModal(host: LamHost, event: CalendarEvent): void {
+	new EventModal(host, event).open();
+}
+
+/* ------------------------------------------------------------------ */
+/* The shell both views share                                          */
+/* ------------------------------------------------------------------ */
+
+const PASSED_TICK_MS = 60_000;
+
+export abstract class LamViewBase extends ItemView implements FilterMenuView {
+	protected readonly host: LamHost;
+	protected narrow = false;
+	private resizeObserver: ResizeObserver | null = null;
+	/** The "When" choice on screen — never written to settings. */
+	private whenChoice: WhenFilter = "all";
+	/** The states the last render drew — what the minute tick compares against. */
+	private stateFingerprint = "";
+
+	constructor(leaf: WorkspaceLeaf, host: LamHost) {
+		super(leaf);
+		this.host = host;
+	}
+
+	/** The header filter menu's "When" (see `FilterMenuView`). */
+	get when(): WhenFilter {
+		return this.whenChoice;
+	}
+
+	setWhen(when: WhenFilter): void {
+		if (this.whenChoice === when) return;
+		this.whenChoice = when;
+		this.redraw();
+	}
+
+	protected rowFilter(): ListFilter {
+		return listFilter(this.host.settings, this.whenChoice, todayYmd());
+	}
+
+	abstract getViewType(): string;
+	abstract getDisplayText(): string;
+	abstract getIcon(): string;
+
+	/** Draw the view's own content into an empty container. */
+	protected abstract renderView(root: HTMLElement): void;
+
+	async onOpen(): Promise<void> {
+		// "When" is view-level: a freshly opened view starts on All.
+		this.whenChoice = "all";
+		this.contentEl.addClass("lam-root");
+		this.narrow = this.contentEl.clientWidth < NARROW_WIDTH;
+		this.contentEl.toggleClass("is-narrow", this.narrow);
+		this.redraw();
+		// Opening a view checks the files again; `.ics` may never raise a vault
+		// event, so a view opening is the fallback's second trigger.
+		void this.host.refreshCalendars();
+		this.resizeObserver = new ResizeObserver(() => this.handleResize());
+		this.resizeObserver.observe(this.contentEl);
+		this.register(() => {
+			this.resizeObserver?.disconnect();
+			this.resizeObserver = null;
+		});
+		// A passed event has to LOOK passed without anything being touched: the tick
+		// that notices is cheap and only redraws when a row's state really moved.
+		this.registerInterval(window.setInterval(() => this.tickClock(), PASSED_TICK_MS));
+	}
+
+	private stateSignature(): string {
+		const events = this.host.getEventIndex(this.visibleRange()).all();
+		const marked: string[] = [];
+		for (const event of events) {
+			const state = this.host.eventState(event);
+			if (!state.done && !state.overdue) continue;
+			marked.push(`${event.uid}\u0000${event.start}\u0000${state.overdue ? "o" : "d"}`);
+		}
+		return `${todayYmd()}\u0000${marked.sort().join("\u0001")}`;
+	}
+
+	/** Ask the clock whether anything on screen changed; redraw when it did. */
+	private tickClock(): void {
+		const next = this.stateSignature();
+		if (next === this.stateFingerprint) return;
+		this.stateFingerprint = next;
+		this.redraw();
+	}
+
+	async onClose(): Promise<void> {
+		this.resizeObserver?.disconnect();
+		this.resizeObserver = null;
+	}
+
+	redraw(): void {
+		const root = this.contentEl;
+		root.empty();
+		root.toggleClass("is-narrow", this.narrow);
+		root.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		// Tell the plugin what is on screen: with a CalDAV server configured this
+		// is what keeps its cache covering the visible window.
+		this.host.ensureRange(this.visibleRange());
+		this.renderView(root);
+		// What was just drawn is what the next minute compares against.
+		this.stateFingerprint = this.stateSignature();
+	}
+
+	/** The days currently on screen, so the plugin can keep its cache covering them. */
+	protected abstract visibleRange(): { from: string; to: string };
+
+	private handleResize(): void {
+		const narrow = this.contentEl.clientWidth < NARROW_WIDTH;
+		if (narrow === this.narrow) return;
+		this.narrow = narrow;
+		this.redraw();
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Code block: the agenda for the note's date                          */
+/* ------------------------------------------------------------------ */
+
+/** The `YYYY-MM-DD` a note is named after, if any. */
+function noteDate(path: string | undefined): string | null {
+	if (!path) return null;
+	const name = (path.split("/").pop() ?? "").replace(/\.md$/i, "");
+	const match = /^(\d{4}-\d{2}-\d{2})/.exec(name);
+	return match && isValidYmd(match[1]) ? match[1] : null;
+}
+
+export function renderLamBlock(host: LamHost, container: HTMLElement, source: string, filePath?: string): void {
+	container.empty();
+	container.addClass("lam-block");
+	const requested = source.trim();
+	const day = /^\d{4}-\d{2}-\d{2}$/.test(requested) && isValidYmd(requested)
+		? requested
+		: (noteDate(filePath) ?? todayYmd());
+
+	const head = el(container, "div", "lam-block-head");
+	el(head, "span", "lam-block-title", longDayLabel(day));
+	// A block shows one day, so that day is always the first of its week.
+	dayHeadingNotes(host, head, day, true);
+	if (day === todayYmd()) todaySuffix(head);
+
+	host.ensureRange({ from: day, to: day });
+	const events = host.getEventIndex({ from: day, to: day });
+	const tasks = host.getTaskIndex();
+	const body = el(container, "div", "lam-block-body");
+	// The same row renderer as every other list surface (the block draws its own
+	// heading, so the day heading is left out).
+	renderDayRows(host, body, day, events, tasks, false);
+}

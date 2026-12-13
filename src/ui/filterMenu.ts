@@ -1,49 +1,7 @@
-/**
- * The header's filter menu: one icon button, one `Menu`, and every filter Lam
- * has — in four sections, then two actions.
- *
- * Both views (the sidebar and the full panel) draw this button in their own
- * header row, and since 0.6.16 it is the ONLY filter control there: the reload
- * icon is gone, and "Refresh" lives in this menu.
- *
- *   Show      checkable **Events** and **Tasks** — the two KINDS. Events is
- *             `settings.showEvents`, Tasks is the Tasks calendar's own `show`
- *             flag (which is why there is no "Tasks" row in the calendar list
- *             any more); hiding a kind hides it in the grids too, exactly as the
- *             Tasks calendar always did.
- *   When      single choice — All (the default), Today, This week (following the
- *             week-start setting), Next 7 days, Overdue — drawn as a check on
- *             the active row. It narrows the LIST surfaces only (the sidebar's
- *             agenda and Upcoming, the panel's Agenda and day lists, every
- *             ```lam``` block); the Month/Year/Week/Day grids ignore it. It is
- *             VIEW-level and never saved: each view starts on All when it opens.
- *   Status    checkable **Open** and **Done** (`settings.showOpen`,
- *             `settings.showDone` — the old "Show done items" setting, which is
- *             where that row went). Lists only: a grid keeps drawing a done
- *             event, faded.
- *   Calendars the calendars Lam reads, GROUPED BY SOURCE and in the settings
- *             page's order: a `Vault files` section, then `Lam` with the own
- *             calendar, then one section per CalDAV server headed by its host.
- *             Each row is checkable and carries its colour as a `●` dot in the
- *             row's title. A tick writes the SAME `settings.calendars[key].show`
- *             flag a settings toggle writes, so the two can never disagree.
- *
- * Then **Refresh** (re-read the calendars and run a publish round — what the
- * removed header button and the removed "Publish now" row did) and **Reset
- * filters** (both kinds on, When back to All, Open on, Done off, every calendar
- * shown).
- *
- * The temporary single-calendar filter an opened `.ics` file sets is NOT here
- * (0.6.16 removed the "Showing only …" rows): the header's chip with its `✕` is
- * the one way to see and clear it.
- *
- * A `Menu` closes as soon as an item is clicked (and on mobile the sheet closes
- * on every tap), so the menu is simply drawn again at the same position after
- * each tick: several toggles in a row are the whole point of it.
- */
+/** The header's filter menu. */
 
 import { Menu, type MenuPositionDef } from "obsidian";
-import { WHEN_OPTIONS, filterIsActive, type WhenFilter } from "./filter";
+import { WHEN_OPTIONS, filterIsActive, type WhenFilter } from "../filter";
 import {
 	filterSections,
 	setAllCalendarsShown,
@@ -52,15 +10,10 @@ import {
 	TASKS_KEY,
 	type FilterEntry,
 	type FilterSection,
-} from "./sources";
-import { ownFilePath } from "./own";
+} from "../sources";
+import { ownFilePath } from "../own";
 import { iconButton, type LamHost } from "./view";
 
-/**
- * How long to wait before drawing the menu again after a tick, in ms: the
- * platform is still closing the old one (a native popover, or the mobile
- * sheet), and a menu cannot be shown twice at once.
- */
 const REOPEN_DELAY_MS = 50;
 
 /** What the menu needs from the view that owns it. */
@@ -73,11 +26,6 @@ export interface FilterMenuView {
 	redraw(): void;
 }
 
-/**
- * The filter icon button: lucide `filter`, aria-label `Filters`, and the accent
- * "active" state whenever anything differs from the defaults — a kind or a
- * status off, a calendar hidden, or a When other than All.
- */
 export function calendarFilterButton(
 	parent: HTMLElement,
 	host: LamHost,

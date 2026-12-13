@@ -10,12 +10,6 @@ import {
 import { parseCalendarData } from "./ics";
 import { createEventIcs, parseOwnEvent, updateEventInCalendar, type OwnEventDraft } from "./own";
 
-/*
- * The write half of the CalDAV client. Nothing here touches the network: the
- * requests are values, and what a status MEANS is a pure decision — which is the
- * point of `caldavWrite.ts` having no Obsidian import.
- */
-
 const SERVER = "https://radicale.example.com";
 const VAULT = "My Vault";
 
