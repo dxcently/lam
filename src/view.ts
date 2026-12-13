@@ -261,6 +261,12 @@ export function renderSyncNote(host: LamHost, header: HTMLElement): void {
 const SEARCH_DEBOUNCE_MS = 150;
 
 /**
+ * How long after the ✕ handled a `pointerdown` its `click` is still the same tap
+ * — the window in which that click must not dismiss a second time.
+ */
+const SEARCH_TAP_DEDUPE_MS = 700;
+
+/**
  * The header search: one icon button, and — while it is open — one text field
  * in a row under the header, focused, with a clear `✕` beside it.
  *
@@ -271,9 +277,13 @@ const SEARCH_DEBOUNCE_MS = 150;
  * what shows and wires its clear button, and a bare copy of the markup gets an
  * unstyled ✕ on some mobile themes.
  *
- * Tapping the icon again hides the field; so does `Esc` on an empty one. `Esc`
- * on a field with text clears the text first, which is the same thing every
- * other search box does.
+ * Since 0.6.7 there are exactly three ways out and they all do the SAME thing:
+ * the `✕`, `Esc` in the field, and the icon again. Each one drops the query,
+ * hides the row, clears the icon's active state and re-draws unfiltered — one
+ * tap, always, whether or not the field had text. (`✕` and `Esc` used to clear
+ * the text only, which on a phone read as a dead button: the bar stayed open.)
+ * They come in through one private `dismiss()`, so the sidebar and the panel
+ * cannot diverge.
  *
  * `redraw` re-draws the whole view (the row appearing or disappearing needs
  * that); `refresh` re-draws only what is under the header, so typing never
@@ -286,6 +296,8 @@ export class HeaderSearch {
 	private wantsFocus = false;
 	private timer: number | null = null;
 	private buttonEl: HTMLButtonElement | null = null;
+	/** When the ✕ last handled a `pointerdown`, so the `click` it may also fire is ignored. */
+	private tappedAt = 0;
 	private readonly redraw: () => void;
 	private readonly refresh: () => void;
 
@@ -331,17 +343,23 @@ export class HeaderSearch {
 		input.addEventListener("keydown", (evt) => {
 			if (evt.key !== "Escape") return;
 			evt.preventDefault();
-			if (this.text === "") {
-				this.hide();
-				return;
-			}
-			this.clear(input);
+			// `Esc` is the ✕ (0.6.7): one press drops the query AND the row.
+			this.dismiss();
 		});
-		const clear = iconButton(row, "x", "Clear search", () => {
-			this.clear(input);
-			input.focus();
-		});
+		const clear = iconButton(row, "x", "Clear search", () => this.tap());
 		clear.addClass("lam-search-clear");
+		// `pointerdown`, not only `click`: on Android the tap's press blurs the
+		// field first, the keyboard closes and the row is re-laid out under the
+		// finger — so the `click` never lands and the ✕ reads as dead. Handling
+		// the press itself, with `preventDefault()` keeping focus (and the
+		// keyboard) where it is until the tap has been handled, makes one tap
+		// always work; the `click` that may still follow is the same tap and is
+		// ignored. Where pointer events are missing the `click` does the work.
+		clear.addEventListener("pointerdown", (evt) => {
+			evt.preventDefault();
+			this.tappedAt = Date.now();
+			this.dismiss();
+		});
 
 		if (this.wantsFocus) {
 			this.wantsFocus = false;
@@ -362,7 +380,7 @@ export class HeaderSearch {
 
 	private toggle(): void {
 		if (this.open) {
-			this.hide();
+			this.dismiss();
 			return;
 		}
 		this.open = true;
@@ -370,18 +388,25 @@ export class HeaderSearch {
 		this.redraw();
 	}
 
-	private hide(): void {
+	/**
+	 * THE one way to close the field — the ✕, `Esc` and the icon again all come
+	 * through here (0.6.7), so the two views cannot diverge. It drops the query,
+	 * the row, the pending re-draw and the icon's active state together, then
+	 * re-draws the view unfiltered: one tap, always.
+	 */
+	private dismiss(): void {
 		this.cancel();
 		this.text = "";
 		this.open = false;
+		this.wantsFocus = false;
+		this.syncButton();
 		this.redraw();
 	}
 
-	private clear(input: HTMLInputElement): void {
-		this.text = "";
-		input.value = "";
-		this.syncButton();
-		this.schedule();
+	/** The `click` a ✕ press may also fire — ignored while it is the tap already handled. */
+	private tap(): void {
+		if (Date.now() - this.tappedAt < SEARCH_TAP_DEDUPE_MS) return;
+		this.dismiss();
 	}
 
 	private syncButton(): void {

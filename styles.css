@@ -18,6 +18,11 @@
 	--lam-cw-gutter: 40px;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
+	/* The floor under a NARROW month cell, in px: `aspect-ratio` makes the cell as
+	   tall as it is wide, but never shorter than this — a day number plus its marks
+	   is the natural size of a cell, and no amount of squeezed pane may push a row
+	   under it (0.6.7). */
+	--lam-cell-h: 40px;
 	/* Bottom clearance under the last visible row. Off mobile the pane's own
 	   safe-area inset is all a list needs. */
 	--lam-safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -182,11 +187,14 @@
 	min-width: 0;
 }
 
-/* The clear `✕`: Obsidian's own icon button, only as wide as its glyph, so the
-   field keeps the rest of the row. */
+/* The clear `✕`: a real tap target — at least 32px on a side, the smallest a
+   finger hits reliably on a phone — while the field keeps the rest of the row. */
 .lam-search .clickable-icon.lam-search-clear {
 	flex: 0 0 auto;
-	padding: var(--size-2-1);
+	justify-content: center;
+	min-width: 32px;
+	min-height: 32px;
+	padding: 0;
 }
 
 /* The compact segmented view switcher: no track, no fill anywhere. The active
@@ -287,18 +295,40 @@
 	overflow: auto;
 }
 
-/* Narrow (a phone): the grid IS the month. Six rows of square cells — each as
-   tall as it is wide, from `aspect-ratio` on the cell — instead of stretching to
-   fill the pane. On a ~400px-wide phone a cell is ~57px, so the whole six-week
-   grid is ~6 × 57 ≈ 340px tall and the selected day's agenda gets the rest. */
+/* Narrow (a phone): the grid IS the month. Six rows of roughly square cells —
+   each as tall as it is wide, from `aspect-ratio` on the cell, and never shorter
+   than `--lam-cell-h` — instead of stretching to fill the pane. On a ~400px-wide
+   phone a cell is ~57px, so the whole six-week grid is ~6 × 57 ≈ 340px tall and
+   the selected day's agenda follows it.
+
+   Sized from the CELL, never from the container's height (0.6.7): the rows used
+   to be tied to the grid's box, so an on-screen keyboard shrinking the pane
+   squeezed all six of them to a few pixels each and one row's day numbers sat on
+   the next row's line. `minmax()` keeps every row at least `--lam-cell-h` tall,
+   and the box under the header scrolls instead (`.lam-month-scroll`). */
 .lam-month-grid.is-square {
-	flex: 0 1 auto;
-	grid-template-rows: repeat(6, auto);
+	flex: 0 0 auto;
+	grid-template-rows: repeat(6, minmax(var(--lam-cell-h), auto));
+	overflow: visible;
 }
 
 .lam-month-grid.is-square .lam-cell {
 	aspect-ratio: 1 / 1;
+	min-height: var(--lam-cell-h);
+}
+
+/* What is under the header on a narrow pane in Month mode: the month grid AND
+   the selected day's agenda in ONE scroll box (0.6.7). Nothing inside it is
+   sized from the pane's height, so a short pane — an on-screen keyboard over the
+   search field — scrolls this box rather than compressing the grid. */
+.lam-month-scroll {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
 	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 /* A cell is a surface, not a button: no fill, ever. Its edges are the grid's
@@ -509,16 +539,18 @@
 	border-top: 1px solid var(--background-modifier-border);
 }
 
-/* Narrow: the agenda under the square grid takes whatever height is left and
-   scrolls inside itself when the day is long — the month stays put. */
+/* Narrow: the agenda under the square grid keeps its natural height and scrolls
+   with the grid in `.lam-month-scroll` above — it never takes the pane's leftover
+   height, so a keyboard-shrunk pane cannot squash either of them (0.6.7). */
 .lam-root.is-narrow .lam-day-detail {
-	flex: 1 1 0;
+	flex: 0 0 auto;
 	min-height: 0;
 	max-height: none;
+	overflow: visible;
 }
 
 .lam-root.is-narrow .lam-month {
-	flex: 0 1 auto;
+	flex: 0 0 auto;
 }
 
 .lam-day-detail.is-empty {
@@ -1215,12 +1247,20 @@
 /* Everything under the header and the search row (0.6.5 put them in a box of
    their own, so a search keystroke can redraw it without touching the field):
    the mini-month, then the agenda and Upcoming, which scroll. It takes the rest
-   of the pane exactly as `.lam-body` does in the panel. */
+   of the pane exactly as `.lam-body` does in the panel.
+
+   It is also the fallback scroll box (0.6.7): when the pane is shorter than the
+   mini-month plus a usable agenda — an on-screen keyboard over the search field —
+   the body scrolls. Neither part shrinks, so nothing is ever compressed or
+   clipped over anything else. */
 .lam-sidebar-body {
 	display: flex;
-	flex: 1;
+	flex: 1 1 auto;
 	flex-direction: column;
 	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 .lam-sidebar-month {
@@ -1287,8 +1327,12 @@
 }
 
 /* The rows and headings inside carry their own --size-4-2 inset, so the scroll
-   container adds none: one inset, exactly like a native list of tree items. */
+   container adds none: one inset, exactly like a native list of tree items.
+   Its floor is what makes `.lam-sidebar-body` scroll rather than squeeze it to
+   nothing in a keyboard-short pane; above that floor it still fills the leftover
+   height and scrolls the agenda on its own (0.6.7). */
 .lam-sidebar-scroll {
+	min-height: 8rem;
 	padding: 0 0 var(--size-4-4);
 }
 
