@@ -237,6 +237,114 @@ export function lamModalShell(modal: Modal): void {
 }
 
 /**
+ * True when Lam may CHANGE this event: it is one of Lam's own, or one on a server
+ * collection whose privilege set granted write — and it is not a single changed
+ * occurrence of a series, which this version does not edit.
+ *
+ * 0.6.20 moved the question out of the popup's `onOpen` because the long press
+ * asks it too (see `watchEventLongPress`): both must answer it the same way, or a
+ * press on a read-only event would open a form with nothing it may save.
+ */
+export function canEditEvent(host: LamHost, event: CalendarEvent): boolean {
+	if (event.recurrenceOverride === true) return false;
+	if (event.source === "own") return true;
+	if (event.source !== "caldav") return false;
+	return host.settings.calendars[event.calendarPath]?.writable === true;
+}
+
+/**
+ * A LONG PRESS on an event opens the EDIT FORM directly (0.6.20), skipping the
+ * details popup a tap would open.
+ *
+ * Every surface that draws an event attaches this — a list row, a month chip, a
+ * Week/Day block — so the gesture is written once, here. A hold is
+ * `LONG_PRESS_MS` of stillness: moving more than `LONG_PRESS_SLOP` is a scroll
+ * (the hold is cancelled, the list scrolls as it always would) and lifting before
+ * the time is up is a tap (nothing happens). A desktop has no hold worth waiting
+ * for, so there the same gesture is a RIGHT CLICK (`contextmenu`).
+ *
+ * Only an event Lam may write gets the form (`canEditEvent`): a read-only one, and
+ * a single changed occurrence of a series, does what a tap does — opens its
+ * details — because there is no form to open for it.
+ *
+ * Three things must NOT follow a press:
+ *
+ *  - the tap that ends it, since the browser still raises a `click` on release.
+ *    It is swallowed in the CAPTURE phase on `window`, which runs before any
+ *    handler on the element or on a child of it — a list row's "tap the time or
+ *    the calendar name to mark done" is a child, and it must not fire either;
+ *  - text selection, and on a phone the platform's own callout: the element wears
+ *    `lam-hold` (styles.css), and `contextmenu` — which is what a phone's press
+ *    raises — never reaches the platform;
+ *  - a second action when the phone raises BOTH the timer and `contextmenu` for
+ *    one hold: a gesture that ran within `LONG_PRESS_GRACE_MS` is not repeated.
+ *
+ * The timer and the coordinates are the caller's element's own; nothing is kept
+ * once the element leaves the DOM, which is what every re-render does.
+ */
+export function watchEventLongPress(host: LamHost, element: HTMLElement, event: CalendarEvent): void {
+	element.addClass("lam-hold");
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+	/** When this element's gesture last ran — see `LONG_PRESS_GRACE_MS`. */
+	let firedAt = 0;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	/** The click that ends a press, stopped before anything on the page hears it. */
+	const swallow = (evt: Event): void => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		window.removeEventListener("click", swallow, true);
+	};
+
+	const fire = (): void => {
+		clear();
+		const now = Date.now();
+		if (now - firedAt < LONG_PRESS_GRACE_MS) return;
+		firedAt = now;
+		window.addEventListener("click", swallow, true);
+		// A press that produces no click at all must not leave the swallow listening
+		// for a later, unrelated one.
+		window.setTimeout(() => window.removeEventListener("click", swallow, true), LONG_PRESS_GRACE_MS);
+		if (canEditEvent(host, event)) host.editEvent(event);
+		else showEventModal(host, event);
+	};
+
+	element.addEventListener("pointerdown", (evt) => {
+		// A mouse waits for no hold: the right click below is its gesture.
+		if (evt.pointerType === "mouse") return;
+		// The press is THIS element's. A month chip sits inside a day cell whose own
+		// hold makes a new all-day event there; without this, one press would start
+		// both timers and open two forms.
+		evt.stopPropagation();
+		clear();
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(fire, LONG_PRESS_MS);
+	});
+
+	element.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) {
+			clear();
+		}
+	});
+	element.addEventListener("pointerup", clear);
+	element.addEventListener("pointercancel", clear);
+
+	element.addEventListener("contextmenu", (evt) => {
+		evt.preventDefault();
+		fire();
+	});
+}
+
+/**
  * Watch `target` for a DOUBLE CLICK or a half-second press — the two gestures
  * that mean "new event here" — and hand back a predicate that reports which
  * clicks to ignore, because the gesture already did its work.
@@ -297,6 +405,14 @@ const LONG_PRESS_MS = 500;
 
 /** How far a finger may drift before a long press is cancelled (px). */
 const LONG_PRESS_SLOP = 10;
+
+/**
+ * How long one press stays "the gesture that just ran" (ms): the window in which
+ * the `click` it ends is swallowed, the window in which a phone's `contextmenu`
+ * is recognised as the SAME press rather than a second one, and how long a
+ * swallow that no click ever came for stays armed.
+ */
+const LONG_PRESS_GRACE_MS = 700;
 
 /**
  * The icon the header's **Today** button asks for: lucide's `calendar-1`, the
@@ -1030,6 +1146,8 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 
 	rowSource(row, event.calendarName, null, event.color, target, state.late);
 	row.addEventListener("click", () => showEventModal(host, event));
+	// A long press (or a right click) is the way straight into the form — 0.6.20.
+	watchEventLongPress(host, row, event);
 }
 
 /**
@@ -1266,6 +1384,9 @@ export function renderDayChips(
 			evt.stopPropagation();
 			showEventModal(host, event);
 		});
+		// A long press on the chip goes straight to the form (0.6.20) — and never
+		// reaches the month CELL under it, whose own hold makes a new event.
+		watchEventLongPress(host, chip, event);
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));

@@ -754,6 +754,29 @@
 	flex: 0 0 auto;
 }
 
+/* ---------------- an event that answers to a long press (0.6.20) ---------- */
+
+/*
+ * Every surface that draws an EVENT wears this: list rows, month chips, all-day
+ * strips and Week/Day blocks (see `watchEventLongPress()` in view.ts). A press on
+ * one opens the edit form, and while the finger is down three things must not
+ * happen — the platform's own callout (`-webkit-touch-callout`, which on iOS
+ * raises the share/select sheet after half a second), a text selection, and the
+ * magnifier that comes with one. `user-select: none` on the event's own box is
+ * the whole fix; nothing here changes its look, its colour or its layout, and a
+ * task's row is left exactly as it was (it answers to its own press, the status
+ * menu).
+ *
+ * `touch-action` is deliberately NOT set: the hold is cancelled by the 10px
+ * movement rule in the helper instead, so a finger that slides away still
+ * scrolls the list it started in.
+ */
+.lam-hold {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
 /*
