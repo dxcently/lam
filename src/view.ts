@@ -1331,15 +1331,19 @@ export function renderDayMarks(
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
- * colour dot (10px since 0.6.16) and the event's TITLE are in the modal's own
- * title bar (`Modal.titleEl`), on the line with the close `×` and wrapping to at
- * most two lines with an ellipsis — so the body no longer opens with a title block of its
- * own and starts with what the modal is FOR: When, Where, Calendar. Those are one
- * two-column grid — labels in `--text-muted` at a fixed width, values aligned
- * beside them, one `--size-4-2` gap between rows — then the description clamped
- * to six lines (`-webkit-line-clamp` in styles.css) with a "Show more" /
- * "Show less" text link that only appears when there really is more. The body
- * scrolls when it has to, inside Obsidian's own modal padding.
+ * colour marker (10px since 0.6.16) and the event's TITLE are in the modal's
+ * own title bar (`Modal.titleEl`), on the line with the close `×` and wrapping
+ * to at most two lines with an ellipsis — so the body no longer opens with a
+ * title block of its own and starts with what the modal is FOR: When, Where,
+ * Calendar. Those are ONE two-column grid (0.6.19): its label column is
+ * `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
+ * had a fixed 56px track, which on a phone was narrower than the word "Calendar"
+ * and let the label paint over its value — with a `--size-4-3` column gap, a
+ * `--size-4-2` row gap, and every value wrapping inside its own column. Then the
+ * description, clamped to six lines (`-webkit-line-clamp` in styles.css) across
+ * both columns with a "Show more" / "Show less" text link that only appears when
+ * there really is more. The body scrolls when it has to, inside Obsidian's own
+ * modal padding.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
@@ -1383,21 +1387,21 @@ class EventModal extends Modal {
 		this.renderTitleBar();
 
 		// The body opens with what the modal is FOR (0.6.15): the title lives in the
-		// title bar above, so When is the first thing here.
-		const rows: [string, string][] = [];
-		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
-		if (this.event.location) rows.push(["Where", this.event.location]);
-		rows.push(["Calendar", this.event.calendarName]);
-		for (const [label, value] of rows) {
-			const line = el(contentEl, "div", "lam-modal-row");
-			el(line, "span", "lam-modal-label", label);
-			el(line, "span", "lam-modal-value", value);
-		}
+		// title bar above, so When is the first thing here. The facts are one grid
+		// (0.6.19) — a label column as wide as the widest label, a value column that
+		// wraps inside itself — and the description and the notes are its items too,
+		// so every row shares one label width.
+		const rows = el(contentEl, "div", "lam-modal-rows");
+		const facts: [string, string][] = [];
+		facts.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
+		if (this.event.location) facts.push(["Where", this.event.location]);
+		facts.push(["Calendar", this.event.calendarName]);
+		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
-		if (this.event.description.trim() !== "") this.renderDescription(contentEl);
+		if (this.event.description.trim() !== "") this.renderDescription(rows);
 
 		const notes = this.event.notes ?? [];
-		if (notes.length > 0) this.renderNotes(contentEl, notes);
+		if (notes.length > 0) this.renderNotes(rows, notes);
 
 		const own = this.event.source === "own";
 		const writable = own || (this.event.source === "caldav" && this.writable());
@@ -1451,7 +1455,14 @@ class EventModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	/** Plain text, clamped — never parsed as Markdown. */
+	/** One label/value row of the popup's grid: the label, then its value beside it. */
+	private renderRow(parent: HTMLElement, label: string, value: string): void {
+		const line = el(parent, "div", "lam-modal-row");
+		el(line, "span", "lam-modal-label", label);
+		el(line, "span", "lam-modal-value", value);
+	}
+
+	/** Plain text, clamped — never parsed as Markdown, and across both grid columns. */
 	private renderDescription(parent: HTMLElement): void {
 		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
 		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");

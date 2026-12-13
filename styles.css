@@ -2325,37 +2325,48 @@
 	font-weight: var(--font-normal);
 }
 
-/* One row of the When / Where / Calendar (and Notes) grid (0.6.15): the label in
-   a fixed column, `--text-muted`, and the value aligned beside it — two columns,
-   one width, so every value in the modal starts at the same x. The gap between
-   rows is `--size-4-2`. */
-.lam-modal-row {
+/* The popup's facts — When / Where / Calendar, then the description and the notes
+   (0.6.19, replacing 0.6.15's per-row grids): ONE grid, so the label column is as
+   wide as the widest label the popup shows. The track is `max-content`, not a
+   fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
+   word "Calendar", and a label that outgrows its track paints straight over the
+   value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
+   track. A `--size-4-3` column gap keeps the label off its value however wide it
+   gets, a `--size-4-2` row gap separates the rows. */
+.lam-modal-rows {
 	display: grid;
-	grid-template-columns: var(--lam-modal-label-w, 56px) minmax(0, 1fr);
-	column-gap: var(--size-4-2);
+	grid-template-columns: max-content minmax(0, 1fr);
+	column-gap: var(--size-4-3);
+	row-gap: var(--size-4-2);
 	align-items: baseline;
 	font-size: var(--font-ui-small);
 }
 
-.lam-modal-row + .lam-modal-row,
-.lam-modal-desc + .lam-modal-row {
-	margin-top: var(--size-4-2);
+/* One row is two grid items, not a box (0.6.19): `display: contents` drops the
+   row wrapper out of the layout, so every label in the popup lands in the same
+   column and every value in the same one — one label width, not one per row. */
+.lam-modal-row {
+	display: contents;
 }
 
 .lam-modal-label {
 	color: var(--text-muted);
 }
 
+/* A value wraps inside its own column: never wider than the column, never over
+   the label, however long the location or the calendar's name is. */
 .lam-modal-value {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
 /* The description as plain text — never parsed as Markdown — clamped to six
-   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other). */
+   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other) and
+   SPANNING both columns of the grid above, so it lines up with the popup's
+   edges rather than with the value column. */
 .lam-modal-desc {
 	display: -webkit-box;
-	margin-top: var(--size-4-2);
+	grid-column: 1 / -1;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 6;
@@ -2374,12 +2385,15 @@
 
 /* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
    `--text-muted` text, no box of its own, left-aligned under the description it
-   belongs to. */
+   belongs to — a full-width row of the grid above, like the description, one
+   `--size-4-2` row gap under it (0.6.19; it carried its own top margin while the
+   rows were separate grids). */
 .lam-modal-toggle {
 	display: block;
+	grid-column: 1 / -1;
 	width: fit-content;
 	height: auto;
-	margin-top: var(--size-4-1);
+	margin-top: 0;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
