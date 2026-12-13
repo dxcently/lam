@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { EventIndex, buildTaskIndex, daySlice, layoutDay, upcomingDays } from "./model";
+import {
+	clampUpcomingRange,
+	EventIndex,
+	buildTaskIndex,
+	daySlice,
+	layoutDay,
+	upcomingDays,
+	UPCOMING_RANGE_DEFAULT,
+	UPCOMING_RANGE_MAX,
+	UPCOMING_RANGE_MIN,
+} from "./model";
 import { makeTask } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
 
@@ -236,9 +246,35 @@ describe("upcomingDays", () => {
 		expect(upcomingDays("2026-01-10", 2, events, new Map())).toEqual(["2026-01-11", "2026-01-12"]);
 	});
 
+	it("takes the setting's range as its window", () => {
+		const events = new EventIndex([event({ start: "2026-01-20T09:00", end: "2026-01-20T10:00" })]);
+		expect(upcomingDays("2026-01-10", 7, events, new Map(), 5)).toEqual([]);
+		expect(upcomingDays("2026-01-10", 7, events, new Map(), 14)).toEqual(["2026-01-20"]);
+	});
+
 	it("gives up after the scan window instead of walking forever", () => {
 		const events = new EventIndex([event({ start: "2026-06-01T09:00", end: "2026-06-01T10:00" })]);
 		expect(upcomingDays("2026-01-10", 7, events, new Map(), 30)).toEqual([]);
 		expect(upcomingDays("2026-01-10", 7, events, new Map(), 400)).toEqual(["2026-06-01"]);
+	});
+});
+
+describe("clampUpcomingRange", () => {
+	it("is the default when nothing was stored", () => {
+		expect(clampUpcomingRange(undefined)).toBe(UPCOMING_RANGE_DEFAULT);
+		expect(clampUpcomingRange(null)).toBe(UPCOMING_RANGE_DEFAULT);
+		expect(clampUpcomingRange("soon")).toBe(UPCOMING_RANGE_DEFAULT);
+	});
+
+	it("keeps a stored number, as whole days", () => {
+		expect(clampUpcomingRange(30)).toBe(30);
+		expect(clampUpcomingRange(21.6)).toBe(22);
+		expect(clampUpcomingRange("7")).toBe(7);
+	});
+
+	it("clamps to 1-90, so a hand-edited file cannot scan forever", () => {
+		expect(clampUpcomingRange(0)).toBe(UPCOMING_RANGE_MIN);
+		expect(clampUpcomingRange(-5)).toBe(UPCOMING_RANGE_MIN);
+		expect(clampUpcomingRange(1000)).toBe(UPCOMING_RANGE_MAX);
 	});
 });

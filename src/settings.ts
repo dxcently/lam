@@ -52,6 +52,7 @@ import {
 	PALETTE,
 	type CalendarEntry,
 } from "./icsFiles";
+import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	showTasks: true,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
+	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
 	extraFiles: [],
 };
@@ -971,6 +973,27 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
+				.setName("Upcoming range (days)")
+				.setDesc(
+					"How many days ahead the sidebar's Upcoming list looks. It lists only " +
+						"the days in that range that hold something, so a longer range finds " +
+						"the first quiet week's item.",
+				)
+				.addSlider((slider) =>
+					slider
+						.setLimits(UPCOMING_RANGE_MIN, UPCOMING_RANGE_MAX, 1)
+						.setValue(this.plugin.settings.upcomingRangeDays)
+						.setDynamicTooltip()
+						.onChange(async (value) => {
+							this.plugin.settings.upcomingRangeDays = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
 				.setName("Show tasks")
 				.setDesc(
 					"Off: vault tasks are left out of both views and every lam block. " +
@@ -1016,11 +1039,10 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Deadline warning days")
+				.setName("Warning days")
 				.setDesc(
-					"A task due within this many days, with no ⏳ scheduled date, also " +
-						"shows under today as `In N d.` and counts as urgent in High priority. " +
-						"0 turns the warning off.",
+					"Tasks and days this close to today are highlighted, and due tasks " +
+						"start showing on today. 0 turns the warning off.",
 				)
 				.addSlider((slider) =>
 					slider

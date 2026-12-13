@@ -111,7 +111,7 @@ import {
 	paletteColor,
 	reconcileCalendarSettings,
 } from "./icsFiles";
-import { EventIndex, buildTaskIndex } from "./model";
+import { clampUpcomingRange, EventIndex, buildTaskIndex } from "./model";
 import {
 	contentHash,
 	createEventIcs,
@@ -451,6 +451,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			showTasks: stored.showTasks !== false,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),
+			upcomingRangeDays: clampUpcomingRange(stored.upcomingRangeDays),
 			excludedFolders: Array.isArray(stored.excludedFolders)
 				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 				: [],

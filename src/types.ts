@@ -121,6 +121,12 @@ export interface LamData {
 	 * under today (the deadline warning). 0 disables it. Default 3.
 	 */
 	deadlineWarningDays: number;
+	/**
+	 * How many days ahead the sidebar's **Upcoming** list looks (0.6.9) — it
+	 * lists only the days in that window that hold something, so a longer range
+	 * finds a quiet week's first item. Clamped to 1–90; default 14.
+	 */
+	upcomingRangeDays: number;
 	excludedFolders: string[];
 	/**
 	 * `.ics` files read as read-only calendars from ANYWHERE in the vault, in
