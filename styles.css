@@ -652,10 +652,15 @@
 /* A plain row, like one `tree-item-self` line: no box, no fill of its own.
    Three columns — leading cell, title, source — with the same left padding the
    day heading above it has, so nothing is indented against the heading. A row
-   carries no colour bar of its own (0.6.10): its colours stay in the text. */
+   carries no colour bar of its own (0.6.10): its colours stay in the text.
+
+   The source column is `fit-content(40%)` since 0.6.11, not `max-content`: a
+   source may never take more than 40% of the row, so the TITLE always keeps 60%
+   of the first line. A name that needs more than that does not share the line at
+   all — it goes below it (see the two blocks after `.lam-row-when`). */
 .lam-row {
 	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr) max-content;
+	grid-template-columns: max-content minmax(0, 1fr) fit-content(40%);
 	align-items: center;
 	column-gap: var(--size-4-2);
 	row-gap: var(--size-2-1);
@@ -867,8 +872,9 @@
 }
 
 /* The right-hand tail: the source, then ` · ` and the "when" label. Faint and
-   smaller than the title, and it keeps its own `max-content` width — the title
-   column is what shrinks first, so a calendar name is never cut to one letter. */
+   smaller than the title, and it keeps its own width in the third column — the
+   title column is what shrinks first, and that column is capped so a source can
+   never leave the title less than 60% of the row. */
 .lam-row-right {
 	display: flex;
 	flex: 0 0 auto;
@@ -882,14 +888,13 @@
 	white-space: nowrap;
 }
 
-/* Up to 12 characters of source, then an ellipsis: a name that does not fit is
-   shortened in a readable way, and only beyond that. A task's source (its note's
-   name) is faint; an EVENT's source is the calendar's own colour, set inline per
-   row (0.6.9) — the calendar name is the calendar, so it says it in colour. */
+/* The source itself: what `rows.ts` says is short enough to share the title's
+   line (10 columns, name and label together) — and only that. 0.6.11 dropped the
+   old `max-width: 12ch`: a name too long for the line is not shortened here, it
+   moves below (below), where it is shown in full. */
 .lam-row-source {
 	flex: 0 1 auto;
 	min-width: 0;
-	max-width: 12ch;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -933,11 +938,60 @@
 }
 
 /*
- * A narrow list (~300px: a phone's agenda, the sidebar on a small pane) has no
- * room for title AND source on one line, so the source — with the "when" label
- * it carries — moves to a second faint line UNDER the title, still starting at
- * the title's edge. That is better than truncating it to one letter, and the
- * row keeps its two real columns otherwise.
+ * A source that does not belong on the title's line takes a line of its own
+ * (0.6.11), UNDER the title and starting at the title's left edge — the second
+ * column, not under the time or the checkbox. `rows.ts` decides it per row from
+ * the text and the renderer puts `is-source-below` on the row; the TITLE keeps
+ * its single-line ellipsis and the rest of the width, and a two-line row is
+ * simply taller (the hairline and the vertical padding are untouched, so rows
+ * still line up with the day heading above them).
+ *
+ * The source is never shortened here: it is shown in FULL and may wrap. It keeps
+ * its own colour — an event's calendar colour, `--text-faint` for a note's name,
+ * and a task's status-coloured label right after it, separated by ` · `, on the
+ * same line as far as the text allows.
+ */
+.lam-row.is-source-below {
+	grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.lam-row.is-source-below .lam-row-lead {
+	grid-row: 1 / span 2;
+	align-self: center;
+}
+
+.lam-row.is-source-below .lam-row-main {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.lam-row.is-source-below .lam-row-right {
+	grid-column: 2;
+	grid-row: 2;
+	/* Block flow, not flex: the name and its label are one run of text that wraps
+	   where it must, so the label sits after the name rather than being pushed to
+	   the far right of the line. */
+	display: block;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	overflow: visible;
+}
+
+.lam-row.is-source-below .lam-row-source {
+	max-width: none;
+	overflow: visible;
+	text-overflow: clip;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * …and the same layout again for a NARROW list (0.6.9, kept as the fallback a
+ * row's own text cannot know about): under ~300px — a phone's agenda, the sidebar
+ * on a small pane — there is no room for title AND source on one line even when
+ * the name is short, so every row's source goes below. A container query is a
+ * block, not a selector, so these declarations cannot join the rules above; they
+ * must stay identical to them.
  */
 @container lam-rows (max-width: 300px) {
 	.lam-row {
@@ -957,12 +1011,18 @@
 	.lam-row-right {
 		grid-column: 2;
 		grid-row: 2;
+		display: block;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		overflow: visible;
 	}
 
-	/* On its own line the source is not competing with the title, so it takes
-	   the width it needs and is shortened only by the row itself. */
 	.lam-row-source {
-		max-width: 100%;
+		max-width: none;
+		overflow: visible;
+		text-overflow: clip;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 }
 

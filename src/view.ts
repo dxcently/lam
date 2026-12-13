@@ -34,6 +34,9 @@
  * means, which glyph it gets and what a tap does all come from the user's Tasks
  * status table (`statuses.ts`) via `LamHost`; the labels are the pure
  * `agenda.ts`. The Week/Day grids, Month and Year are untouched by any of it.
+ * Since 0.6.11 a source too wide to be a stamp on the title's line gets a second
+ * line of its own under the title — one rule for every list row, decided by the
+ * pure `rows.ts` and laid out by styles.css.
  */
 
 import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
@@ -54,6 +57,7 @@ import {
 	type WhenLabel,
 } from "./agenda";
 import { EventIndex, daySlice, type DaySlice } from "./model";
+import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { isDone } from "./tasks";
 import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
@@ -582,12 +586,19 @@ function eventTimeLabel(event: CalendarEvent): string {
  *   │            └ priority letter, tasks only
  *   └ leading cell: the time (events) or the checkbox (tasks)
  *
+ * …and since 0.6.11 only a SHORT source sits on that line. A name too long to be
+ * a stamp on it takes a second line of its own, in full, starting at the title's
+ * left edge — `rows.ts` decides, from the text, and styles.css lays it out:
+ *
+ *  16:00–17:00  The quarterly planning meeting with everyone
+ *               Team · Due today
+ *
  * Tightening the leading cell is what 0.6.9 is (styles.css): 0.6.8 reserved an
  * empty checkbox column for events and then a wide fixed time column, so
  * "all day" and the times sat far from the left edge while the day heading above
  * started at it, and the source was squeezed to a letter. Both kinds now share
  * one `max-content` column — a task's box, an event's time, at least `11ch` so
- * titles line up — and the source keeps `max-width: 12ch` of its own.
+ * titles line up.
  *
  * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
  * before an event's source): what a row IS shows in its TEXT — the calendar's
@@ -606,32 +617,44 @@ const LEAD_CLASS = "lam-row-lead";
 /** The title cell: the title, and a task's priority letter in front of it. */
 const MAIN_CLASS = "lam-row-main";
 
+/** A row whose source is too wide for the title's line, so it gets its own. */
+const SOURCE_BELOW_CLASS = "is-source-below";
+
 /** An event's leading cell: `HH:MM–HH:MM`, or `all day`. */
 function rowTime(parent: HTMLElement, text: string): void {
 	el(parent, "span", `${LEAD_CLASS} lam-row-time`, text);
 }
 
 /**
- * The right-hand side: the source, then ` · ` and the "when" label. Faint and
- * smaller than the title, and it keeps at least `max-width: 12ch` of its own:
- * the TITLE is what shrinks first, so a calendar name is never cut to one
- * letter. In a narrow list (under ~300px) a container query drops this whole
- * cell to a second line under the title instead (styles.css).
+ * The row's source: the calendar's name (events) or the note's (tasks), then
+ * ` · ` and the task's "when" label. Faint and smaller than the title.
+ *
+ * Where it goes is ONE rule, decided by the pure `rows.ts` from the text it is
+ * about to draw (0.6.11): a SHORT source — 10 columns of text or fewer, name and
+ * label together — sits at the right of the title's line; anything longer gets a
+ * second line UNDER the title, in full and wrapped, never ellipsised. The row
+ * carries `is-source-below` so styles.css can lay that out, and the width half of
+ * the rule is CSS too: the inline source column is capped (`fit-content(40%)`, so
+ * the title keeps 60% of the row) and a narrow list drops even a short name below
+ * (a container query).
  *
  * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
- * is no dot in front of it any more (0.6.10), so nothing is reserved before the
- * source and every row is exactly as wide as its text.
+ * is no dot in front of it (0.6.10), so nothing is reserved before the source and
+ * every row is exactly as wide as its text.
  */
-function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null, color?: string): void {
-	const right = el(parent, "span", "lam-row-right");
-	if (source !== "") {
+function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color?: string): void {
+	const label = when?.text ?? "";
+	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(name, label)) === "below");
+
+	const right = el(row, "span", "lam-row-right");
+	if (name !== "") {
 		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
 		// which the month grid's marks already use — no second colour scheme.
-		const name = el(right, "span", "lam-row-source", source);
-		if (color) name.style.color = color;
+		const source = el(right, "span", "lam-row-source", name);
+		if (color) source.style.color = color;
 	}
 	if (when) {
-		if (source !== "") el(right, "span", "lam-row-sep", " · ");
+		if (name !== "") el(right, "span", "lam-row-sep", " · ");
 		// The class is the label's kind (0.6.9): `is-late`, `is-due`, `is-soon`,
 		// `is-sched`, `is-status` — the colour, decided in CSS.
 		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
@@ -797,7 +820,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	// A custom status ("Waiting") is a state, so the row says so quietly: its
 	// label and its box take `--color-yellow` (0.6.9).
 	row.toggleClass("is-custom-status", when?.kind === "status");
-	rowRight(row, taskSource(task), when);
+	rowSource(row, taskSource(task), when);
 }
 
 /**
@@ -825,7 +848,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
-	rowRight(row, event.calendarName, null, event.color);
+	rowSource(row, event.calendarName, null, event.color);
 	row.addEventListener("click", () => showEventModal(host, event));
 }
 
