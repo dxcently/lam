@@ -12,7 +12,9 @@
  *    start/end, so a moved instance can move into — or out of — the window;
  *  - all-day values (`VALUE=DATE`) are kept as `YYYY-MM-DD` strings with an
  *    inclusive end, so a multi-day all-day event spans whole days;
- *  - timed values are converted to the machine's local time once, at expansion;
+ *  - timed values are converted to the machine's local time once, at expansion,
+ *    and a timed event with no `DTEND`/`DURATION` is ZERO-LENGTH — kept, never
+ *    stretched — so the views can show its start time alone (0.6.12);
  *  - `STATUS` is carried (`cancelled` / `tentative` / `confirmed`), because the
  *    list rows draw a cancelled event struck through and a tentative one
  *    labelled. Since 0.6.8 a cancelled VEVENT is no longer skipped.
@@ -170,9 +172,10 @@ function makeOccurrence(
 	} catch {
 		return null;
 	}
-	// `DTSTART` without `DTEND`/`DURATION` gives a zero-length event; keep it
-	// visible for one minute rather than skipping it.
-	const endMs = startDate.getTime() + Math.max(60000, length.ms);
+	// A `DTSTART` without `DTEND`/`DURATION` is a ZERO-LENGTH event (0.6.12): it
+	// used to be stretched by a minute, which showed every such event as
+	// "16:00–16:01". The views draw a point in time as its start time alone.
+	const endMs = startDate.getTime() + Math.max(0, length.ms);
 	const endDate = new Date(endMs);
 
 	const windowStart = parseYmd(from);

@@ -65,7 +65,6 @@ import {
 	addDays,
 	dayLabel,
 	firstOfMonth,
-	formatTime,
 	isValidYmd,
 	longDayLabel,
 	monthGrid,
@@ -79,7 +78,7 @@ import { calendarFilterButton } from "./filterMenu";
 import { focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
-import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
+import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { ownFolderFrom, parseOwnEvent } from "./own";
 import { filterEvents, filterTasks } from "./search";
@@ -150,24 +149,21 @@ function hourLabel(parent: HTMLElement, cls: string, hour: number): void {
 	el(cell, "span", "lam-hour-text", `${pad2(hour)}:00`);
 }
 
-/** `HH:MM – HH:MM` for a timed event; `""` when it has no times. */
-function eventTimeRange(event: CalendarEvent): string {
-	const start = formatTime(event.start);
-	const end = formatTime(event.end);
-	if (start === "" || end === "") return "";
-	return `${start} – ${end}`;
+/** `HH:MM – HH:MM` for a timed event, `HH:MM` for one with no end of its own. */
+function blockTimeRange(event: CalendarEvent): string {
+	return eventTimeRange(event, " – ");
 }
 
 /** A block's second line: `HH:MM – HH:MM · location`. */
 function eventTimeMeta(event: CalendarEvent): string {
-	const range = eventTimeRange(event);
+	const range = blockTimeRange(event);
 	if (range === "") return event.location;
 	return event.location === "" ? range : `${range} · ${event.location}`;
 }
 
 /** What a block shows on hover: the whole time range, then the title. */
 function eventTooltip(event: CalendarEvent): string {
-	const range = eventTimeRange(event);
+	const range = blockTimeRange(event);
 	return range === "" ? event.title : `${range} ${event.title}`;
 }
 

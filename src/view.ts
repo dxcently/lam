@@ -56,7 +56,7 @@ import {
 	taskWhenLabel,
 	type WhenLabel,
 } from "./agenda";
-import { EventIndex, daySlice, type DaySlice } from "./model";
+import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { isDone } from "./tasks";
@@ -559,14 +559,6 @@ export function compactDayLabel(day: string): string {
 	return `${dayLabel(day)} ${monthName(Number(day.slice(5, 7)) - 1).slice(0, 3)}`;
 }
 
-function eventTimeLabel(event: CalendarEvent): string {
-	if (event.allDay) return "all day";
-	const start = formatTime(event.start);
-	const end = formatTime(event.end);
-	if (start === "" || end === "") return "";
-	return `${start}–${end}`;
-}
-
 /* ------------------------------------------------------------------ */
 /* Shared row renderers (views and the code block)                     */
 /* ------------------------------------------------------------------ */
@@ -841,7 +833,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "tentative") classes.push("is-tentative");
 	const row = el(parent, "div", classes.join(" "));
 
-	rowTime(row, eventTimeLabel(event));
+	rowTime(row, eventTimeRange(event));
 
 	const main = el(row, "span", MAIN_CLASS);
 	const title = el(main, "span", "lam-row-title", event.title);
@@ -1079,7 +1071,7 @@ class EventModal extends Modal {
 		el(head, "span", "lam-modal-title", this.event.title);
 
 		const rows: [string, string][] = [];
-		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeLabel(this.event)]);
+		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
 		if (this.event.location) rows.push(["Where", this.event.location]);
 		rows.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of rows) {
