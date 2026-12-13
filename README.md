@@ -70,6 +70,12 @@ take it as it is. It is written in UID order with CRLF line endings, so diffs
 between two versions show the events that changed and nothing else. Its colour and
 visibility live in the filter menu, like every other calendar's.
 
+**An unreadable file is never overwritten.** If `Lam.ics` is there but cannot be
+read or parsed (a truncated sync, a half-written file), Lam refuses to save,
+delete or merge — it says so in a notice naming the file and leaves it exactly as
+it is. Only a missing file is created. Its writes are queued one at a time, so two
+saves cannot interleave.
+
 Until 0.6.16 the own calendar was a FOLDER with one file per event. On the first
 load that finds that folder, Lam merges every event of every file it wrote into
 the one file (`PRODID:-//lam//EN` is what identifies them), moves the old files to

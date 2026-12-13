@@ -12,9 +12,12 @@ import {
 	newUid,
 	ownDraftFor,
 	ownFilePath,
+	OwnFileUnreadable,
 	ownFolderFrom,
 	parseOwnCalendar,
+	queueOwnWrite,
 	removeOwnEvent,
+	renameNoteInOwnCalendar,
 	upsertOwnEvent,
 	type OwnEventDraft,
 } from "./own";
@@ -53,12 +56,50 @@ export function vaultName(plugin: LamPlugin): string {
 	return plugin.app.vault.getName();
 }
 
+/** The own file's body — `""` when it is not there yet. Throws when it exists unreadable. */
 export async function readOwnSource(plugin: LamPlugin): Promise<string> {
+	const path = ownCalendarPath(plugin);
 	try {
-		return await plugin.app.vault.adapter.read(ownCalendarPath(plugin));
-	} catch {
+		return await plugin.app.vault.adapter.read(path);
+	} catch (error) {
+		if (await plugin.app.vault.adapter.exists(path)) throw new OwnFileUnreadable(message(error));
 		return "";
 	}
+}
+
+/** A change Lam refused, said out loud with the file it would have written. */
+function noticeRefused(plugin: LamPlugin, error: unknown): void {
+	const path = ownCalendarPath(plugin);
+	if (error instanceof OwnFileUnreadable) {
+		new Notice(`Lam: ${path} exists but could not be read (${error.message}), so it was left untouched.`);
+		return;
+	}
+	new Notice(`Lam: could not change ${path} — ${message(error)}`);
+}
+
+/** What one own-file change did. */
+type OwnChange = "done" | "gone" | "refused";
+
+/** One read-modify-write of the own file, queued, refusing rather than overwriting. */
+async function changeOwnFile(plugin: LamPlugin, change: (source: string) => Promise<OwnChange>): Promise<OwnChange> {
+	try {
+		return await queueOwnWrite(async () => change(await readOwnSource(plugin)));
+	} catch (error) {
+		noticeRefused(plugin, error);
+		return "refused";
+	}
+}
+
+/** Follow a note rename through the own calendar; false when nothing changed. */
+export async function renameOwnNote(plugin: LamPlugin, oldPath: string, newPath: string): Promise<boolean> {
+	const outcome = await changeOwnFile(plugin, async (source) => {
+		const next =
+			source.trim() === "" ? null : renameNoteInOwnCalendar(source, oldPath, newPath, vaultName(plugin));
+		if (next === null) return "gone";
+		await writeOwnBody(plugin, next);
+		return "done";
+	});
+	return outcome === "done";
 }
 
 /** Read the own file with both parses: what to show, and what to edit. */
@@ -118,6 +159,14 @@ export async function writeOwnBody(plugin: LamPlugin, body: string): Promise<voi
 
 export async function migrateOwnCalendar(plugin: LamPlugin, ownPath: string): Promise<void> {
 	if (plugin.settings.ownMigrated === true) return;
+	try {
+		await queueOwnWrite(() => migrateOwnCalendarNow(plugin, ownPath));
+	} catch (error) {
+		noticeRefused(plugin, error);
+	}
+}
+
+async function migrateOwnCalendarNow(plugin: LamPlugin, ownPath: string): Promise<void> {
 	const folder = ownFolderFrom(plugin.settings.sources, plugin.settings.ownCalendarFolder);
 
 	const paths = await vaultFiles.icsFilesIn(plugin, folder);
@@ -169,7 +218,14 @@ export async function mergeOwnConflicts(plugin: LamPlugin, ownPath: string): Pro
 	if (!plugin.conflictScanWanted && now - plugin.lastConflictScan < CONFLICT_SCAN_MS) return;
 	plugin.conflictScanWanted = false;
 	plugin.lastConflictScan = now;
+	try {
+		await queueOwnWrite(() => mergeOwnConflictsNow(plugin, ownPath));
+	} catch (error) {
+		noticeRefused(plugin, error);
+	}
+}
 
+async function mergeOwnConflictsNow(plugin: LamPlugin, ownPath: string): Promise<void> {
 	const folder = folderOf(ownPath);
 	const paths = (await vaultFiles.icsFilesIn(plugin, folder)).filter((path) => conflictCopyKind(path, ownPath) !== null);
 	if (paths.length === 0) return;
@@ -243,19 +299,19 @@ export function newDraft(seed: EventSeed): OwnEventDraft {
 }
 
 export async function deleteOwnEvent(plugin: LamPlugin, event: CalendarEvent): Promise<void> {
-	const source = await readOwnSource(plugin);
-	const body = source === "" ? null : removeOwnEvent(source, event.uid);
-	if (body === null) {
-		new Notice("Lam: that event is already gone.");
-		await plugin.syncCalendars(true);
-		return;
-	}
-	try {
-		await writeOwnBody(plugin, body);
-	} catch (error) {
-		new Notice(`Lam: could not delete the event — ${message(error)}`);
-		return;
-	}
+	const outcome = await changeOwnFile(plugin, async (source) => {
+		const body = removeOwnEvent(source, event.uid);
+		if (body === null) return "gone";
+		try {
+			await writeOwnBody(plugin, body);
+		} catch (error) {
+			new Notice(`Lam: could not delete the event — ${message(error)}`);
+			return "refused";
+		}
+		return "done";
+	});
+	if (outcome === "refused") return;
+	if (outcome === "gone") new Notice("Lam: that event is already gone.");
 	await plugin.syncCalendars(true);
 	plugin.schedulePublish();
 }
@@ -266,12 +322,20 @@ export async function saveOwnEvent(
 	existing: FormTarget | null,
 ): Promise<void> {
 	void existing;
-	const source = await readOwnSource(plugin);
-	const body =
-		source.trim() === ""
-			? createEventIcs(draft, vaultName(plugin))
-			: upsertOwnEvent(source, draft, vaultName(plugin));
-	await writeOwnBody(plugin, body);
+	const outcome = await changeOwnFile(plugin, async (source) => {
+		const body =
+			source.trim() === ""
+				? createEventIcs(draft, vaultName(plugin))
+				: upsertOwnEvent(source, draft, vaultName(plugin));
+		try {
+			await writeOwnBody(plugin, body);
+		} catch (error) {
+			new Notice(`Lam: could not save the event — ${message(error)}`);
+			return "refused";
+		}
+		return "done";
+	});
+	if (outcome !== "done") return;
 	await plugin.syncCalendars(true);
 	plugin.schedulePublish();
 }

@@ -378,6 +378,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					return;
 				}
 				new EventFormModal(this, draft, { kind: "own", path: event.calendarPath }, "", event).open();
+			}, (error: unknown) => {
+				const reason = error instanceof Error ? error.message : String(error);
+				new Notice(`Lam: could not read ${this.ownCalendarPath()} — ${reason}`);
 			});
 			return;
 		}

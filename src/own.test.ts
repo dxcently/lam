@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	OwnFileUnreadable,
+	queueOwnWrite,
 	conflictCopyKind,
 	contentHash,
 	createEventIcs,
@@ -213,8 +215,8 @@ END:VCALENDAR`;
 		expect(parseOwnEvent("")).toBeNull();
 		expect(parseOwnEvent("not an icalendar")).toBeNull();
 		expect(parseOwnEvent("BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR")).toBeNull();
-		// A body with no usable VEVENT is replaced rather than half-edited.
-		expect(upsertOwnEvent("nonsense", draft(), VAULT)).toContain("BEGIN:VEVENT");
+		// A body that is not a calendar is never replaced: the write is refused.
+		expect(() => upsertOwnEvent("nonsense", draft(), VAULT)).toThrow(OwnFileUnreadable);
 	});
 
 	it("keeps a hand-edited RRULE visible", () => {
@@ -363,9 +365,9 @@ describe("one own calendar file", () => {
 		expect(uids(body)).toEqual(["lam-a", "lam-b"]);
 	});
 
-	it("starts a file from nothing, and replaces a body it cannot read", () => {
+	it("starts a file from nothing, and refuses to replace a body it cannot read", () => {
 		expect(uids(upsertOwnEvent("", first, VAULT))).toEqual(["lam-b"]);
-		expect(uids(upsertOwnEvent("not an icalendar", first, VAULT))).toEqual(["lam-b"]);
+		expect(() => upsertOwnEvent("not an icalendar", first, VAULT)).toThrow(OwnFileUnreadable);
 	});
 
 	it("removes one event and keeps the rest", () => {
@@ -373,7 +375,7 @@ describe("one own calendar file", () => {
 		expect(body).not.toBeNull();
 		expect(uids(body ?? "")).toEqual(["lam-b"]);
 		expect(removeOwnEvent(body ?? "", "lam-a")).toBeNull();
-		expect(removeOwnEvent("nonsense", "lam-a")).toBeNull();
+		expect(() => removeOwnEvent("nonsense", "lam-a")).toThrow(OwnFileUnreadable);
 	});
 
 	it("splits one event out for publishing, its own VTIMEZONE included", () => {
@@ -620,5 +622,58 @@ describe("editing an own event", () => {
 	it("is opened from its event, so the lookup is always its UID", () => {
 		const event = { uid: "lam-z", calendarPath: "Lam.ics" };
 		expect(ownDraftFor(twoEvents, event.uid)?.title).toBe("Dinner");
+	});
+});
+
+describe("an own file that exists but cannot be read", () => {
+	const garbage = "hello, this is not a calendar";
+	// A body cut off mid-VEVENT: ical.js refuses it, and so must Lam.
+	const truncated = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:lam-a\r\nSUMMARY:Dentist\r\n";
+
+	it("refuses an upsert instead of replacing it with a new calendar", () => {
+		for (const base of [garbage, truncated]) {
+			expect(() => upsertOwnEvent(base, draft({ uid: "lam-b" }), VAULT)).toThrow(OwnFileUnreadable);
+			expect(base).not.toContain("lam-b");
+		}
+	});
+
+	it("refuses a delete, a note rename and a merge for the same reason", () => {
+		for (const base of [garbage, truncated]) {
+			expect(() => removeOwnEvent(base, "lam-a")).toThrow(OwnFileUnreadable);
+			expect(() => renameNoteInOwnCalendar(base, "a.md", "b.md", VAULT)).toThrow(OwnFileUnreadable);
+			expect(() => mergeOwnCalendars(base, [createEventIcs(draft({ uid: "lam-z" }), VAULT)])).toThrow(
+				OwnFileUnreadable,
+			);
+		}
+	});
+
+	it("still creates a new calendar for a missing (empty) file", () => {
+		const created = upsertOwnEvent("", draft({ uid: "lam-a" }), VAULT);
+		expect(parseOwnCalendar(created).entries.map((entry) => entry.uid)).toEqual(["lam-a"]);
+		expect(upsertOwnEvent("   \n", draft({ uid: "lam-b" }), VAULT)).toContain("UID:lam-b");
+		expect(removeOwnEvent("", "lam-a")).toBeNull();
+	});
+
+	it("lands two queued writes one after the other", async () => {
+		let body = "";
+		const write = (event: OwnEventDraft): Promise<void> =>
+			queueOwnWrite(async () => {
+				const source = body;
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				body = source.trim() === "" ? createEventIcs(event, VAULT) : upsertOwnEvent(source, event, VAULT);
+			});
+		await Promise.all([write(draft({ uid: "lam-a", title: "Dentist" })), write(draft({ uid: "lam-b", title: "Dinner" }))]);
+		expect(parseOwnCalendar(body).entries.map((entry) => entry.uid).sort()).toEqual(["lam-a", "lam-b"]);
+	});
+
+	it("keeps the queue going after a refused write", async () => {
+		let done = "";
+		await queueOwnWrite(async () => {
+			throw new OwnFileUnreadable("nope");
+		}).catch(() => undefined);
+		await queueOwnWrite(async () => {
+			done = "second";
+		});
+		expect(done).toBe("second");
 	});
 });
