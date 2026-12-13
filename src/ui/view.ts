@@ -39,7 +39,7 @@ import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
-import { checkboxLook } from "../statuses";
+import { checkboxLook, isDoneType } from "../statuses";
 import { ownFilePath } from "../own";
 import type {
 	CalendarEvent,
@@ -79,11 +79,16 @@ export interface LamHost {
 	/** `last synced HH:MM`, or "" before the first successful server fetch. */
 	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
+	/** Tick one day of a task — a repeating task's projected occurrence writes a
+	 *  finished copy for that day; its own occurrence toggles the line. */
+	toggleTaskOn(task: VaultTask, day: string): Promise<void>;
 	eventState(event: CalendarEvent): EventState;
 	isEventDone(event: CalendarEvent): boolean;
 	toggleEventDone(event: CalendarEvent): Promise<void>;
 	taskStatuses(): TaskStatus[];
 	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
+	/** Set the status of one day; `""` (open) removes that day's finished copy. */
+	setTaskStatusOn(task: VaultTask, day: string, symbol: string): Promise<void>;
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
@@ -660,15 +665,44 @@ function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: numb
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
 }
 
+/** One day of a repeating task: it can only be finished, cancelled or left
+ *  open, because anything else would be a line Lam does not write for a day. */
+function openDayStatusMenu(
+	host: LamHost,
+	task: VaultTask,
+	day: string,
+	at: { x: number; y: number },
+): void {
+	const menu = new Menu();
+	menu.addItem((item) => item.setTitle(`${task.text} — ${day}`).setIsLabel(true));
+	menu.addSeparator();
+	for (const status of host.taskStatuses()) {
+		if (!isDoneType(status.type)) continue;
+		menu.addItem((item) =>
+			item
+				.setTitle(statusMenuTitle(status))
+				.onClick(() => void host.setTaskStatusOn(task, day, status.symbol)),
+		);
+	}
+	menu.addSeparator();
+	menu.addItem((item) =>
+		item.setTitle("Open").onClick(() => void host.setTaskStatusOn(task, day, "")),
+	);
+	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
 /** A long press (or a right click) anywhere on a task's row opens its status
  *  menu; the caller asks `consume()` in its taps so the press fires only one. */
 export function watchTaskStatusMenu(
 	host: LamHost,
 	element: HTMLElement,
-	instance: { task: VaultTask; future?: boolean },
+	instance: { task: VaultTask; future?: boolean; date?: string },
 ): () => boolean {
 	return watchMenuPress(element, (at) => {
-		if (instance.future === true) return;
+		if (instance.future === true && instance.date) {
+			openDayStatusMenu(host, instance.task, instance.date, at);
+			return;
+		}
 		openStatusMenu(host, instance.task, at);
 	});
 }
@@ -688,14 +722,16 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const time = task.time;
 	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
 	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
-	if (instance.future) marker.addClass("is-projected");
 	if (time) rowTime(lead, taskTimeText(time));
 
 	const look = checkboxLook(type);
 	const box = taskCheckbox(marker, task.statusSymbol, type);
-	box.disabled = instance.future;
-	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
-	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
+	if (instance.future) {
+		box.setAttribute("aria-label", `Finish ${instance.date}`);
+		box.title = `Finish this day of the repeating task (${instance.date})`;
+	} else {
+		box.setAttribute("aria-label", "Change task status");
+	}
 
 	// The whole row takes the press, not just the box: a long hold anywhere on it
 	// is "change this task's status".
@@ -705,11 +741,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		evt.preventDefault();
 		evt.stopPropagation();
 		box.checked = look.checked;
-		if (instance.future) return;
 		// The click that ends a long press already opened the menu.
 		if (consumePress()) return;
 		box.disabled = true;
-		void host.toggleTask(task);
+		if (instance.future) void host.toggleTaskOn(task, instance.date);
+		else void host.toggleTask(task);
 	});
 
 	// The title is the second column's cell; an untimed task's box shares it.

@@ -3,9 +3,18 @@
 import { Notice, TFile, type OpenViewState } from "obsidian";
 import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
 import { buildTaskIndex } from "./model";
-import { isDoneType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
+import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
 import { tasksShown } from "./sources";
-import { makeTask, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import {
+	findFinishedCopy,
+	finishedCopyLine,
+	isProjectedDay,
+	locateTaskLine,
+	referenceDate,
+	repeatingParent,
+	rewrittenCopyLine,
+} from "./taskCopies";
+import { makeTask, isDone, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
 import type { TaskInstance, TaskStatus, VaultTask } from "./types";
 import type LamPlugin from "./main";
 
@@ -177,10 +186,164 @@ export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Prom
 	return true;
 }
 
-export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<void> {
+/** The note a task's line lives in, or `null` (with a Notice) when it is gone. */
+function taskFile(plugin: LamPlugin, task: VaultTask): TFile | null {
 	const file = plugin.app.vault.getAbstractFileByPath(task.file);
-	if (!(file instanceof TFile)) {
-		new Notice("Lam: the note holding this task no longer exists.");
+	if (file instanceof TFile) return file;
+	new Notice("Lam: the note holding this task no longer exists.");
+	return null;
+}
+
+/** Re-read the note and redraw, once a write has landed. */
+async function afterTaskWrite(plugin: LamPlugin, file: TFile): Promise<void> {
+	plugin.fileTasks.delete(file.path);
+	await rebuildTasks(plugin);
+	plugin.renderViews();
+}
+
+/** Write this day's own finished line directly above the repeating line. */
+async function writeDayCopy(
+	plugin: LamPlugin,
+	parent: VaultTask,
+	day: string,
+	symbol: string,
+): Promise<void> {
+	const file = taskFile(plugin, parent);
+	if (!file) return;
+	let failure: string | null = null;
+
+	await plugin.app.vault.process(file, (data) => {
+		const lines = data.split("\n");
+		const index = locateTaskLine(lines, parent.line, parent.raw);
+		if (index < 0) {
+			failure = "Lam: that repeating task has changed — re-open it from the note.";
+			return data;
+		}
+		// The day already has a finished line: it is rewritten, never doubled.
+		const existing = findFinishedCopy(lines, index, day, plugin.statuses);
+		if (existing >= 0) {
+			const written = rewrittenCopyLine(lines[existing], symbol, todayYmd(), plugin.statuses);
+			if (written === null) {
+				failure = "Lam: this line is no longer a finished task.";
+				return data;
+			}
+			lines[existing] = written;
+			return lines.join("\n");
+		}
+		const copy = finishedCopyLine({
+			line: lines[index],
+			day,
+			today: todayYmd(),
+			symbol,
+			statuses: plugin.statuses,
+		});
+		if (copy === null) {
+			failure = "Lam: this line is no longer a repeating task.";
+			return data;
+		}
+		lines.splice(index, 0, copy);
+		return lines.join("\n");
+	});
+
+	if (failure) {
+		new Notice(failure);
+		return;
+	}
+	await afterTaskWrite(plugin, file);
+}
+
+/** Remove the finished line that holds `day` — the nearest one above the
+ *  repeating line. Nothing is written when there is none to find. */
+async function removeDayCopy(plugin: LamPlugin, parent: VaultTask, day: string): Promise<void> {
+	const file = taskFile(plugin, parent);
+	if (!file) return;
+	let failure: string | null = null;
+
+	await plugin.app.vault.process(file, (data) => {
+		const lines = data.split("\n");
+		const index = locateTaskLine(lines, parent.line, parent.raw);
+		if (index < 0) {
+			failure = "Lam: that repeating task has changed — re-open it from the note.";
+			return data;
+		}
+		const copy = findFinishedCopy(lines, index, day, plugin.statuses);
+		if (copy < 0) {
+			failure = `Lam: no finished copy of ${day} sits above that repeating line.`;
+			return data;
+		}
+		lines.splice(copy, 1);
+		return lines.join("\n");
+	});
+
+	if (failure) {
+		new Notice(failure);
+		return;
+	}
+	await afterTaskWrite(plugin, file);
+}
+
+/** Set the status of one day of a task. A projected occurrence of a repeating
+ *  task is a line of its own, written or removed for that date; its own current
+ *  occurrence is the task line itself, written the ordinary way. */
+export async function setTaskStatusOn(
+	plugin: LamPlugin,
+	task: VaultTask,
+	day: string,
+	symbol: string,
+): Promise<void> {
+	if (isProjectedDay(task, day)) {
+		if (isOpenType(statusOf(plugin.statuses, symbol).type)) {
+			await removeDayCopy(plugin, task, day);
+			return;
+		}
+		await writeDayCopy(plugin, task, day, symbol);
+		return;
+	}
+	await setTaskStatus(plugin, task, symbol);
+}
+
+/** Tick or untick one day of a task — the box itself, with no status chosen:
+ *  today's occurrence is done, and a finished day is undone. */
+export async function toggleTaskOn(plugin: LamPlugin, task: VaultTask, day: string): Promise<void> {
+	if (isProjectedDay(task, day)) {
+		await writeDayCopy(plugin, task, day, doneSymbol(plugin.statuses));
+		return;
+	}
+	await toggleTask(plugin, task);
+}
+
+export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<void> {
+	const file = taskFile(plugin, task);
+	if (!file) return;
+
+	// A finished copy of a repeating day is undone by removing it, not by opening it.
+	const parent = isDone(task) ? repeatingParent(plugin.tasks, task) : null;
+	if (parent) {
+		if (isOpenType(statusOf(plugin.statuses, symbol).type)) {
+			await removeDayCopy(plugin, parent, referenceDate(task));
+			return;
+		}
+		let failure: string | null = null;
+		await plugin.app.vault.process(file, (data) => {
+			const lines = data.split("\n");
+			const index = locateTaskLine(lines, task.line, task.raw);
+			if (index < 0) {
+				failure = "Lam: that task line has changed — re-open the task from the note.";
+				return data;
+			}
+			const written = rewrittenCopyLine(lines[index], symbol, todayYmd(), plugin.statuses);
+			if (written === null) {
+				failure = "Lam: that line is no longer a finished task.";
+				return data;
+			}
+			lines[index] = written;
+			return lines.join("\n");
+		});
+		if (failure) {
+			new Notice(failure);
+			return;
+		}
+		await afterTaskWrite(plugin, file);
 		return;
 	}
 
@@ -194,7 +357,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 	let failure: string | null = null;
 	await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
-		const index = findTaskLine(lines, task);
+		const index = locateTaskLine(lines, task.line, task.raw);
 		if (index < 0) {
 			failure = "Lam: that task line has changed — re-open the task from the note.";
 			return data;
@@ -223,15 +386,18 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 		new Notice(failure);
 		return;
 	}
-	plugin.fileTasks.delete(file.path);
-	await rebuildTasks(plugin);
-	plugin.renderViews();
+	await afterTaskWrite(plugin, file);
 }
 
 export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<void> {
-	const file = plugin.app.vault.getAbstractFileByPath(task.file);
-	if (!(file instanceof TFile)) {
-		new Notice("Lam: the note holding this task no longer exists.");
+	const file = taskFile(plugin, task);
+	if (!file) return;
+
+	// A finished copy of a repeating day is a day's mark, not a task of its own:
+	// unticking it deletes that line and leaves the repeating line untouched.
+	const parent = isDone(task) ? repeatingParent(plugin.tasks, task) : null;
+	if (parent) {
+		await removeDayCopy(plugin, parent, referenceDate(task));
 		return;
 	}
 
@@ -240,7 +406,7 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 
 	await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
-		const index = findTaskLine(lines, task);
+		const index = locateTaskLine(lines, task.line, task.raw);
 		if (index < 0) {
 			failure = "Lam: that task line has changed — re-open the task from the note.";
 			return data;
@@ -269,9 +435,7 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 		new Notice(failure);
 		return;
 	}
-	plugin.fileTasks.delete(file.path);
-	await rebuildTasks(plugin);
-	plugin.renderViews();
+	await afterTaskWrite(plugin, file);
 }
 
 export async function openTask(plugin: LamPlugin, task: VaultTask): Promise<void> {
@@ -283,20 +447,6 @@ export async function openTask(plugin: LamPlugin, task: VaultTask): Promise<void
 	const leaf = plugin.app.workspace.getLeaf("tab");
 	const state = { eState: { line: task.line } } as OpenViewState;
 	await leaf.openFile(file, state);
-}
-function findTaskLine(lines: string[], task: VaultTask): number {
-	if (lines[task.line] === task.raw) return task.line;
-	let best = -1;
-	let bestDistance = Number.POSITIVE_INFINITY;
-	for (let i = 0; i < lines.length; i++) {
-		if (lines[i] !== task.raw) continue;
-		const distance = Math.abs(i - task.line);
-		if (distance < bestDistance) {
-			best = i;
-			bestDistance = distance;
-		}
-	}
-	return best;
 }
 
 function sameStatuses(a: readonly TaskStatus[], b: readonly TaskStatus[]): boolean {

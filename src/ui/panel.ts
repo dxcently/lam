@@ -882,18 +882,20 @@ export class LamPanelView extends LamViewBase {
 			row.toggleClass("is-overdue", instance.overdue);
 			const box = el(row, "span", "lam-strip-check");
 			const input = taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType);
-			input.disabled = instance.future;
-			input.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Toggle task");
+			input.setAttribute(
+				"aria-label",
+				instance.future ? `Finish ${instance.date}` : "Toggle task",
+			);
 			const consumePress = watchTaskStatusMenu(this.host, row, instance);
 			input.addEventListener("click", (evt) => {
 				evt.preventDefault();
 				evt.stopPropagation();
 				input.checked = checkboxLook(instance.task.statusType).checked;
-				if (instance.future) return;
 				// The click that ends a long press already opened the menu.
 				if (consumePress()) return;
 				input.disabled = true;
-				void this.host.toggleTask(instance.task);
+				if (instance.future) void this.host.toggleTaskOn(instance.task, instance.date);
+				else void this.host.toggleTask(instance.task);
 			});
 			const title = el(row, "span", "lam-strip-task-title", instance.task.text);
 			title.addEventListener("click", (evt) => {

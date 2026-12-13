@@ -772,12 +772,6 @@
 	cursor: pointer;
 }
 
-/* A projected 🔁 occurrence is not tickable, and its box says so. */
-.lam-row-marker.is-projected .task-list-item-checkbox {
-	cursor: default;
-	opacity: 0.5;
-}
-
 /* The one mark a non-done, non-todo status carries, centred in its own box:
    `/`, `-`, `>` — the character the note's line has. */
 .lam-task-mark {

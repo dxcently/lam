@@ -1,7 +1,8 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
-import { addDays, dayOf, formatTime, minutesOfDay } from "./dates";
+import { addDays, dayOf, formatTime, isValidYmd, minutesOfDay } from "./dates";
 import { expandOccurrences } from "./recur";
+import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
 
@@ -80,25 +81,38 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 		bucket.push(instance);
 	};
 
+	// Every day the notes already hold as their own non-repeating line: a repeating
+	// task's projected occurrence for that day is not drawn twice.
+	const held = finishedCopyKeys(tasks);
+
 	for (const task of tasks) {
 		const done = isDone(task);
 		if (done && !options.showDone) continue;
+		const repeats = Boolean(task.recurrence);
+		const hasCopy = (day: string): boolean => repeats && held.has(copyKey(task.file, task.text, day));
 
-		push({ date: task.placement, task, future: false, overdue: false });
+		// A repeating task's day is drawn by its finished copy when the note holds
+		// one for that day — that line is the day's task, so nothing is projected.
+		if (!hasCopy(task.placement)) push({ date: task.placement, task, future: false, overdue: false });
 
-		if (!done && task.recurrence) {
+		// A repeat counts from its reference date — Due, else Scheduled, else Start.
+		const anchor = referenceDate(task);
+		if (!done && task.recurrence && isValidYmd(anchor)) {
 			const days = expandOccurrences(
 				task.recurrence,
-				task.placement,
+				anchor,
 				options.horizonTo,
 				400,
 				options.horizonFrom,
 			);
 			for (const day of days) {
+				if (hasCopy(day)) continue;
 				push({ date: day, task, future: true, overdue: false });
 			}
 		}
 
+		// The current occurrence, still open and past, is pulled onto today — before
+		// the projections, so today's row is the one the Tasks plugin itself ticks.
 		if (!done && options.overdueOnToday && task.placement < options.today) {
 			push({ date: options.today, task, future: false, overdue: true });
 		}

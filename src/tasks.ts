@@ -5,7 +5,7 @@ import { isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
 
-const TASK_LINE = /^(\s*)(?:[-*+]|\d+[.)])\s+\[(.|[^\]])?\]\s?(.*)$/;
+const TASK_LINE = /^(\s*)([-*+]|\d+[.)])\s+\[(.|[^\]])?\]\s?(.*)$/;
 
 const FIELD_EMOJI = ["📅", "⏳", "🛫", "✅", "❌", "➕", "🆔", "⛔", "🔁", "🔺", "⏫", "🔼", "🔽", "⏬"];
 
@@ -49,6 +49,10 @@ export function leadingTaskTime(text: string): { time: TaskTime; text: string } 
 }
 
 interface ParsedTaskLine {
+	/** Leading whitespace, kept so a line can be written back as it was found. */
+	indent: string;
+	/** The list marker: `-`, `*`, `+`, `1.`, `2)`. */
+	marker: string;
 	/** Checkbox character as written: `' '`, `x`, `-`, `/`, or a custom one. */
 	status: string;
 	/** What that character means — `TODO`, `IN_PROGRESS`, `DONE`, `CANCELLED`. */
@@ -57,6 +61,8 @@ interface ParsedTaskLine {
 	statusName: string;
 	completed: boolean;
 	cancelled: boolean;
+	/** Description with the emoji fields gone, a leading time still on it. */
+	description: string;
 	/** Description with the emoji fields, the priority emoji and a leading time out. */
 	text: string;
 	/** The time of day the description started with, when it started with one. */
@@ -65,6 +71,7 @@ interface ParsedTaskLine {
 	scheduled?: string;
 	due?: string;
 	doneDate?: string;
+	cancelledDate?: string;
 	recurrence?: string;
 	/** `⏳` when present, else `📅`; `undefined` when the task has neither. */
 	placement?: string;
@@ -177,8 +184,8 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 	// A CRLF file leaves a carriage return on every split line; it is not text.
 	const m = TASK_LINE.exec(line.replace(/\r$/, ""));
 	if (!m) return null;
-	const raw = (m[2] ?? " ").trim();
-	const body = m[3] ?? "";
+	const raw = (m[3] ?? " ").trim();
+	const body = m[4] ?? "";
 	const symbol = raw === "" ? " " : raw;
 	const status = statusOf(statuses, symbol);
 	if (status.type === "NON_TASK") return null;
@@ -187,24 +194,29 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 	const scheduled = dateField(body, "⏳");
 	const due = dateField(body, "📅");
 	const doneDate = dateField(body, "✅");
+	const cancelledDate = dateField(body, "❌");
 	const recurrence = recurrenceField(body);
 	// The time is read from the start of what is left once the fields are gone,
 	// so a `📅` before the text cannot be read as part of the title either.
-	const text = stripFields(body);
-	const timed = leadingTaskTime(text);
+	const description = stripFields(body);
+	const timed = leadingTaskTime(description);
 
 	return {
+		indent: m[1],
+		marker: m[2],
 		status: symbol,
 		statusType: status.type,
 		statusName: status.name ?? "",
 		completed: status.type === "DONE",
 		cancelled: status.type === "CANCELLED",
-		text: timed ? timed.text : text,
+		description,
+		text: timed ? timed.text : description,
 		time: timed?.time,
 		startDate,
 		scheduled,
 		due,
 		doneDate,
+		cancelledDate,
 		recurrence,
 		placement: scheduled ?? due,
 		priority: priorityField(body),
@@ -239,6 +251,49 @@ export function makeTask(
 		statusName: parsed.statusName,
 		priority: parsed.priority,
 	};
+}
+
+/** The parts a task line is written back from — what `serialiseTaskLine` needs. */
+export interface TaskLineParts {
+	/** Leading whitespace, kept as written. */
+	indent: string;
+	/** The list marker: `-`, `*`, `+`, `1.`, `2)`. */
+	marker: string;
+	/** The checkbox character. */
+	symbol: string;
+	/** The description, with a leading time of day kept and no emoji fields. */
+	description: string;
+	priority?: Priority;
+	startDate?: string;
+	scheduled?: string;
+	due?: string;
+	doneDate?: string;
+	cancelledDate?: string;
+	recurrence?: string;
+}
+
+function priorityEmoji(priority: Priority | undefined): string {
+	if (!priority) return "";
+	const found = PRIORITIES.find((entry) => entry.priority === priority);
+	return found ? found.emoji : "";
+}
+
+/** One task line, written in the order `parseTaskLine` reads it back: the
+ *  description, the priority, the 🔁 rule, then the dates. */
+export function serialiseTaskLine(parts: TaskLineParts): string {
+	const symbol = parts.symbol === "" ? " " : parts.symbol[0];
+	const out = `${parts.indent}${parts.marker} [${symbol}]`;
+	const fields: string[] = [];
+	if (parts.description !== "") fields.push(parts.description);
+	const priority = priorityEmoji(parts.priority);
+	if (priority !== "") fields.push(priority);
+	if (parts.recurrence) fields.push(`🔁 ${parts.recurrence}`);
+	if (parts.startDate) fields.push(`🛫 ${parts.startDate}`);
+	if (parts.scheduled) fields.push(`⏳ ${parts.scheduled}`);
+	if (parts.due) fields.push(`📅 ${parts.due}`);
+	if (parts.doneDate) fields.push(`✅ ${parts.doneDate}`);
+	if (parts.cancelledDate) fields.push(`❌ ${parts.cancelledDate}`);
+	return fields.length === 0 ? out : `${out} ${fields.join(" ")}`;
 }
 
 /** `true` when the task's line renders as finished (DONE, CANCELLED or ✅). */
