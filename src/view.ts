@@ -59,6 +59,7 @@ import {
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
+import { tasksColor, tasksShown } from "./sources";
 import { isDone } from "./tasks";
 import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
 
@@ -812,7 +813,10 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	// A custom status ("Waiting") is a state, so the row says so quietly: its
 	// label and its box take `--color-yellow` (0.6.9).
 	row.toggleClass("is-custom-status", when?.kind === "status");
-	rowSource(row, taskSource(task), when);
+	// Since 0.6.12 a task belongs to the Tasks CALENDAR, so its note's name is
+	// drawn in that calendar's colour — the same rule an event's calendar name
+	// follows. The "when" label keeps its own status colour.
+	rowSource(row, taskSource(task), when, tasksColor(host.settings.calendars));
 }
 
 /**
@@ -893,7 +897,7 @@ export function renderHighPrioritySection(
 	parent: HTMLElement,
 	query?: SearchQuery,
 ): Set<VaultTask> {
-	if (host.settings.showTasks === false) return new Set();
+	if (!tasksShown(host.settings.calendars)) return new Set();
 	const today = todayYmd();
 	const tasks = highPriorityTasks(host.getTasks(), today, host.settings.deadlineWarningDays).filter((task) =>
 		query ? matchesTask(query, { date: task.placement, task, future: false, overdue: task.placement < today }) : true,
@@ -956,6 +960,9 @@ export function sliceSize(slice: DaySlice): number {
  * A day's compact chips — events first (time + title, calendar colour bar),
  * then tasks as small boxes. Shared by the month cells and the sidebar's
  * Upcoming list, so both read the same way.
+ *
+ * A task's box is drawn in the Tasks calendar's colour (0.6.12), like everything
+ * else that says a task belongs to that calendar.
  */
 export function renderDayChips(
 	host: LamHost,
@@ -977,12 +984,14 @@ export function renderDayChips(
 		el(chip, "span", "lam-chip-title", event.title);
 		shown++;
 	}
+	const color = tasksColor(host.settings.calendars);
 	for (const instance of slice.tasks) {
 		if (shown >= max) break;
 		const chip = clickable(parent, "div", "lam-chip lam-chip-task", (evt) => {
 			evt.stopPropagation();
 			void host.openTask(instance.task);
 		});
+		chip.style.setProperty("--lam-cal-color", color);
 		el(chip, "span", "lam-box").toggleClass("is-done", isDone(instance.task));
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
@@ -999,9 +1008,13 @@ export function renderDayChips(
 }
 
 /**
- * A day's marks under its number: dots for events (in the calendar's colour)
- * and rings for tasks. At most `MAX_DAY_MARKS` of them — past three the cell
- * says nothing more rather than growing a `+N` line.
+ * A day's marks under its number: squares for events (filled, in the calendar's
+ * colour) and outlines for tasks. At most `MAX_DAY_MARKS` of them — past three
+ * the cell says nothing more rather than growing a `+N` line.
+ *
+ * `tasksColor` is the Tasks calendar's own colour (0.6.12): a task's square is an
+ * outline in it, exactly as an event's square is a fill in its calendar's, so the
+ * two kinds read as two calendars and not as two shapes.
  */
 export const MAX_DAY_MARKS = 3;
 
@@ -1009,8 +1022,10 @@ export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
+	tasksColor: string,
 ): void {
 	const dots = el(parent, "div", "lam-dots");
+	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	let shown = 0;
 	for (const event of events) {
 		if (shown >= MAX_DAY_MARKS) return;

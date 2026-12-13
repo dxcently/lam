@@ -34,6 +34,7 @@ import { addDays, addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayH
 import { calendarFilterButton } from "./filterMenu";
 import { daySlice, upcomingDays, type EventIndex } from "./model";
 import { filterEvents, filterTasks } from "./search";
+import { tasksColor } from "./sources";
 import {
 	GoToDateModal,
 	HeaderSearch,
@@ -205,9 +206,13 @@ export class LamSidebarView extends LamViewBase {
 		});
 	}
 
-	/** The month label: "Go to date", jumping the mini-month and selecting the day. */
-	private goToDate(): void {
+	/** The month label: "Go to date", jumping the mini-month and selecting the day. */	private goToDate(): void {
 		new GoToDateModal(this.app, this.selectedDay, (day) => this.select(day)).open();
+	}
+
+	/** The Tasks calendar's colour — what marks a task as that calendar's (0.6.12). */
+	private tasksColor(): string {
+		return tasksColor(this.host.settings.calendars);
 	}
 
 	/** Closing the sidebar drops its search query: it is never persisted. */
@@ -255,8 +260,9 @@ export class LamSidebarView extends LamViewBase {
 			el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
 
 			const slice = daySlice(day, events, tasks);
-			// Events are dots in their calendar's colour, tasks are rings.
-			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks);
+			// Events are squares in their calendar's colour, tasks are outlines in the
+			// Tasks calendar's (0.6.12): the two kinds read as two calendars.
+			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor());
 
 			// Tapping a day ONLY changes the agenda below it.
 		}

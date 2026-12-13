@@ -17,7 +17,10 @@
  *     is NEVER Lam's decision (0.6.8): the status table comes from the user's
  *     Obsidian Tasks settings (`statuses.ts`, read from the running plugin or
  *     its `data.json`, else Tasks' own four defaults), and a tick is delegated
- *     to that plugin whenever it is installed.
+ *     to that plugin whenever it is installed. Since 0.6.12 the tasks are also
+ *     ONE MORE CALENDAR — `Tasks`, listed under `Lam` beside the own one — so
+ *     they are shown, hidden, coloured and published like a calendar; nothing
+ *     is written for it, and the tasks stay in their notes.
  *
  * A server fetch covers the visible window padded a month either side, capped
  * at twelve months. Its result is parsed with the same `ical.js` path as a
@@ -140,6 +143,9 @@ import {
 	occursWithin,
 	OWN_KEY,
 	sameOccurrence,
+	TASKS_KEY,
+	tasksShown,
+	withTasksCalendar,
 } from "./sources";
 import { makeTask, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
 import { DEFAULT_STATUSES, isDoneType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
@@ -160,9 +166,9 @@ import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type L
 const TASK_INDEX_MONTHS = 24;
 
 /**
- * What `getTaskIndex` answers while tasks are switched off ("Show tasks" in
- * Settings → Tasks, or the header menu's "Tasks" tick): one shared empty map, so
- * every view agrees and nothing is built per call.
+ * What `getTaskIndex` answers while the Tasks calendar is hidden (its own row in
+ * the header's filter menu, or its toggle in Settings → Own calendar): one shared
+ * empty map, so every view agrees and nothing is built per call.
  */
 const NO_TASKS: Map<string, TaskInstance[]> = new Map();
 
@@ -436,19 +442,25 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		}
 
 		const folder = typeof stored.calendarFolder === "string" ? stored.calendarFolder.trim() : "";
+
+		// 0.6.12: the separate `showTasks` flag became the Tasks CALENDAR's own
+		// show/hide flag, so it is shown, hidden and coloured with the rest of the
+		// list. `withTasksCalendar` migrates the old value in, once.
+		const migrated = withTasksCalendar(calendars, stored.showTasks);
+
 		this.settings = {
 			calendarFolder: folder === "" ? DEFAULT_SETTINGS.calendarFolder : folder,
 			ownCalendarFolder:
 				typeof stored.ownCalendarFolder === "string" ? stored.ownCalendarFolder.trim() : "",
-			calendars,
+			calendars: migrated.calendars,
 			servers: readServers(stored.servers),
 			cache: readCache(stored.cache),
 			publishServer: typeof stored.publishServer === "string" ? stored.publishServer.trim() : "",
 			publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
+			publishTasks: stored.publishTasks !== false,
 			published: readPublished(stored.published),
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
-			showTasks: stored.showTasks !== false,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),
 			upcomingRangeDays: clampUpcomingRange(stored.upcomingRangeDays),
@@ -508,13 +520,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 * side): recurrence projection is bounded, but wide enough for the Year view
 	 * and the sidebar's Upcoming list.
 	 *
-	 * `settings.showTasks === false` (the header menu's "Tasks" tick, and
-	 * Settings → Tasks' "Show tasks") answers with nothing at all, so every
-	 * consumer — both views and every ```lam``` block — hides tasks together and
-	 * the index itself keeps being built and cached as usual.
+	 * `settings.calendars.tasks.show === false` (the Tasks calendar's flag — the
+	 * header filter menu's "Tasks" row, and Settings → Own calendar) answers with
+	 * nothing at all, so every consumer — both views and every ```lam``` block —
+	 * hides tasks together and the index itself keeps being built and cached as
+	 * usual.
 	 */
 	getTaskIndex(): Map<string, TaskInstance[]> {
-		if (this.settings.showTasks === false) return NO_TASKS;
+		if (!tasksShown(this.settings.calendars)) return NO_TASKS;
 		const today = todayYmd();
 		if (!this.taskIndexCache || this.taskIndexDay !== today) {
 			const month = monthKey(today);
@@ -987,6 +1000,24 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			this.settings.calendars = {
 				...this.settings.calendars,
 				[OWN_KEY]: { color: paletteColor(paths.length), show: true },
+			};
+			dirty = true;
+		}
+
+		// The Tasks calendar (0.6.12) is a row like the others: it gets the palette's
+		// next colour the first time the vault is scanned, and keeps it after that.
+		// `loadSettings` has already migrated the old `showTasks` flag into it.
+		const tasks = this.settings.calendars[TASKS_KEY];
+		if (!tasks) {
+			this.settings.calendars = {
+				...this.settings.calendars,
+				[TASKS_KEY]: { color: paletteColor(paths.length + 1), show: true },
+			};
+			dirty = true;
+		} else if (!tasks.color) {
+			this.settings.calendars = {
+				...this.settings.calendars,
+				[TASKS_KEY]: { ...tasks, color: paletteColor(paths.length + 1) },
 			};
 			dirty = true;
 		}

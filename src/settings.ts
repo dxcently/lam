@@ -57,7 +57,7 @@ import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
 import { ownFolder } from "./own";
-import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY } from "./sources";
+import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY, TASKS_CALENDAR_NAME, TASKS_KEY } from "./sources";
 import type { CalDavServer, CalendarSettings, LamData } from "./types";
 
 /** How often a newly added server is re-fetched, in minutes. */
@@ -71,10 +71,10 @@ export const DEFAULT_SETTINGS: LamData = {
 	cache: {},
 	publishServer: "",
 	publishPath: "",
+	publishTasks: true,
 	published: {},
 	weekStartsMonday: true,
 	showDone: false,
-	showTasks: true,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
@@ -496,6 +496,33 @@ export class LamSettingTab extends PluginSettingTab {
 				),
 		);
 
+		// The vault's tasks, listed with the own calendar since 0.6.12: same row,
+		// same colour picker, same show/hide toggle — and no file anywhere, so
+		// nothing here writes to the vault.
+		const tasks = this.tasksCalendar();
+		group.addSetting((setting) =>
+			setting
+				.setName(TASKS_CALENDAR_NAME)
+				.setDesc("The vault's tasks, as one calendar. Nothing is written for it — the tasks stay in their notes.")
+				.addColorPicker((picker) =>
+					picker.setValue(tasks.color).onChange(async (value) => {
+						this.tasksCalendar().color = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip("Show this calendar")
+						.setValue(tasks.show)
+						.onChange(async (value) => {
+							this.tasksCalendar().show = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
 		this.renderPublish(group);
 	}
 
@@ -505,6 +532,19 @@ export class LamSettingTab extends PluginSettingTab {
 		if (existing) return existing;
 		const created: CalendarSettings = { color: this.nextPaletteColor(), show: true };
 		this.plugin.settings.calendars[OWN_KEY] = created;
+		return created;
+	}
+
+	/**
+	 * The Tasks calendar's settings entry — the vault's tasks, listed under `Lam`
+	 * with the own calendar since 0.6.12. Its colour and show flag are all it
+	 * holds: nothing is ever written for it, and the tasks stay in the notes.
+	 */
+	private tasksCalendar(): CalendarSettings {
+		const existing = this.plugin.settings.calendars[TASKS_KEY];
+		if (existing && existing.color !== "") return existing;
+		const created: CalendarSettings = { color: existing?.color || this.nextPaletteColor(), show: existing?.show !== false };
+		this.plugin.settings.calendars[TASKS_KEY] = created;
 		return created;
 	}
 
@@ -954,9 +994,20 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Tasks ---------------- */
 
-	/** One card for how vault tasks are read and placed. */
+	/**
+	 * One card for how vault tasks are read and placed.
+	 *
+	 * There is no "Show tasks" row any more (0.6.12): vault tasks ARE a calendar —
+	 * `Tasks`, listed and coloured beside the own one — so its show/hide toggle
+	 * sits with every other calendar's, in the Own calendar card above.
+	 */
 	private renderTasks(): void {
-		const group = new SettingGroup(this.containerEl).setHeading("Tasks");
+		const group = new SettingGroup(this.containerEl).setHeading(
+			this.headingWithDesc(
+				"Tasks",
+				"Vault tasks are the “Tasks” calendar: its colour and show/hide toggle are in the Own calendar card above.",
+			),
+		);
 
 		group.addSetting((setting) =>
 			setting
@@ -989,22 +1040,6 @@ export class LamSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 							this.plugin.renderViews();
 						}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Show tasks")
-				.setDesc(
-					"Off: vault tasks are left out of both views and every lam block. " +
-						"The header's filter menu ticks the same setting.",
-				)
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.showTasks !== false).onChange(async (value) => {
-						this.plugin.settings.showTasks = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
 				),
 		);
 

@@ -11,7 +11,10 @@
  *  - a vault `.ics` file is keyed by its vault path, unchanged from earlier
  *    versions;
  *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
- *  - the own calendar is the single key `own`.
+ *  - the own calendar is the single key `own`;
+ *  - the vault's TASKS are the key `tasks` (0.6.12) — a calendar Lam only ever
+ *    reads from the notes, listed under `Lam` beside the own one so it is
+ *    shown, hidden, coloured and published like any other calendar.
  *
  * That is why the header's calendar filter (`filterSections`) can group all three
  * sources — the vault files, `Lam`, and one section per server — in settings
@@ -29,9 +32,19 @@ import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } fr
 
 /** Marks a `data.json` key as belonging to a CalDAV collection. */
 export const CALDAV_PREFIX = "caldav:";
-
 /** The `data.json` key of Lam's own calendar — the one it writes. */
 export const OWN_KEY = "own";
+
+/**
+ * The `data.json` key of the **Tasks** calendar (0.6.12): the vault's tasks,
+ * listed as a calendar of Lam's own so they are shown, hidden, coloured and
+ * published like one. Nothing is written for it — the tasks stay in the notes —
+ * so its entry holds only a colour and a show/hide flag.
+ */
+export const TASKS_KEY = "tasks";
+
+/** What that calendar is called in the calendar list and on a row's source. */
+export const TASKS_CALENDAR_NAME = "Tasks";
 
 /** The `data.json` key of one collection on one server. */
 export function caldavKey(serverId: string, path: string): string {
@@ -109,9 +122,52 @@ export function ownSettings(stored: Record<string, CalendarSettings>): Record<st
 	return own ? { [OWN_KEY]: own } : {};
 }
 
-/** Every `calendars` entry that is NOT a `.ics` file: server calendars and the own one. */
+/** The `calendars` entry for the Tasks calendar, if it has one yet. */
+export function tasksSettings(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
+	const tasks = stored[TASKS_KEY];
+	return tasks ? { [TASKS_KEY]: tasks } : {};
+}
+
+/**
+ * True when vault tasks are shown. The Tasks calendar's own `show` flag is the
+ * one switch — the header filter menu and Settings both write it, and it
+ * defaults to shown, so a vault that never touched it still sees its tasks.
+ */
+export function tasksShown(stored: Record<string, CalendarSettings>): boolean {
+	return stored[TASKS_KEY]?.show !== false;
+}
+
+/** The Tasks calendar's colour, or the palette's second when it has none yet. */
+export function tasksColor(stored: Record<string, CalendarSettings>): string {
+	return stored[TASKS_KEY]?.color || paletteColor(1);
+}
+
+/**
+ * `calendars` with the Tasks calendar's entry, migrating the pre-0.6.12
+ * `showTasks` flag into it: that flag WAS the switch over every vault task, so
+ * `false` starts the new calendar hidden and anything else starts it shown. Once
+ * the entry exists the old flag is never read again — the calendar's own `show`
+ * is the one switch, and the entry's `color` is left empty for the plugin's own
+ * sync to fill from the palette (it is the only place that knows how many vault
+ * calendars there are).
+ *
+ * Returns a new record and whether it differs from the one passed in, so a vault
+ * that is already migrated costs no write.
+ */
+export function withTasksCalendar(
+	calendars: Record<string, CalendarSettings>,
+	showTasks: unknown,
+): { calendars: Record<string, CalendarSettings>; changed: boolean } {
+	if (calendars[TASKS_KEY]) return { calendars, changed: false };
+	return {
+		calendars: { ...calendars, [TASKS_KEY]: { color: "", show: showTasks !== false } },
+		changed: true,
+	};
+}
+
+/** Every `calendars` entry that is NOT a `.ics` file: server, own and Tasks. */
 export function nonVaultSettings(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
-	return { ...caldavSettings(stored), ...ownSettings(stored) };
+	return { ...caldavSettings(stored), ...ownSettings(stored), ...tasksSettings(stored) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,16 +272,25 @@ export function filterSections(input: {
 	}
 
 	// The own calendar is always listed: it is the one Lam writes, and settings
-	// offers it before it has a single event in it.
+	// offers it before it has a single event in it. Since 0.6.12 the vault's
+	// TASKS are a calendar under it — same colour, same show/hide flag, and no
+	// file of their own: it is a view of the notes, not a calendar Lam writes.
 	const own = input.stored[OWN_KEY];
+	const tasks = input.stored[TASKS_KEY];
 	sections.push({
 		title: OWN_SECTION_TITLE,
 		entries: [
 			{
 				key: OWN_KEY,
 				name: OWN_CALENDAR_NAME,
-				color: own?.color || paletteColor(folderEntries.length + extraEntriesList.length),
+				color: own?.color || paletteColor(vaultEntries.length),
 				show: own?.show !== false,
+			},
+			{
+				key: TASKS_KEY,
+				name: TASKS_CALENDAR_NAME,
+				color: tasks?.color || paletteColor(vaultEntries.length + 1),
+				show: tasks?.show !== false,
 			},
 		],
 	});

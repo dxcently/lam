@@ -21,8 +21,14 @@
  * A tick writes the SAME `settings.calendars[key].show` flag a settings toggle
  * writes and redraws both views, so the menu and the settings page can never
  * disagree — there is one source of truth, not a second list to keep in sync.
- * Under the calendars sit a "Tasks" tick (`settings.showTasks`, the same setting
- * the Tasks settings card shows) and "Show all" / "Hide all".
+ * Under the calendars sit "Show all" / "Hide all".
+ *
+ * Since 0.6.12 the vault's TASKS are a calendar too — the `Tasks` row under
+ * `Lam`, beside the own one — so the separate "Tasks" tick is gone: the same row
+ * shows and hides them, and it carries their colour. A panel also offers "Show
+ * only …" under that section, which sets its TEMPORARY single-calendar filter
+ * (the one an opened `.ics` file sets) to that calendar — so Tasks can be shown
+ * on their own, with no events around them.
  *
  * A `Menu` closes as soon as an item is clicked (and on mobile the sheet closes
  * on every tap), so the menu is simply drawn again at the same position after
@@ -38,6 +44,7 @@ import { Menu, type MenuPositionDef } from "obsidian";
 import {
 	anyCalendarHidden,
 	filterSections,
+	OWN_SECTION_TITLE,
 	setAllCalendarsShown,
 	setCalendarShown,
 	type FilterEntry,
@@ -69,9 +76,10 @@ export function calendarFilterButton(
 	parent: HTMLElement,
 	host: LamHost,
 	override: () => FilterOverride | null,
+	showOnly?: (entry: FilterEntry) => void,
 ): HTMLButtonElement {
 	const button: HTMLButtonElement = iconButton(parent, "filter", "Calendars", () => {
-		openFilterMenu(host, positionFor(button), override);
+		openFilterMenu(host, positionFor(button), override, showOnly);
 	});
 	button.toggleClass("is-active", anyCalendarHidden(host.settings.calendars));
 	return button;
@@ -98,6 +106,7 @@ function openFilterMenu(
 	host: LamHost,
 	position: MenuPositionDef,
 	override: () => FilterOverride | null,
+	showOnly?: (entry: FilterEntry) => void,
 ): void {
 	let menu: Menu | null = null;
 
@@ -171,21 +180,22 @@ function openFilterMenu(
 						}),
 				);
 			}
-			// Between sections, and before the "Tasks" tick that follows them.
+			// "Show only" is the panel's temporary filter, which is not a saved flag:
+			// it is offered for Lam's own two calendars (the own one and Tasks),
+			// where looking at one alone is what the section is for.
+			if (showOnly && section.title === OWN_SECTION_TITLE) {
+				for (const entry of section.entries) {
+					next.addItem((item) =>
+						item.setTitle(`Show only ${entry.name}`).setIcon("filter").onClick(() => {
+							menu?.hide();
+							showOnly(entry);
+						}),
+					);
+				}
+			}
 			next.addSeparator();
 		}
 
-		next.addItem((item) =>
-			item
-				.setTitle("Tasks")
-				.setChecked(host.settings.showTasks !== false)
-				.onClick(() => {
-					void commit(() => {
-						host.settings.showTasks = host.settings.showTasks === false;
-					});
-				}),
-		);
-		next.addSeparator();
 		next.addItem((item) =>
 			item.setTitle("Show all").onClick(() => {
 				void commit(() => {

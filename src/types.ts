@@ -103,18 +103,22 @@ export interface LamData {
 	/** Collection path on that server; empty means "do not publish". */
 	publishPath: string;
 	/**
+	 * True (the default) when the publish also mirrors the vault's dated OPEN
+	 * tasks (0.6.12) into that same collection, one all-day `VEVENT` each, so a
+	 * calendar app that subscribed to Lam's calendar sees them. One-way, like the
+	 * events: ticking still happens in Obsidian.
+	 */
+	publishTasks: boolean;
+	/**
 	 * Content hash of every own event Lam itself published to
 	 * `publishServer`/`publishPath`, keyed by UID. It is the ONLY thing Lam is
 	 * ever allowed to delete from — anything else in the collection is not ours.
+	 * Since 0.6.12 it holds the published TASKS too, keyed `lam-task-…`, so the
+	 * same rule covers them: only what Lam put there is ever removed.
 	 */
 	published: Record<string, string>;
 	weekStartsMonday: boolean;
 	showDone: boolean;
-	/**
-	 * False hides every vault task from both views and from `lam` blocks — the
-	 * header filter menu's "Tasks" tick and Settings → Tasks write this one flag.
-	 */
-	showTasks: boolean;
 	overdueOnToday: boolean;
 	/**
 	 * How many days before its 📅 due date an unscheduled task is also shown

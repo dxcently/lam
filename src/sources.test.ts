@@ -13,6 +13,11 @@ import {
 	OWN_KEY,
 	setAllCalendarsShown,
 	setCalendarShown,
+	TASKS_KEY,
+	tasksColor,
+	tasksSettings,
+	tasksShown,
+	withTasksCalendar,
 } from "./sources";
 import type { CalendarEvent, CalendarSettings, CalDavServer } from "./types";
 
@@ -77,6 +82,107 @@ describe("the own calendar in the calendar list", () => {
 
 	it("has nothing to carry over before it has been seen", () => {
 		expect(ownSettings({ "Calendar/A.ics": { color: "#333333", show: true } })).toEqual({});
+	});
+});
+
+/*
+ * 0.6.12: the vault's tasks are a calendar of Lam's own — shown, hidden and
+ * coloured like one — and the old `showTasks` flag is migrated into it.
+ */
+describe("the Tasks calendar in the calendar list", () => {
+	it("is the second row under Lam, keyed `tasks`, with its own colour and flag", () => {
+		const stored = {
+			[OWN_KEY]: { color: "#111111", show: true },
+			[TASKS_KEY]: { color: "#222222", show: false },
+		};
+		const sections = filterSections({
+			calendarFolder: "Calendar",
+			extraFiles: [],
+			vaultPaths: [],
+			stored,
+			servers: [],
+		});
+		expect(sections).toHaveLength(1);
+		expect(sections[0].title).toBe("Lam");
+		expect(sections[0].entries).toEqual([
+			{ key: OWN_KEY, name: "Lam", color: "#111111", show: true },
+			{ key: TASKS_KEY, name: "Tasks", color: "#222222", show: false },
+		]);
+	});
+
+	it("is listed, shown and given a palette colour before it has any settings", () => {
+		const sections = filterSections({
+			calendarFolder: "Calendar",
+			extraFiles: [],
+			vaultPaths: ["Calendar/A.ics", "Calendar/B.ics"],
+			stored: {},
+			servers: [],
+		});
+		const lam = sections.find((section) => section.title === "Lam");
+		const tasks = lam?.entries.find((entry) => entry.key === TASKS_KEY);
+		expect(tasks).toBeDefined();
+		expect(tasks?.name).toBe("Tasks");
+		expect(tasks?.color).toBeTruthy();
+		expect(tasks?.show).toBe(true);
+		// The own calendar took the first free palette colour and Tasks the next,
+		// so the two never clash.
+		expect(lam?.entries[0].color).not.toBe(tasks?.color);
+	});
+
+	it("is shown unless its own flag says otherwise", () => {
+		expect(tasksShown({})).toBe(true);
+		expect(tasksShown({ [TASKS_KEY]: { color: "#222222", show: true } })).toBe(true);
+		expect(tasksShown({ [TASKS_KEY]: { color: "#222222", show: false } })).toBe(false);
+	});
+
+	it("carries its entry over with the other non-vault calendars, and keeps its colour", () => {
+		const stored = {
+			[OWN_KEY]: { color: "#111111", show: true },
+			[TASKS_KEY]: { color: "#222222", show: true },
+			"Calendar/A.ics": { color: "#333333", show: true },
+		};
+		expect(tasksSettings(stored)).toEqual({ [TASKS_KEY]: { color: "#222222", show: true } });
+		expect(nonVaultSettings(stored)).toEqual({
+			[OWN_KEY]: { color: "#111111", show: true },
+			[TASKS_KEY]: { color: "#222222", show: true },
+		});
+		expect(tasksColor(stored)).toBe("#222222");
+		// Before it has a colour of its own, it borrows one rather than drawing nothing.
+		expect(tasksColor({})).toBeTruthy();
+		expect(tasksSettings({})).toEqual({});
+	});
+});
+
+describe("migrating `showTasks` into the Tasks calendar (0.6.12)", () => {
+	it("starts the calendar hidden when the old flag was off", () => {
+		const migrated = withTasksCalendar({}, false);
+		expect(migrated.changed).toBe(true);
+		expect(migrated.calendars[TASKS_KEY]).toEqual({ color: "", show: false });
+		expect(tasksShown(migrated.calendars)).toBe(false);
+	});
+
+	it("starts it shown for a vault that never turned tasks off", () => {
+		for (const stored of [undefined, null, true, "yes"]) {
+			const migrated = withTasksCalendar({}, stored);
+			expect(tasksShown(migrated.calendars)).toBe(true);
+		}
+	});
+
+	it("leaves every other calendar exactly as it was", () => {
+		const stored = { [OWN_KEY]: { color: "#111111", show: false } };
+		const migrated = withTasksCalendar(stored, true);
+		expect(migrated.calendars[OWN_KEY]).toEqual({ color: "#111111", show: false });
+		expect(migrated.calendars[TASKS_KEY]).toBeDefined();
+		// The record passed in is never modified.
+		expect(stored).toEqual({ [OWN_KEY]: { color: "#111111", show: false } });
+	});
+
+	it("migrates once: a calendar that already exists keeps its own flag", () => {
+		const stored = { [TASKS_KEY]: { color: "#222222", show: true } };
+		const migrated = withTasksCalendar(stored, false);
+		expect(migrated.changed).toBe(false);
+		expect(migrated.calendars).toBe(stored);
+		expect(tasksShown(migrated.calendars)).toBe(true);
 	});
 });
 
@@ -192,6 +298,7 @@ describe("filterSections", () => {
 			[caldavKey("server-2", "/khoa/todo/")]: { color: "#e0a93d", show: true, name: "Todo" },
 			"Calendar/Work.ics": { color: "#e0533d", show: false },
 			OWN_KEY: { color: "#27a8b5", show: true },
+			TASKS_KEY: { color: "#d95fa0", show: true },
 		};
 	}
 
@@ -223,7 +330,9 @@ describe("filterSections", () => {
 			// The folder's .ics files, in file order, then the additional files in
 			// the order they were chosen.
 			["Personal", "Work", "Holidays"],
-			["Lam"],
+			// The Lam section holds TWO calendars since 0.6.12: the own one, then
+			// the vault's tasks.
+			["Lam", "Tasks"],
 			// Each server's calendars by name.
 			["Family", "Work"],
 			["Todo"],
@@ -236,6 +345,7 @@ describe("filterSections", () => {
 			"Calendar/Work.ics",
 			"Elsewhere/Holidays.ics",
 			OWN_KEY,
+			TASKS_KEY,
 			caldavKey("server-1", "/khoa/family/"),
 			caldavKey("server-1", "/khoa/work/"),
 			caldavKey("server-2", "/khoa/todo/"),
