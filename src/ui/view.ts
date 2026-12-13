@@ -33,7 +33,13 @@ import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilte
 import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
-import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
+import {
+	MARK_SLOTS,
+	MARKER_STYLE_CLASSES,
+	dayMarkPlan,
+	markerColor,
+	markerStyleClass,
+} from "../marks";
 import { EventIndex, daySlice, eventTimeRange, timedItems, type DaySlice } from "../model";
 import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
@@ -45,6 +51,7 @@ import type {
 	CalendarEvent,
 	EventSeed,
 	LamData,
+	MarkerStyle,
 	TaskInstance,
 	TaskStatus,
 	TaskStatusType,
@@ -1030,6 +1037,13 @@ export function renderDayChips(
 	}
 }
 
+/** The one marker-style class a root (or a title line) wears: a style replaces
+ *  the last, so a change of setting cannot leave two of them on the element. */
+function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): void {
+	const styleClass = markerStyleClass(style);
+	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
+}
+
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
@@ -1142,7 +1156,7 @@ class EventModal extends Modal {
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
 		const line = el(titleEl, "div", "lam-modal-titleline");
-		line.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		applyMarkerStyle(line, this.host.settings.markerStyle);
 		const marker = el(line, "span", "lam-modal-marker");
 		const color = markerColor(this.event.color);
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
@@ -1438,7 +1452,7 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
-		root.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		applyMarkerStyle(root, this.host.settings.markerStyle);
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());

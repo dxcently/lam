@@ -28,11 +28,30 @@ export function markRowWidth(slots: number = MARK_SLOTS, gap: number = MARK_GAP)
 	return slots * MARK_SIZE + Math.max(0, slots - 1) * gap;
 }
 
+export const MARKERS_DOTS_CLASS = "lam-markers-dots";
+
 export const MARKERS_SQUARES_CLASS = "lam-markers-squares";
 
-/** True when the "Marker style" setting draws marks as squares rather than dots. */
-export function squareMarkers(style: MarkerStyle | undefined): boolean {
-	return style === "squares";
+export const MARKERS_SQUIRCLES_CLASS = "lam-markers-squircles";
+
+/** Every class the "Marker style" setting can put on a view's root. */
+export const MARKER_STYLE_CLASSES: readonly string[] = [
+	MARKERS_DOTS_CLASS,
+	MARKERS_SQUARES_CLASS,
+	MARKERS_SQUIRCLES_CLASS,
+];
+
+/** The one root class a view (or a popup's title line) wears for the setting. */
+export function markerStyleClass(style: MarkerStyle | undefined): string {
+	if (style === "squares") return MARKERS_SQUARES_CLASS;
+	if (style === "squircles") return MARKERS_SQUIRCLES_CLASS;
+	return MARKERS_DOTS_CLASS;
+}
+
+/** A stored "Marker style" as a usable one: a value this version does not know
+ *  (or one that is missing) is dots. */
+export function readMarkerStyle(raw: unknown): MarkerStyle {
+	return raw === "squares" || raw === "squircles" ? raw : "dots";
 }
 
 export function markerColor(color: string | null | undefined): string {
@@ -49,11 +68,12 @@ export function markerColor(color: string | null | undefined): string {
 	}
 }
 
-export function dayMarkPlan(eventCount: number, taskCount: number, slots: number = MARK_SLOTS): DayMarkPlan {
+export function dayMarkPlan(eventCount: number, taskCount: number, cap: number = MARK_SLOTS): DayMarkPlan {
 	const events = Math.max(0, Math.trunc(eventCount));
 	const tasks = Math.max(0, Math.trunc(taskCount));
+	const slots = Math.max(1, Math.trunc(cap) || MARK_SLOTS);
 	if (events + tasks <= slots) return { events, tasks, more: false };
-	const drawn = Math.max(0, slots - 1);
+	const drawn = slots - 1;
 	const eventMarks = Math.min(events, drawn);
 	return { events: eventMarks, tasks: Math.min(tasks, drawn - eventMarks), more: true };
 }

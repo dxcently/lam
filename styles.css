@@ -595,11 +595,21 @@
 	background: var(--text-faint);
 }
 
+/* Three corner shapes, one per "Marker style": dots are round by default, and
+   these two replace the radius everywhere a mark is drawn. Squircles are the
+   squares with their corners rounded, hollow rings keeping their outline. */
 .lam-root.lam-markers-squares .lam-dot,
 .lam-root.lam-markers-squares .lam-mini-dot,
 .lam-root.lam-markers-squares .lam-ring,
 .lam-root.lam-markers-squares .lam-mini-ring {
 	border-radius: 0;
+}
+
+.lam-root.lam-markers-squircles .lam-dot,
+.lam-root.lam-markers-squircles .lam-mini-dot,
+.lam-root.lam-markers-squircles .lam-ring,
+.lam-root.lam-markers-squircles .lam-mini-ring {
+	border-radius: 30%;
 }
 
 .lam-root.is-narrow .lam-cell-head,
@@ -1810,6 +1820,10 @@
 
 .lam-markers-squares .lam-modal-marker {
 	border-radius: 0;
+}
+
+.lam-markers-squircles .lam-modal-marker {
+	border-radius: 30%;
 }
 
 .lam-modal-title {

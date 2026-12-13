@@ -4,12 +4,16 @@ import {
 	MARK_GAP_TIGHT,
 	MARK_SIZE,
 	MARK_SLOTS,
+	MARKERS_DOTS_CLASS,
 	MARKERS_SQUARES_CLASS,
+	MARKERS_SQUIRCLES_CLASS,
+	MARKER_STYLE_CLASSES,
 	SMALL_MARK_SLOTS,
 	dayMarkPlan,
 	markRowWidth,
 	markerColor,
-	squareMarkers,
+	markerStyleClass,
+	readMarkerStyle,
 } from "./marks";
 
 describe("markRowWidth", () => {
@@ -85,18 +89,41 @@ describe("dayMarkPlan", () => {
 	});
 });
 
-describe("squareMarkers", () => {
-	it("squares the marks only for the Squares setting", () => {
-		expect(squareMarkers("squares")).toBe(true);
-		expect(squareMarkers("dots")).toBe(false);
+describe("markerStyleClass", () => {
+	it("names one root class per style, and squares and squircles differ", () => {
+		expect(markerStyleClass("dots")).toBe(MARKERS_DOTS_CLASS);
+		expect(markerStyleClass("squares")).toBe(MARKERS_SQUARES_CLASS);
+		expect(markerStyleClass("squircles")).toBe(MARKERS_SQUIRCLES_CLASS);
+		expect(MARKERS_DOTS_CLASS).toBe("lam-markers-dots");
+		expect(MARKERS_SQUARES_CLASS).toBe("lam-markers-squares");
+		expect(MARKERS_SQUIRCLES_CLASS).toBe("lam-markers-squircles");
 	});
 
 	it("rounds them for a missing setting — dots are the default", () => {
-		expect(squareMarkers(undefined)).toBe(false);
+		expect(markerStyleClass(undefined)).toBe(MARKERS_DOTS_CLASS);
 	});
 
-	it("names the one class a view root and the popup's shell both wear", () => {
-		expect(MARKERS_SQUARES_CLASS).toBe("lam-markers-squares");
+	it("lists every class a root may wear, so one style replaces the last", () => {
+		expect(MARKER_STYLE_CLASSES).toEqual([MARKERS_DOTS_CLASS, MARKERS_SQUARES_CLASS, MARKERS_SQUIRCLES_CLASS]);
+		const named = (["dots", "squares", "squircles"] as const).map((style) => markerStyleClass(style));
+		expect(new Set(named).size).toBe(3);
+		for (const cls of named) expect(MARKER_STYLE_CLASSES).toContain(cls);
+	});
+});
+
+describe("readMarkerStyle", () => {
+	it("keeps every style this version draws", () => {
+		expect(readMarkerStyle("dots")).toBe("dots");
+		expect(readMarkerStyle("squares")).toBe("squares");
+		expect(readMarkerStyle("squircles")).toBe("squircles");
+	});
+
+	it("falls back to dots for a missing or unknown stored value", () => {
+		expect(readMarkerStyle(undefined)).toBe("dots");
+		expect(readMarkerStyle(null)).toBe("dots");
+		expect(readMarkerStyle("")).toBe("dots");
+		expect(readMarkerStyle("triangles")).toBe("dots");
+		expect(readMarkerStyle(3)).toBe("dots");
 	});
 });
 

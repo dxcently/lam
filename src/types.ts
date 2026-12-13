@@ -38,7 +38,7 @@ export interface CalDavCacheEntry {
 	events: IcsOccurrence[];
 }
 
-export type MarkerStyle = "dots" | "squares";
+export type MarkerStyle = "dots" | "squares" | "squircles";
 
 /** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {

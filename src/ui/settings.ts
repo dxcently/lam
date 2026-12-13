@@ -22,6 +22,7 @@ import {
 } from "../icsFiles";
 import { weekdayName } from "../dates";
 import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "../model";
+import { readMarkerStyle } from "../marks";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "../main";
@@ -878,9 +879,10 @@ export class LamSettingTab extends PluginSettingTab {
 					dropdown
 						.addOption("dots", "Dots")
 						.addOption("squares", "Squares")
+						.addOption("squircles", "Squircles")
 						.setValue(this.plugin.settings.markerStyle)
 						.onChange(async (value) => {
-							this.plugin.settings.markerStyle = value === "squares" ? "squares" : "dots";
+							this.plugin.settings.markerStyle = readMarkerStyle(value);
 							await this.plugin.saveSettings();
 							this.plugin.renderViews();
 						}),
