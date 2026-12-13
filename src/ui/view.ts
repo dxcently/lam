@@ -761,9 +761,9 @@ function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = 
 	}
 }
 
+/** The dot and the word are one span, so the dot cannot take a different colour. */
 function todaySuffix(parent: HTMLElement): void {
-	const suffix = el(parent, "span", "lam-heading-away", dayHeadingSeparator());
-	el(suffix, "span", "lam-heading-today", "Today");
+	el(parent, "span", "lam-heading-today", `${dayHeadingSeparator()}Today`);
 }
 
 export function renderHighPrioritySection(
