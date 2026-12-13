@@ -106,14 +106,16 @@ filter menu's **Refresh** runs one by hand.
 Both views share one parsed index, so they always agree about a day.
 
 - **Sidebar** — a month grid, the selected day's agenda, and **Upcoming**. Tap a
-  day to change the agenda; it never opens the panel. Its rows wear a 3px colour
-  edge down their left side in their calendar's colour instead of their calendar's
-  name (a task's edge is the Tasks calendar's colour): the sidebar is narrow, and
-  an edge costs the title no room.
+  day to change the agenda; it never opens the panel.
 - **Panel** — Year (twelve mini-months), Month (a grid plus the selected day's
   list), Week and Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom), and
-  Agenda (a run of days, one row per item). Rows here keep the calendar's name,
-  coloured, and get no edge.
+  Agenda (a run of days, one row per item).
+
+Every list row — either view, the Agenda's High priority section, a search
+result, a `lam` block — wears a 3px colour edge down its left side in its
+calendar's colour instead of its calendar's name (a task's edge is the Tasks
+calendar's colour); a task row still names the note it lives in. The grids'
+chips and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
@@ -176,10 +178,8 @@ puts both kinds on, When back to All, Open on, Done off, and every calendar
 shown.
 
 An event row's time flips that event's own done mark — Lam's data, never written
-to a calendar, so a read-only file can be marked too — and in the panel its
-calendar's name does the same. In the sidebar the name is replaced by the row's
-colour edge, so the time is the control there. A task's checkbox is its status;
-right-clicking it (or a long press) offers every status you defined.
+to a calendar, so a read-only file can be marked too. A task's checkbox is its
+status; right-clicking it (or a long press) offers every status you defined.
 
 ### Passed events
 
