@@ -36,7 +36,7 @@
  * `agenda.ts`. The Week/Day grids, Month and Year are untouched by any of it.
  */
 
-import { ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
+import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
 	formatTime,
@@ -233,6 +233,27 @@ const LONG_PRESS_MS = 500;
 
 /** How far a finger may drift before a long press is cancelled (px). */
 const LONG_PRESS_SLOP = 10;
+
+/**
+ * The icon the header's **Today** button asks for: lucide's `calendar-1`, the
+ * calendar with a `1` on it (0.6.10) — a clearer "back to today" than a bare
+ * calendar. Obsidian ships the lucide set it ships, so the id is checked against
+ * `getIconIds()` first: a build that does not know `calendar-1` would draw an
+ * EMPTY button for it, so it falls back to plain `calendar` instead.
+ *
+ * Icon ids are reported with their set's prefix (`lucide-calendar-1`), which is
+ * why the check is not simply `includes("calendar-1")`.
+ */
+export function todayIcon(): string {
+	let ids: string[] = [];
+	try {
+		ids = getIconIds();
+	} catch {
+		// An environment without the icon registry: the long-standing name.
+		return "calendar";
+	}
+	return ids.includes("lucide-calendar-1") ? "calendar-1" : "calendar";
+}
 
 /**
  * An icon button in Obsidian's own icon style (`clickable-icon`). Deliberately
