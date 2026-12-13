@@ -884,17 +884,25 @@ themes like the rest of the header.
 ### Event details
 
 Tapping an event anywhere — a month chip, an agenda row, a Week/Day block, the
-all-day strip — opens an Obsidian **modal**: the calendar's colour square and the
-title,
-**When**, **Where** (when there is one), the calendar, then the description as
-plain text clamped to six lines with a **Show more** / **Show less** toggle. It
-closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the
-system back button.
+all-day strip — opens an Obsidian **modal**. Since **0.6.15** the calendar's
+colour dot and the event's **title** are in the modal's own title bar, on the line
+the close `×` sits on, wrapping to at most two lines with an ellipsis, and the body
+starts with what the modal is for: **When**, **Where** (when there is one) and the
+**Calendar**, as a two-column grid — labels in `--text-muted` at a fixed width,
+values aligned beside them, one `--size-4-2` gap between rows — then the
+description as plain text clamped to six lines, with **Show more** / **Show less**
+as an underlined `--text-muted` text link under it (a link, not a bar) that only
+appears when there really is more. It closes with Obsidian's own `×`, with Esc,
+with a tap outside it, or with the system back button, and it keeps Obsidian's own
+modal padding, so nothing touches its edges.
 
 An event Lam can change — one on the **own calendar**, or on a **server calendar
-that granted write** — also lists its linked notes as links and carries **Edit**
-and **Delete** buttons (or **Edit series** / **Delete series** for a recurring
-server event). Everything else ends with a faint line saying it is read-only.
+that granted write** — also lists its linked notes as links and, under a faint
+line saying where a change goes, ends with Obsidian's standard
+`modal-button-container`: **Edit** as the call to action (the `mod-cta`) and
+**Delete** in the warning style (`mod-warning`), right-aligned, wrapping on a
+narrow modal. A recurring server event says **Edit series** / **Delete series**
+instead. Everything else ends with a faint line saying it is read-only.
 
 Since **0.6.13** every event that is not cancelled also offers **Mark done** /
 **Mark not done**, beside Edit and Delete where those exist and on its own for a

@@ -2238,51 +2238,80 @@
 
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
-   surface is the only background, and the body scrolls when it has to. */
+   surface is the only background, and the body scrolls when it has to. The
+   PADDING is Obsidian's too (0.6.15): this class never adds one, so the content
+   sits exactly where a native modal's content sits and never touches an edge. */
 .lam-modal {
 	max-height: 70vh;
 	overflow-y: auto;
 	user-select: text;
 }
 
-.lam-modal-head {
+/* The title bar (0.6.15): the calendar's colour dot and the event's title go in
+   Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
+   body, so the body starts with When / Where / Calendar. Room is left at the end
+   for the ✕, which the theme pins to the modal's corner. */
+.lam-modal-titlebar {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2);
-	margin-bottom: var(--size-4-1);
+	padding-inline-end: var(--size-4-6, 28px);
 }
 
 /* The calendar's dot, aligned with the first line of the title. */
-.lam-modal-head .lam-dot {
+.lam-modal-titlebar .lam-dot {
+	flex: 0 0 auto;
 	width: 8px;
 	height: 8px;
 	margin-top: 0.5em;
 }
 
+/* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
+   sentence, and a modal should not open on a paragraph of one. */
 .lam-modal-title {
+	display: -webkit-box;
 	flex: 1 1 auto;
 	min-width: 0;
+	overflow: hidden;
 	color: var(--text-normal);
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-semibold);
 	white-space: normal;
 	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 
+/* A cancelled or tentative event says so beside its title, faintly — the body's
+   old title block used to carry the word. */
+.lam-modal-flag {
+	flex: 0 0 auto;
+	margin-top: 0.15em;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+
+/* One row of the When / Where / Calendar (and Notes) grid (0.6.15): the label in
+   a fixed column, `--text-muted`, and the value aligned beside it — two columns,
+   one width, so every value in the modal starts at the same x. The gap between
+   rows is `--size-4-2`. */
 .lam-modal-row {
-	display: flex;
-	gap: var(--size-4-1);
-	padding: 1px 0;
+	display: grid;
+	grid-template-columns: var(--lam-modal-label-w, 56px) minmax(0, 1fr);
+	column-gap: var(--size-4-2);
+	align-items: baseline;
 	font-size: var(--font-ui-small);
 }
 
+.lam-modal-row + .lam-modal-row,
+.lam-modal-desc + .lam-modal-row {
+	margin-top: var(--size-4-2);
+}
+
 .lam-modal-label {
-	flex: 0 0 56px;
 	color: var(--text-muted);
 }
 
 .lam-modal-value {
-	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -2308,26 +2337,40 @@
 	-webkit-line-clamp: unset;
 }
 
-/* "Show more" / "Show less" is a link, not a button: accent text, no box. */
+/* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
+   `--text-muted` text, no box of its own, left-aligned under the description it
+   belongs to. */
 .lam-modal-toggle {
+	display: block;
+	width: fit-content;
 	height: auto;
 	margin-top: var(--size-4-1);
 	padding: 0;
 	border: 0;
+	border-radius: 0;
 	background: none;
 	box-shadow: none;
-	color: var(--text-accent);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	text-align: left;
+	text-decoration: underline;
+	text-underline-offset: 2px;
 	cursor: pointer;
 }
 
-.lam-modal-toggle:hover {
+.lam-modal-toggle:hover,
+.lam-modal-toggle:focus {
 	background: none;
+	color: var(--text-normal);
 	text-decoration: underline;
+	box-shadow: none;
 }
 
+/* Where a change goes (or why there is nothing to change): a faint note in the
+   footer, above the buttons, one `--size-4-3` above them (0.6.15). */
 .lam-modal-hint {
-	margin-top: var(--size-4-3);
+	margin-top: var(--size-4-4);
+	margin-bottom: var(--size-4-3);
 	padding-top: var(--size-4-1);
 	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-faint);
@@ -2544,31 +2587,12 @@ textarea.lam-input {
 	border-bottom-color: var(--interactive-accent);
 }
 
-.lam-modal-actions {
-	display: flex;
-	gap: var(--size-4-2);
-	margin-top: var(--size-4-2);
-}
-
-.lam-modal-action {
-	height: auto;
-	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px solid var(--background-modifier-border);
-	background: none;
-	box-shadow: none;
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	cursor: pointer;
-}
-
-.lam-modal-action:hover {
-	border-color: var(--interactive-accent);
-	background: none;
-}
-
-.lam-modal-danger:hover {
-	border-color: var(--text-error);
-	color: var(--text-error);
+/* The modal's buttons are Obsidian's own `modal-button-container` — a
+   right-aligned row, the theme's gaps and padding, wrapping when the modal is
+   narrow — and its own `.mod-cta` / `.mod-warning` styles (0.6.15). Nothing of
+   ours may paint them: no pill, no border, no height of our own. */
+.lam-modal-buttons {
+	margin-top: 0;
 }
 
 .lam-modal-notes {

@@ -1256,10 +1256,16 @@ export function renderDayMarks(
  * closed by Esc, a tap outside it, or the system back button — all chrome we no
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
- * Everything in it is read-only text: the calendar colour and the title, when
- * and where, the calendar, then the description clamped to six lines
- * (`-webkit-line-clamp` in styles.css) with a "Show more" / "Show less" toggle
- * that only appears when there really is more. The body scrolls when it has to.
+ * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
+ * colour dot and the event's TITLE are in the modal's own title bar
+ * (`Modal.titleEl`), on the line with the close `×` and wrapping to at most two
+ * lines with an ellipsis — so the body no longer opens with a title block of its
+ * own and starts with what the modal is FOR: When, Where, Calendar. Those are one
+ * two-column grid — labels in `--text-muted` at a fixed width, values aligned
+ * beside them, one `--size-4-2` gap between rows — then the description clamped
+ * to six lines (`-webkit-line-clamp` in styles.css) with a "Show more" /
+ * "Show less" text link that only appears when there really is more. The body
+ * scrolls when it has to, inside Obsidian's own modal padding.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
@@ -1274,6 +1280,11 @@ export function renderDayMarks(
  * **Mark not done**, read-only ones included and beside Edit/Delete where those
  * exist: the mark is Lam's own data, so "read-only" (a file Lam never writes) is
  * still not "nothing you can do with it".
+ *
+ * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
+ * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
+ * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
+ * them. The faint line above them says where a change would go.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1287,16 +1298,13 @@ class EventModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { contentEl, titleEl } = this;
-		// The title is drawn below, beside the calendar's own colour dot.
-		titleEl.remove();
+		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 
-		const head = el(contentEl, "div", "lam-modal-head");
-		const dot = el(head, "span", "lam-dot");
-		dot.style.backgroundColor = this.event.color;
-		el(head, "span", "lam-modal-title", this.event.title);
+		this.renderTitleBar();
 
+		// The body opens with what the modal is FOR (0.6.15): the title lives in the
+		// title bar above, so When is the first thing here.
 		const rows: [string, string][] = [];
 		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
 		if (this.event.location) rows.push(["Where", this.event.location]);
@@ -1314,29 +1322,46 @@ class EventModal extends Modal {
 
 		const own = this.event.source === "own";
 		const writable = own || (this.event.source === "caldav" && this.writable());
-
 		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
+		const override = this.event.source === "caldav" && this.event.recurrenceOverride === true;
 
-		if (this.event.source === "caldav" && this.event.recurrenceOverride === true) {
-			el(
-				contentEl,
-				"div",
-				"lam-modal-hint",
-				"One occurrence changed on its own · read-only here",
-			);
-			if (!cancelled) this.renderDoneAction(el(contentEl, "div", "lam-modal-actions"));
-		} else if (own) {
-			el(contentEl, "div", "lam-modal-hint", "Lam's own calendar · stored in the vault");
-			this.renderActions(contentEl, cancelled);
+		// What the footer says, and which buttons follow it: an event Lam may change
+		// gets Edit and Delete; anything else can still be marked done (Lam's own
+		// data, 0.6.13); a cancelled one has nothing left to do.
+		let hint: string;
+		let editable = false;
+		if (override) hint = "One occurrence changed on its own · read-only here";
+		else if (own) {
+			hint = "Lam's own calendar · stored in the vault";
+			editable = true;
 		} else if (writable) {
-			el(contentEl, "div", "lam-modal-hint", "On the server · changes are written back to it");
-			this.renderActions(contentEl, cancelled);
-		} else {
-			el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
-			// Read-only means Lam will not change the EVENT. Marking it done is Lam's
-			// own business, so the button is here for a file calendar too (0.6.13).
-			if (!cancelled) this.renderDoneAction(el(contentEl, "div", "lam-modal-actions"));
-		}
+			hint = "On the server · changes are written back to it";
+			editable = true;
+		} else hint = "Read-only · Lam does not edit events";
+
+		el(contentEl, "div", "lam-modal-hint", hint);
+		if (cancelled && !editable) return;
+		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
+		if (editable) this.renderActions(buttons, cancelled);
+		else this.renderDoneAction(buttons);
+	}
+
+	/**
+	 * The calendar's colour dot and the event's title, in the modal's OWN title bar
+	 * (0.6.15) — the line the close `×` sits on. Two lines at most, with an
+	 * ellipsis: an event title can be a sentence, and a modal should not open on a
+	 * paragraph. A cancelled or tentative event says so here too, faintly, since
+	 * the body no longer has a title block to carry the word.
+	 */
+	private renderTitleBar(): void {
+		const titleEl = this.titleEl;
+		titleEl.empty();
+		titleEl.addClass("lam-modal-titlebar");
+		const dot = el(titleEl, "span", "lam-dot");
+		dot.style.backgroundColor = this.event.color;
+		el(titleEl, "span", "lam-modal-title", this.event.title);
+		const status = this.event.status ?? "confirmed";
+		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
 	}
 
 	/** True when this event's server calendar granted Lam write at the last read. */
@@ -1384,13 +1409,13 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * **Mark done** / **Mark not done** (0.6.13), in the actions row where the row
-	 * exists and in one of its own where it does not. A cancelled event has none:
-	 * there is nothing left to do.
+	 * **Mark done** / **Mark not done** (0.6.13), a native Obsidian button in the
+	 * modal's button row (0.6.15 dropped its bespoke styling). A cancelled event
+	 * never gets one: there is nothing left to do.
 	 */
 	private renderDoneAction(actions: HTMLElement): void {
 		const done = this.host.isEventDone(this.event);
-		const button = el(actions, "button", "lam-modal-action", done ? "Mark not done" : "Mark done");
+		const button = el(actions, "button", "", done ? "Mark not done" : "Mark done");
 		button.type = "button";
 		button.addEventListener("click", () => {
 			this.close();
@@ -1398,23 +1423,27 @@ class EventModal extends Modal {
 		});
 	}
 
-	private renderActions(parent: HTMLElement, cancelled = false): void {
+	/**
+	 * The buttons of an event Lam may change: **Mark done** (unless it is
+	 * cancelled), then **Edit** — the call to action, since it is the one that
+	 * changes the event — and **Delete**, in the theme's warning style.
+	 */
+	private renderActions(actions: HTMLElement, cancelled = false): void {
 		// Only a server series gets the "series" wording: a deleting an own event
 		// file already removes the whole event, and its form refuses an RRULE.
 		const series = this.event.source === "caldav" && this.event.recurring === true;
 		const own = this.event.source === "own";
 		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;
 
-		const actions = el(parent, "div", "lam-modal-actions");
 		if (!cancelled) this.renderDoneAction(actions);
-		const edit = el(actions, "button", "lam-modal-action", series ? "Edit series" : "Edit");
+		const edit = el(actions, "button", "mod-cta", series ? "Edit series" : "Edit");
 		edit.type = "button";
 		edit.addEventListener("click", () => {
 			this.close();
 			this.host.editEvent(this.event);
 		});
 
-		const remove = el(actions, "button", "lam-modal-action lam-modal-danger", series ? "Delete series" : "Delete");
+		const remove = el(actions, "button", "mod-warning", series ? "Delete series" : "Delete");
 		remove.type = "button";
 		remove.addEventListener("click", () => {
 			this.close();
