@@ -994,8 +994,13 @@ class EventModal extends Modal {
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
-		if (this.event.description.trim() !== "") this.renderDescription(rows);
-		this.renderToggle(rows);
+		if (this.event.description.trim() !== "") {
+			// One grid row for the description and its link: the gap between them is
+			// the block's own 2px, never the grid's row gap.
+			const block = el(rows, "div", "lam-modal-descblock");
+			this.renderDescription(block);
+			this.renderToggle(block);
+		}
 		this.renderSource(rows);
 
 		const notes = this.event.notes ?? [];

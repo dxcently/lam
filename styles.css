@@ -1868,9 +1868,16 @@
 	overflow-wrap: anywhere;
 }
 
+/* The description and its link, 2px apart — no grid row gap between them. */
+.lam-modal-descblock {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	grid-column: 1 / -1;
+}
+
 .lam-modal-desc {
 	display: -webkit-box;
-	grid-column: 1 / -1;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 6;
@@ -1924,10 +1931,9 @@
 
 .lam-modal-toggle {
 	display: block;
-	grid-column: 1 / -1;
 	width: fit-content;
 	height: auto;
-	margin-top: 0;
+	margin: 0;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
