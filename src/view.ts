@@ -37,6 +37,12 @@
  * Since 0.6.11 a source too wide to be a stamp on the title's line gets a second
  * line of its own under the title — one rule for every list row, decided by the
  * pure `rows.ts` and laid out by styles.css.
+ *
+ * Since 0.6.12 the vault's tasks are a CALENDAR — `Tasks`, beside the own one
+ * (`sources.ts`) — so every surface here that marks a task as belonging to one
+ * draws it in that calendar's colour: the outline under a day number, the box in
+ * a chip, and the note's name on a list row. That entry's `show` flag is the one
+ * switch over whether any task is drawn at all.
  */
 
 import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";

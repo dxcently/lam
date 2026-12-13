@@ -60,7 +60,9 @@
  *
  * Every other calendar stays read-only: the exported `.ics` files and every
  * collection Lam may not write are only ever read. Optionally the own folder is
- * mirrored one-way to one CalDAV collection (`publish.ts`).
+ * mirrored one-way to one CalDAV collection (`publish.ts`) — and, since 0.6.12,
+ * the vault's dated OPEN tasks with it, one all-day `VEVENT` each
+ * (`publishTasks.ts`). A published task is never read back as an event.
  *
  * data.json holds settings, the cached server occurrences and the published-event
  * hashes — never a password. Each password lives in Obsidian's secret storage;

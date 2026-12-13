@@ -89,9 +89,10 @@ export interface LamData {
 	 */
 	ownCalendarFolder: string;
 	/**
-	 * Per-calendar settings for ALL THREE sources — vault paths for `.ics`
-	 * files, `caldav:<server id>:<collection path>` for server calendars, and
-	 * the one own calendar under the key `own`.
+	 * Per-calendar settings for every calendar Lam lists — vault paths for `.ics`
+	 * files, `caldav:<server id>:<collection path>` for server calendars, the one
+	 * own calendar under the key `own`, and the vault's tasks under `tasks`
+	 * (0.6.12 — a calendar Lam only ever reads from the notes).
 	 */
 	calendars: Record<string, CalendarSettings>;
 	/** CalDAV servers; empty (the default) means no network requests at all. */
