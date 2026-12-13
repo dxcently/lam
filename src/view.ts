@@ -48,6 +48,7 @@
 import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
+	dayOfYear,
 	formatTime,
 	isValidYmd,
 	longDayLabel,
@@ -944,10 +945,11 @@ export function dayHeadingNotes(
 	firstShownWeek = false,
 	lead = "",
 ): void {
-	const { showWeekNumbers, weekStart } = host.settings;
+	const { showWeekNumbers, showDayNumbers, weekStart } = host.settings;
 	if (showWeekNumbers && (firstShownWeek || weekday(day) === weekStart)) {
 		el(parent, "span", "lam-heading-note", `${lead}· W${weekNumber(day, weekStart)}`);
 	}
+	if (showDayNumbers) el(parent, "span", "lam-heading-note", `${lead}· day ${dayOfYear(day)}`);
 }
 
 /**

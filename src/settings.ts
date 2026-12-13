@@ -98,6 +98,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	hourHeight: HOUR_HEIGHT_DEFAULT,
 	/** 0.6.14: off until asked for — the grids stay as clean as they were. */
 	showWeekNumbers: false,
+	/** 0.6.14: off by default too — a heading says the date, not the day count. */
+	showDayNumbers: false,
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
@@ -1202,6 +1204,23 @@ export class LamSettingTab extends PluginSettingTab {
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.showWeekNumbers).onChange(async (value) => {
 						this.plugin.settings.showWeekNumbers = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Show day numbers")
+				.setDesc(
+					"The day of the year (1–366) after the date: in the day headings of " +
+						"the lists and in the Day view's own label. The events and tasks " +
+						"under it are unchanged.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.showDayNumbers).onChange(async (value) => {
+						this.plugin.settings.showDayNumbers = value;
 						await this.plugin.saveSettings();
 						this.plugin.renderViews();
 					}),

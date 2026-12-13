@@ -166,6 +166,12 @@ export interface LamData {
 	 */
 	showWeekNumbers: boolean;
 	/**
+	 * "Show day numbers" (0.6.14), off by default: the day of the year (1–366)
+	 * appended to the day headings in the lists and to the Day view's header
+	 * ("· day 347"), faint. The event and task rows below are untouched.
+	 */
+	showDayNumbers: boolean;
+	/**
 	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
 	 * done events in the LISTS. The grids still draw a done event, faded.
 	 */

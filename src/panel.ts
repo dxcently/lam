@@ -69,6 +69,7 @@ import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
 	dayLabel,
+	dayOfYear,
 	firstOfMonth,
 	isValidYmd,
 	longDayLabel,
@@ -616,13 +617,17 @@ export class LamPanelView extends LamViewBase {
 	/**
 	 * The faint notes the range label carries (0.6.14), after what it says: the
 	 * week number in Week ("· W50") and the day of the year in Day ("· day 347"),
-	 * both only while their setting is on. They are spans, not part of the label's
-	 * text, so they can be `--text-faint`.
+	 * each only while its setting is on. They are spans, not part of the label's
+	 * text, so they can be `--text-faint` — and a label that has neither reads
+	 * exactly as it did before.
 	 */
 	private rangeNotes(range: HTMLElement): void {
-		const { showWeekNumbers, weekStart } = this.host.settings;
+		const { showWeekNumbers, showDayNumbers, weekStart } = this.host.settings;
 		if (this.mode === "week" && showWeekNumbers) {
 			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
+		}
+		if (this.mode === "day" && showDayNumbers) {
+			el(range, "span", "lam-heading-note", ` · day ${dayOfYear(this.focus)}`);
 		}
 	}
 
