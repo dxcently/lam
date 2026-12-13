@@ -172,6 +172,21 @@ describe("layoutDay", () => {
 		expect(placed.find((item) => item.event.uid === "c")?.columns).toBe(1);
 	});
 
+	it("gives every overlapping cluster its own index", () => {
+		const placed = layoutDay(
+			[
+				event({ uid: "a", start: `${day}T09:00`, end: `${day}T10:00` }),
+				event({ uid: "b", start: `${day}T09:30`, end: `${day}T11:00` }),
+				event({ uid: "c", start: `${day}T12:00`, end: `${day}T13:00` }),
+			],
+			day,
+		);
+		const byUid = (uid: string): number | undefined =>
+			placed.find((item) => item.event.uid === uid)?.cluster;
+		expect(byUid("a")).toBe(byUid("b"));
+		expect(byUid("c")).not.toBe(byUid("a"));
+	});
+
 	it("marks a continuation of a multi-day event", () => {
 		const placed = layoutDay(
 			[event({ uid: "a", allDay: false, start: "2026-01-04T22:00", end: "2026-01-05T03:00" })],

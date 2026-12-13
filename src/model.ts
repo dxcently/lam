@@ -191,6 +191,12 @@ export interface PlacedSegment {
 	/** Column index and column count within the overlapping cluster. */
 	column: number;
 	columns: number;
+	/**
+	 * Which overlapping cluster this event belongs to, counted from 0 down the
+	 * day. Events sharing it overlap (transitively) each other and nobody else —
+	 * what a narrow column needs to summarise a cluster as `+N`.
+	 */
+	cluster: number;
 	continuesBefore: boolean;
 	continuesAfter: boolean;
 }
@@ -198,7 +204,8 @@ export interface PlacedSegment {
 /**
  * Lay out one day's timed events so overlapping ones sit side by side.
  * Events are clustered by transitive overlap; each cluster shares a column
- * count, and every event takes the first column that is free at its start.
+ * count and an index, and every event takes the first column that is free at
+ * its start.
  */
 export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[] {
 	const segments = events
@@ -210,6 +217,7 @@ export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[]
 				end: segmentEnd(event, day),
 				column: 0,
 				columns: 1,
+				cluster: 0,
 				continuesBefore: !event.allDay && dayOf(event.start) < day,
 				continuesAfter: !event.allDay && dayOf(event.end) > day,
 			};
@@ -219,10 +227,15 @@ export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[]
 	const placed: PlacedSegment[] = [];
 	let cluster: PlacedSegment[] = [];
 	let clusterEnd = -1;
+	let clusterId = -1;
 
 	const flush = (): void => {
+		clusterId++;
 		const columns = cluster.reduce((max, item) => Math.max(max, item.column + 1), 1);
-		for (const item of cluster) item.columns = columns;
+		for (const item of cluster) {
+			item.columns = columns;
+			item.cluster = clusterId;
+		}
 		cluster = [];
 		clusterEnd = -1;
 	};
