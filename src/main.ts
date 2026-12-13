@@ -132,6 +132,7 @@ import {
 } from "./own";
 import { LamPanelView } from "./panel";
 import { publishDiff, type LocalEvent } from "./publish";
+import { isPublishedTask, taskPublishSet } from "./publishTasks";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
 import { LamSidebarView } from "./sidebar";
 import {
@@ -395,10 +396,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.detachLegacyLeaves();
 		void this.syncCalendars(true);
 		void this.refreshServers(true);
-		void this.rebuildTasks();
-		// A published own calendar is mirrored again on every load, so a device that
-		// was offline when an event was made catches up without anyone asking.
-		void this.publishOwn();
+		// The tasks are read BEFORE the first publish, and the publish waits for
+		// them: an empty task list would look like "every published task is gone"
+		// and delete the whole mirrored set (0.6.12).
+		void this.rebuildTasks().then(() => this.publishOwn());
 	}
 
 	onunload(): void {
@@ -1105,12 +1106,17 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 */
 	private buildEvents(from: string, to: string): CalendarEvent[] {
 		const out: CalendarEvent[] = [];
+		// A source may be the collection Lam publishes its own calendar to. Anything
+		// carrying a published TASK (`X-LAM-TASK`, or a `lam-task-` UID) is Lam's
+		// own mirror of a note line, never an event, so it is dropped on the way in
+		// — a task must never be shown twice (0.6.12).
 		for (const [path, file] of this.calendars) {
 			const settings = this.settings.calendars[path];
 			if (!file.calendar || settings?.show === false) continue;
 			const name = calendarName(path);
 			const color = settings?.color ?? paletteColor(0);
 			for (const occurrence of file.calendar.occurrences(from, to)) {
+				if (isPublishedTask(occurrence)) continue;
 				out.push({
 					uid: occurrence.uid,
 					title: occurrence.title,
@@ -1137,6 +1143,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 				if (!file.calendar) continue;
 				const notes = file.draft?.notes ?? [];
 				for (const occurrence of file.calendar.occurrences(from, to)) {
+					if (isPublishedTask(occurrence)) continue;
 					out.push({
 						uid: occurrence.uid,
 						title: occurrence.title,
@@ -1168,6 +1175,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			const resources = this.serverResources.get(key);
 			for (const occurrence of entry.events) {
 				if (!occursWithin(occurrence, from, to)) continue;
+				if (isPublishedTask(occurrence)) continue;
 				out.push({
 					uid: occurrence.uid,
 					title: occurrence.title,
@@ -1671,7 +1679,16 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		}, PUBLISH_DELAY_MS);
 	}
 
-	/** The own folder as the publish set: every event, its UID and its hash. */
+	/**
+	 * The publish set: every own event (the folder — the vault is the authority)
+	 * and, since 0.6.12, every dated OPEN vault task as one all-day `VEVENT`, so the
+	 * same mirror carries the tasks to the same collection (`publishTasks.ts`).
+	 *
+	 * The tasks are the ones already parsed for the views, filtered by nothing:
+	 * hiding the Tasks calendar changes what is DRAWN, never what is published.
+	 * `publishTasks` off leaves them out of the set entirely, which is what turns
+	 * them into `DELETE`s on the next round.
+	 */
 	private async localPublishSet(): Promise<{ uid: string; hash: string; body: string }[]> {
 		const out: { uid: string; hash: string; body: string }[] = [];
 		for (const path of await this.listOwnPaths()) {
@@ -1685,15 +1702,19 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			if (!draft || draft.uid === "") continue;
 			out.push({ uid: draft.uid, hash: contentHash(body), body });
 		}
+		if (this.settings.publishTasks !== false) {
+			out.push(...taskPublishSet(this.tasks, this.app.vault.getName()));
+		}
 		return out;
 	}
 
 	/**
-	 * Mirror the own folder to the configured collection. `PUT`s what is new or
-	 * changed, `DELETE`s what Lam published and no longer has, and nothing else —
-	 * see `publishDiff`. A failure changes nothing in `published`, so the next
-	 * round retries it, and the header shows the same faint "offline" note a failed
-	 * fetch does. Never a blocking error: the vault is the authority either way.
+	 * Mirror the own folder — and the tasks — to the configured collection. `PUT`s
+	 * what is new or changed, `DELETE`s what Lam published and no longer has, and
+	 * nothing else — see `publishDiff`. A failure changes nothing in `published`, so
+	 * the next round retries it, and the header shows the same faint "offline" note
+	 * a failed fetch does. Never a blocking error: the vault is the authority either
+	 * way, and Lam never reads any of it back.
 	 */
 	async publishOwn(): Promise<void> {
 		const target = this.publishTarget();
@@ -1825,8 +1846,11 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		}
 
 		this.tasks = tasks;
-		// The task list changed, so the shared index must be rebuilt on demand.
+		// The task list changed, so the shared index must be rebuilt on demand...
 		this.taskIndexCache = null;
+		// ...and so does the published set: a task ticked, re-dated or deleted is a
+		// `PUT` or a `DELETE` on the next round (debounced like any other change).
+		this.schedulePublish();
 	}
 
 	private scheduleTaskRebuild(): void {

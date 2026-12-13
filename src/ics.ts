@@ -58,6 +58,13 @@ export interface IcsOccurrence {
 	 * own (`RECURRENCE-ID`) — the exception's own VEVENT, not its master.
 	 */
 	override: boolean;
+	/**
+	 * True when the VEVENT carries `X-LAM-TASK` — one of the tasks Lam published
+	 * with its calendar (0.6.12). Kept so a published task read back is recognised
+	 * and never drawn as an event; optional because occurrences cached by an
+	 * earlier Lam carry none.
+	 */
+	lamTask?: boolean;
 }
 
 /** Safety valve: never walk more than this many instances of one event. */
@@ -94,6 +101,11 @@ function categoriesOf(event: ICAL.Event): string[] {
 		}
 	}
 	return out;
+}
+
+/** True when a VEVENT is one of the tasks Lam published with its calendar. */
+function isPublishedTaskProperty(event: ICAL.Event): boolean {
+	return event.component.getFirstProperty("x-lam-task") != null;
 }
 
 /**
@@ -163,6 +175,7 @@ function makeOccurrence(
 			status: statusOf(event),
 			recurring,
 			override,
+			lamTask: isPublishedTaskProperty(event),
 		};
 	}
 
@@ -198,6 +211,7 @@ function makeOccurrence(
 		status: statusOf(event),
 		recurring,
 		override,
+		lamTask: isPublishedTaskProperty(event),
 	};
 }
 

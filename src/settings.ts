@@ -554,6 +554,11 @@ export class LamSettingTab extends PluginSettingTab {
 	 * leaves the vault. Changing either forgets what was published — the record
 	 * belongs to the collection it was written to, and Lam does not delete
 	 * anything it cannot vouch for.
+	 *
+	 * Since 0.6.12 the same mirror carries the vault's dated open TASKS, one
+	 * all-day event each, and "Include tasks" (on by default) is the switch that
+	 * adds them. It is one-way too: a tick happens in Obsidian, never in the
+	 * calendar app, and nothing is ever read back.
 	 */
 	private renderPublish(group: SettingGroup): void {
 		const servers = this.plugin.settings.servers;
@@ -610,6 +615,23 @@ export class LamSettingTab extends PluginSettingTab {
 						this.display();
 					});
 				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Include tasks")
+				.setDesc(
+					"Also publish the vault's dated open tasks, one all-day event each, so a " +
+						"calendar app subscribed to Lam sees them. One-way: tick a task in Obsidian.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
+						this.plugin.settings.publishTasks = value;
+						await this.plugin.saveSettings();
+						// Turning it off removes what was published, so publish at once.
+						await this.plugin.publishOwn();
+					}),
+				),
 		);
 
 		group.addSetting((setting) =>

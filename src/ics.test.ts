@@ -217,6 +217,22 @@ END:VCALENDAR`;
 		expect(parseCalendarData(source("plain"), "2026-01-01", "2026-01-31")[0].status).toBe("confirmed");
 	});
 
+	it("marks a VEVENT Lam published from a task with X-LAM-TASK (0.6.12)", () => {
+		const published = (uid: string, extra: string): string => `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:${uid}
+SUMMARY:Pay rent
+DTSTART;VALUE=DATE:20260105
+${extra}
+END:VEVENT
+END:VCALENDAR`;
+		const task = parseCalendarData(published("lam-task-abc1234", "X-LAM-TASK:1"), "2026-01-01", "2026-01-31")[0];
+		expect(task.lamTask).toBe(true);
+		const event = parseCalendarData(published("rent@example.com", ""), "2026-01-01", "2026-01-31")[0];
+		expect(event.lamTask).toBe(false);
+	});
+
 	it("keeps non-recurring UTC events at their local time", () => {
 		const single = `BEGIN:VCALENDAR
 VERSION:2.0
