@@ -846,9 +846,10 @@ export function distanceSuffix(parent: HTMLElement, day: string, warningDays: nu
 
 /**
  * A day's heading: the date, with the word "Today" after it on today. No pill,
- * no background. Org-agenda-style colour (0.6.9): the date is `--color-blue` and
- * semibold, today's is `--text-accent` — the structure of a list reads before
- * its contents do (styles.css).
+ * no background. The date is `--text-accent` and semibold (0.6.10 — it was a
+ * fixed palette blue, which clashed with a theme whose accent is not blue), so a
+ * list's structure is drawn in the user's own accent and reads before its
+ * contents do; today's heading is the same accent, bold (styles.css).
  *
  * With `distance` (0.6.9), a heading that is not today also carries how far off
  * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today".
