@@ -201,6 +201,15 @@ export function dayLabel(ymd: string): string {
 	return `${WEEKDAY_NAMES[weekday(ymd)].slice(0, 3)} ${Number(ymd.slice(8, 10))}`;
 }
 
+/**
+ * e.g. `Wed 16 Dec` — a day with its month, for a surface with room for one more
+ * word than `dayLabel` and none for a year: the sidebar's Upcoming headings, and a
+ * DEADLINE's due date in an event's popup (0.6.20).
+ */
+export function compactDayLabel(ymd: string): string {
+	return `${dayLabel(ymd)} ${monthName(Number(ymd.slice(5, 7)) - 1).slice(0, 3)}`;
+}
+
 /** e.g. `Monday, 12 January 2026`. */
 export function longDayLabel(ymd: string): string {
 	return `${WEEKDAY_NAMES[weekday(ymd)]}, ${Number(ymd.slice(8, 10))} ${monthName(

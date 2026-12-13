@@ -42,6 +42,7 @@ import {
 	todayYmd,
 	weekNumber,
 	weekdayHeaders,
+	compactDayLabel,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
 import { MARK_SLOTS } from "./marks";
@@ -54,7 +55,6 @@ import {
 	VIEW_TYPE_LAM,
 	LamViewBase,
 	clickable,
-	compactDayLabel,
 	dayHasRows,
 	dayHeadingNotes,
 	distanceSuffix,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventLateLabel, eventState, eventHasPassed, isDeadline } from "./passed";
+import { eventDueRow, eventLateLabel, eventState, eventHasPassed, isDeadline, OPEN_EVENT_STATE } from "./passed";
 import type { CalendarEvent, CalendarSettings } from "./types";
 
 /** A fixed "now": Wednesday 7 January 2026, 12:00 local (the tests run in UTC). */
@@ -155,5 +155,48 @@ describe("eventLateLabel", () => {
 		expect(eventLateLabel(event({ allDay: true, start: "2026-01-04", end: "2026-01-04" }), NOW)).toBe(
 			"3 d. late",
 		);
+	});
+});
+
+describe("the popup's first row (0.6.20)", () => {
+	/** A date-only deadline: the whole of 16 December 2026. */
+	const dateOnly = { allDay: true, start: "2026-12-16", end: "2026-12-16" };
+	/** The same day, due at 23:59. */
+	const timed = { allDay: false, start: "2026-12-16T23:59", end: "2026-12-16T23:59" };
+
+	it("is `Due` and the date for an all-day deadline — never `all day`", () => {
+		const row = eventDueRow(event(dateOnly), calendars({ deadline: true }), OPEN_EVENT_STATE);
+		expect(row).toEqual({ label: "Due", value: "Wed 16 Dec" });
+	});
+
+	it("is `Due` and the date with its time for a timed deadline", () => {
+		const row = eventDueRow(event(timed), calendars({ deadline: true }), OPEN_EVENT_STATE);
+		expect(row).toEqual({ label: "Due", value: "Wed 16 Dec, 23:59" });
+	});
+
+	it("is a deadline from the UID alone, with no calendar switch on", () => {
+		const row = eventDueRow(event({ ...dateOnly, uid: "event-assignment-42@canvas" }), calendars(), OPEN_EVENT_STATE);
+		expect(row).toEqual({ label: "Due", value: "Wed 16 Dec" });
+	});
+
+	it("appends the late wording when the deadline has passed and is not done", () => {
+		const passed = eventState(event({ allDay: true, start: "2026-01-04", end: "2026-01-04" }), calendars({ deadline: true }), {}, NOW);
+		expect(eventDueRow(event({ allDay: true, start: "2026-01-04", end: "2026-01-04" }), calendars({ deadline: true }), passed)).toEqual(
+			{ label: "Due", value: "Sun 4 Jan · 3 d. late" },
+		);
+	});
+
+	it("keeps `When` for a non-deadline all-day event", () => {
+		expect(eventDueRow(event(dateOnly), calendars(), OPEN_EVENT_STATE)).toEqual({
+			label: "When",
+			value: "all day",
+		});
+		expect(
+			eventDueRow(event({ allDay: true, start: "2026-12-16", end: "2026-12-18" }), calendars(), OPEN_EVENT_STATE),
+		).toEqual({ label: "When", value: "2026-12-16 → 2026-12-18" });
+	});
+
+	it("keeps `When` and the time range for a non-deadline timed event", () => {
+		expect(eventDueRow(event(), calendars(), OPEN_EVENT_STATE)).toEqual({ label: "When", value: "09:00–10:00" });
 	});
 });

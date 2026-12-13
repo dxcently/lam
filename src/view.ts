@@ -65,7 +65,6 @@ import {
 	type WorkspaceLeaf,
 } from "obsidian";
 import {
-	dayLabel,
 	dayOfYear,
 	formatTime,
 	isValidYmd,
@@ -88,7 +87,7 @@ import type { FilterMenuView } from "./filterMenu";
 import { descriptionMarkdown } from "./description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
-import type { EventState } from "./passed";
+import { eventDueRow, type EventState } from "./passed";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "./sources";
@@ -743,11 +742,6 @@ export function formatRange(from: string, to: string): string {
 		return `${shortMonth(from)} ${dayNum(from)} – ${shortMonth(to)} ${dayNum(to)}, ${to.slice(0, 4)}`;
 	}
 	return `${shortMonth(from)} ${dayNum(from)}, ${from.slice(0, 4)} – ${shortMonth(to)} ${dayNum(to)}, ${to.slice(0, 4)}`;
-}
-
-/** e.g. `Mon 12 Jan` — a compact day heading for lists. */
-export function compactDayLabel(day: string): string {
-	return `${dayLabel(day)} ${monthName(Number(day.slice(5, 7)) - 1).slice(0, 3)}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1588,9 +1582,13 @@ class EventModal extends Modal {
 		// which calendar at a glance, and the row itself — the calendar's NAME, which
 		// file or server it comes from — is under "Show more" with the rest of the
 		// details (`renderSource`).
+		// The first row is the one that changes for a deadline (0.6.20): **Due** and
+		// the date it is due, instead of **When** and the event's span — the rule, and
+		// the wording an overdue one appends, are `eventDueRow` in passed.ts, where the
+		// rest of the deadline logic already lives.
 		const rows = el(contentEl, "div", "lam-modal-rows");
-		const facts: [string, string][] = [];
-		facts.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
+		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
+		const facts: [string, string][] = [[due.label, due.value]];
 		if (this.event.location) facts.push(["Where", this.event.location]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
@@ -1948,11 +1946,6 @@ export function confirmDeleteEvent(host: DeleteHost, event: CalendarEvent, after
 /** Open one event's details. */
 export function showEventModal(host: LamHost, event: CalendarEvent): void {
 	new EventModal(host, event).open();
-}
-
-function allDayLabel(event: CalendarEvent): string {
-	if (event.start === event.end) return "all day";
-	return `${event.start} → ${event.end}`;
 }
 
 /* ------------------------------------------------------------------ */
