@@ -118,7 +118,18 @@ export interface LamData {
 	 * same rule covers them: only what Lam put there is ever removed.
 	 */
 	published: Record<string, string>;
+	/**
+	 * Every event OCCURRENCE the user has marked done from Lam (0.6.13), keyed by
+	 * `<uid>\u0000<start>` with an ISO timestamp as the value — see `done.ts`. It is
+	 * Lam's own data and never reaches a calendar: an event Lam cannot edit (any
+	 * read-only `.ics` file) can still be marked, and publishing ignores it.
+	 */
+	doneEvents: Record<string, string>;
 	weekStartsMonday: boolean;
+	/**
+	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
+	 * done events in the LISTS. The grids still draw a done event, faded.
+	 */
 	showDone: boolean;
 	overdueOnToday: boolean;
 	/**

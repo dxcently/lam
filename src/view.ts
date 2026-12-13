@@ -62,6 +62,7 @@ import {
 	taskWhenLabel,
 	type WhenLabel,
 } from "./agenda";
+import { hideDoneEvents } from "./done";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
@@ -101,6 +102,18 @@ export interface LamHost {
 	/** `last synced HH:MM`, or "" before the first successful server fetch. */
 	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
+	/**
+	 * True when this event OCCURRENCE has been marked done from Lam (0.6.13). The
+	 * mark is Lam's own data — see `done.ts` — never a field of the calendar, so it
+	 * works for a read-only calendar too.
+	 */
+	isEventDone(event: CalendarEvent): boolean;
+	/**
+	 * Mark this occurrence done, or clear the mark. Nothing is written to the
+	 * calendar (or the server): the mark lives in Lam's settings, synced with the
+	 * vault, and publishing ignores it.
+	 */
+	toggleEventDone(event: CalendarEvent): Promise<void>;
 	/**
 	 * The status table in force — the user's Obsidian Tasks statuses (or Tasks'
 	 * defaults). A row's right-click menu lists these, by name, in this order.
@@ -572,18 +585,19 @@ export function compactDayLabel(day: string): string {
 
 /*
  * ONE row renderer for every LIST surface (0.6.8): the sidebar's day agenda,
- * its Upcoming list, the panel's Agenda view and every ```lam``` block. Week /
- * Day grids, Month and Year are untouched.
+ * its Upcoming list, the panel's day list and Agenda view, and every ```lam```
+ * block. Week / Day grids, Month and Year are untouched.
  *
  * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *  14:00–15:00  Stand-up …………………………………………………… Personal
- *  [✓]          [A] Call the plumber ……………………………… Notes · Due today
- *   │            │    │                                  │        └ "when"
- *   │            │    │                                  └ source
- *   │            │    └ title (ellipsis)
- *   │            └ priority letter, tasks only
- *   └ leading cell: the time (events) or the checkbox (tasks)
+ *  [ ] 14:00–15:00  Stand-up …………………………………………… Personal
+ *  [✓]              [A] Call the plumber ………………………… Notes · Due today
+ *   │   │            │    │                              │        └ "when"
+ *   │   │            │    │                              └ source
+ *   │   │            │    └ title (ellipsis)
+ *   │   │            └ priority letter, tasks only
+ *   │   └ the time, events only
+ *   └ leading cell: the done checkbox (events, 0.6.13) or the task checkbox
  *
  * …and since 0.6.11 only a SHORT source sits on that line. A name too long to be
  * a stamp on it takes a second line of its own, in full, starting at the title's
@@ -596,8 +610,14 @@ export function compactDayLabel(day: string): string {
  * empty checkbox column for events and then a wide fixed time column, so
  * "all day" and the times sat far from the left edge while the day heading above
  * started at it, and the source was squeezed to a letter. Both kinds now share
- * one `max-content` column — a task's box, an event's time, at least `11ch` so
- * titles line up.
+ * one `max-content` column — a task's box, an event's checkbox and time, at least
+ * `11ch` — so every title in a list starts at one offset.
+ *
+ * Since 0.6.13 an EVENT row opens with a checkbox of its own, the same control
+ * and size a task's is: tapping it marks that occurrence done (Lam's own data —
+ * see `done.ts`), and "Show done items" decides whether a done event is drawn in
+ * a list at all. A task row is unchanged: its box is a task's status, an event's
+ * is a plain done mark.
  *
  * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
  * before an event's source): what a row IS shows in its TEXT — the calendar's
@@ -607,10 +627,10 @@ export function compactDayLabel(day: string): string {
  * is the event itself.
  */
 
-/** A task's marker: the real Obsidian checkbox, inside the leading cell. */
+/** The row's marker: the real Obsidian checkbox, inside the leading cell. */
 const MARKER_CLASS = "lam-row-marker";
 
-/** The leading cell: the time for an event, the checkbox for a task. */
+/** The leading cell: a task's checkbox, or an event's checkbox and time. */
 const LEAD_CLASS = "lam-row-lead";
 
 /** The title cell: the title, and a task's priority letter in front of it. */
@@ -619,9 +639,38 @@ const MAIN_CLASS = "lam-row-main";
 /** A row whose source is too wide for the title's line, so it gets its own. */
 const SOURCE_BELOW_CLASS = "is-source-below";
 
-/** An event's leading cell: `HH:MM–HH:MM`, or `all day`. */
-function rowTime(parent: HTMLElement, text: string): void {
-	el(parent, "span", `${LEAD_CLASS} lam-row-time`, text);
+/** An event's time, inside the row's leading cell: `HH:MM–HH:MM`, or `all day`. */
+function rowTime(lead: HTMLElement, text: string): void {
+	el(lead, "span", "lam-row-time", text);
+}
+
+/**
+ * The checkbox on an EVENT row (0.6.13): a real Obsidian task checkbox, the same
+ * control and the same size a task row puts there, so `--checkbox-size`, the
+ * theme's own tick and the theme's green all apply without a second set of rules.
+ * It leads the row — the checkbox, then the time, then the title — so a list's
+ * left edge is one column wide, whether the row is an event or a task.
+ *
+ * A tap marks THAT OCCURRENCE done and a second tap clears it; the mark is Lam's
+ * own data, so the checkbox is drawn on a read-only calendar's event too. The
+ * row's own click opens the details modal, so the box stops the event there.
+ */
+function eventMarker(host: LamHost, lead: HTMLElement, event: CalendarEvent, done: boolean): void {
+	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
+	marker.dataset.task = done ? "x" : " ";
+	marker.dataset.taskType = done ? "DONE" : "TODO";
+
+	const box = el(marker, "input", "task-list-item-checkbox");
+	box.type = "checkbox";
+	box.dataset.task = done ? "x" : " ";
+	box.checked = done;
+	box.setAttribute("aria-label", done ? "Mark not done" : "Mark done");
+	box.title = done ? "Mark not done" : "Mark done";
+	box.addEventListener("click", (evt) => {
+		evt.stopPropagation();
+		box.disabled = true;
+		void host.toggleEventDone(event);
+	});
 }
 
 /**
@@ -828,24 +877,32 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 }
 
 /**
- * One event row: the time as the row's LEADING cell (where a task's checkbox
- * sits, so titles line up across both kinds and nothing is reserved before an
- * event's time), then the title, then the calendar's name. A cancelled event is
- * struck through and says so; a tentative one just says so. No checkbox — Lam
- * does not tick an event.
+ * One event row: a done checkbox, then the time, then the title, then the
+ * calendar's name. Since 0.6.13 the leading cell holds BOTH the checkbox and the
+ * time, in that order — the checkbox where a task's box sits, so the two kinds of
+ * row start at the same left edge and their titles share one column — and a tap
+ * on it marks that occurrence done. A cancelled event has no checkbox (there is
+ * nothing left to do): its time takes the cell alone, and it stays struck through
+ * and labelled; a tentative one just says so.
  *
- * The calendar's colour stays in the row's TEXT (its source name is drawn in it,
- * 0.6.9); 0.6.10 removed the small dot that used to lead the source, because on a
- * list row the name in colour already says which calendar it is.
+ * A DONE event reads the way a done task does: the box ticked in the theme's
+ * green, the title `--text-muted` and struck through, the time and the calendar's
+ * name faded. The calendar's colour stays in the row's TEXT (its source name is
+ * drawn in it, 0.6.9); 0.6.10 removed the small dot that used to lead the source,
+ * because on a list row the name in colour already says which calendar it is.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
+	const done = host.isEventDone(event);
 	const classes = ["lam-row", "lam-row-event"];
 	if (status === "cancelled") classes.push("is-cancelled");
 	if (status === "tentative") classes.push("is-tentative");
+	if (done) classes.push("is-done");
 	const row = el(parent, "div", classes.join(" "));
 
-	rowTime(row, eventTimeRange(event));
+	const lead = el(row, "span", LEAD_CLASS);
+	if (status !== "cancelled") eventMarker(host, lead, event, done);
+	rowTime(lead, eventTimeRange(event));
 
 	const main = el(row, "span", MAIN_CLASS);
 	const title = el(main, "span", "lam-row-title", event.title);
@@ -928,10 +985,48 @@ export function renderHighPrioritySection(
 }
 
 /**
+ * A day's slice as a LIST surface draws it: a done event is left out while "Show
+ * done items" is off (0.6.13). The grids — the month's dots, the Week/Day blocks
+ * — never come through here, because a calendar with holes in it is not a
+ * calendar: they draw a done event faded instead.
+ */
+function listSlice(
+	host: LamHost,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+): DaySlice {
+	const slice = daySlice(day, events, tasks);
+	if (host.settings.showDone) return slice;
+	const done = host.settings.doneEvents;
+	return {
+		day,
+		allDay: hideDoneEvents(slice.allDay, done, false),
+		timed: hideDoneEvents(slice.timed, done, false),
+		tasks: slice.tasks,
+	};
+}
+
+/**
+ * The event index a LIST surface should be handed, with the done events already
+ * gone when "Show done items" is off. `renderDayRows` filters each day itself, so
+ * this is only for the callers that have to know in advance whether a day holds
+ * anything at all — Upcoming's `upcomingDays` scan and the Agenda view's list of
+ * days — which would otherwise show a heading over an empty day.
+ */
+export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
+	if (host.settings.showDone) return index;
+	return new EventIndex(hideDoneEvents(index.all(), host.settings.doneEvents, false));
+}
+
+/**
  * One day's rows: all-day events, then timed events, then tasks. `skip` is what
  * the High priority section already drew, so nothing appears twice, and
  * `distance` puts how far off the day is after its heading (Upcoming and the
  * Agenda view, 0.6.9 — a single day's agenda has no use for it).
+ *
+ * Done events are filtered per day (`listSlice`, 0.6.13), so every list surface
+ * obeys "Show done items" without each one having to remember to.
  */
 export function renderDayRows(
 	host: LamHost,
@@ -943,7 +1038,7 @@ export function renderDayRows(
 	skip?: ReadonlySet<VaultTask>,
 	distance = false,
 ): void {
-	const slice = daySlice(day, events, tasks);
+	const slice = listSlice(host, day, events, tasks);
 	if (withHeading) dayHeading(host, parent, day, distance);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
@@ -970,7 +1065,9 @@ export function sliceSize(slice: DaySlice): number {
  * Upcoming list, so both read the same way.
  *
  * A task's box is drawn in the Tasks calendar's colour (0.6.12), like everything
- * else that says a task belongs to that calendar.
+ * else that says a task belongs to that calendar. A done event's chip keeps its
+ * place in the month (a grid is not a list, 0.6.13) but reads as done: title
+ * muted and struck through, its bar and time faded.
  */
 export function renderDayChips(
 	host: LamHost,
@@ -990,6 +1087,7 @@ export function renderDayChips(
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
 		el(chip, "span", "lam-chip-title", event.title);
+		chip.toggleClass("is-done", host.isEventDone(event));
 		shown++;
 	}
 	const color = tasksColor(host.settings.calendars);
@@ -1024,6 +1122,10 @@ export function renderDayChips(
  * `tasksColor` is the Tasks calendar's own colour (0.6.12): a task's ring is an
  * outline in it, exactly as an event's dot is a fill in its calendar's, so the two
  * kinds read as two calendars and not as two shapes.
+ *
+ * A done event's dot stays where it is — a month with days missing marks would be
+ * lying about the month (0.6.13) — but is drawn at 35% opacity, whatever "Show
+ * done items" says. `done` answers whether one occurrence is marked.
  */
 export const MAX_DAY_MARKS = 3;
 
@@ -1032,6 +1134,7 @@ export function renderDayMarks(
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 	tasksColor: string,
+	done?: (event: CalendarEvent) => boolean,
 ): void {
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
@@ -1040,6 +1143,7 @@ export function renderDayMarks(
 		if (shown >= MAX_DAY_MARKS) return;
 		const dot = el(dots, "span", "lam-dot");
 		dot.style.backgroundColor = event.color;
+		dot.toggleClass("is-done", done?.(event) === true);
 		shown++;
 	}
 	for (const instance of tasks) {
@@ -1071,6 +1175,11 @@ export function renderDayMarks(
  * single occurrence; an occurrence that IS a `RECURRENCE-ID` override is shown
  * read-only. Every other event keeps the faint "Read-only · Lam does not edit
  * events" line, because for every other event that is still exactly true.
+ *
+ * Since 0.6.13 EVERY event that is not cancelled also offers **Mark done** /
+ * **Mark not done**, read-only ones included and beside Edit/Delete where those
+ * exist: the mark is Lam's own data, so "read-only" (a file Lam never writes) is
+ * still not "nothing you can do with it".
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1112,6 +1221,8 @@ class EventModal extends Modal {
 		const own = this.event.source === "own";
 		const writable = own || (this.event.source === "caldav" && this.writable());
 
+		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
+
 		if (this.event.source === "caldav" && this.event.recurrenceOverride === true) {
 			el(
 				contentEl,
@@ -1119,14 +1230,18 @@ class EventModal extends Modal {
 				"lam-modal-hint",
 				"One occurrence changed on its own · read-only here",
 			);
+			if (!cancelled) this.renderDoneAction(el(contentEl, "div", "lam-modal-actions"));
 		} else if (own) {
 			el(contentEl, "div", "lam-modal-hint", "Lam's own calendar · stored in the vault");
-			this.renderActions(contentEl);
+			this.renderActions(contentEl, cancelled);
 		} else if (writable) {
 			el(contentEl, "div", "lam-modal-hint", "On the server · changes are written back to it");
-			this.renderActions(contentEl);
+			this.renderActions(contentEl, cancelled);
 		} else {
 			el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
+			// Read-only means Lam will not change the EVENT. Marking it done is Lam's
+			// own business, so the button is here for a file calendar too (0.6.13).
+			if (!cancelled) this.renderDoneAction(el(contentEl, "div", "lam-modal-actions"));
 		}
 	}
 
@@ -1174,7 +1289,22 @@ class EventModal extends Modal {
 		else void this.app.workspace.openLinkText(note, "", false);
 	}
 
-	private renderActions(parent: HTMLElement): void {
+	/**
+	 * **Mark done** / **Mark not done** (0.6.13), in the actions row where the row
+	 * exists and in one of its own where it does not. A cancelled event has none:
+	 * there is nothing left to do.
+	 */
+	private renderDoneAction(actions: HTMLElement): void {
+		const done = this.host.isEventDone(this.event);
+		const button = el(actions, "button", "lam-modal-action", done ? "Mark not done" : "Mark done");
+		button.type = "button";
+		button.addEventListener("click", () => {
+			this.close();
+			void this.host.toggleEventDone(this.event);
+		});
+	}
+
+	private renderActions(parent: HTMLElement, cancelled = false): void {
 		// Only a server series gets the "series" wording: a deleting an own event
 		// file already removes the whole event, and its form refuses an RRULE.
 		const series = this.event.source === "caldav" && this.event.recurring === true;
@@ -1182,6 +1312,7 @@ class EventModal extends Modal {
 		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;
 
 		const actions = el(parent, "div", "lam-modal-actions");
+		if (!cancelled) this.renderDoneAction(actions);
 		const edit = el(actions, "button", "lam-modal-action", series ? "Edit series" : "Edit");
 		edit.type = "button";
 		edit.addEventListener("click", () => {

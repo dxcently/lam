@@ -46,6 +46,7 @@ import {
 	el,
 	headerRow,
 	iconButton,
+	listEventIndex,
 	renderDayMarks,
 	renderDayRows,
 	renderHighPrioritySection,
@@ -112,8 +113,16 @@ export class LamSidebarView extends LamViewBase {
 	 * from the month's dots exactly as it hides it from the agenda.
 	 */
 	private renderBody(root: HTMLElement): void {
-		const events = filterEvents(this.host.getEventIndex(this.visibleRange()), this.search.query);
+		const events = filterEvents(
+			this.host.getEventIndex(this.visibleRange()),
+			this.search.query,
+			(event) => this.host.isEventDone(event),
+		);
 		const tasks = filterTasks(this.host.getTaskIndex(), this.search.query);
+		// The mini-month keeps every event, done ones included (a grid is not a list);
+		// the two lists below it obey "Show done items", and Upcoming's scan must see
+		// the same events they will draw or it would show a heading over nothing.
+		const listed = listEventIndex(this.host, events);
 
 		const month = el(root, "div", "lam-sidebar-month");
 		this.renderCompactMonth(month, events, tasks);
@@ -133,7 +142,7 @@ export class LamSidebarView extends LamViewBase {
 		// The range is a setting (0.6.9): a quiet week is skipped, so how far ahead
 		// to keep looking is the user's call.
 		const range = this.host.settings.upcomingRangeDays;
-		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, events, tasks, range);
+		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, listed, tasks, range);
 		if (days.length === 0) {
 			el(upcoming, "div", "lam-empty", `Nothing in the next ${range} days.`);
 		}
@@ -150,7 +159,7 @@ export class LamSidebarView extends LamViewBase {
 			// How far off the day is, after its date (0.6.9): "Wed 16 Dec · in 3 d." —
 			// faint, or orange inside the warning window.
 			distanceSuffix(label, day, this.host.settings.deadlineWarningDays, " ");
-			renderDayRows(this.host, group, day, events, tasks, false);
+			renderDayRows(this.host, group, day, listed, tasks, false);
 		}
 	}
 
@@ -263,7 +272,13 @@ export class LamSidebarView extends LamViewBase {
 			// Events are round dots in their calendar's colour, tasks are round rings in
 			// the Tasks calendar's (0.6.12, round again since 0.6.13): the two kinds
 			// read as two calendars.
-			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor());
+			renderDayMarks(
+				cell,
+				[...slice.allDay, ...slice.timed],
+				slice.tasks,
+				this.tasksColor(),
+				(event) => this.host.isEventDone(event),
+			);
 
 			// Tapping a day ONLY changes the agenda below it.
 		}

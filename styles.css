@@ -497,6 +497,19 @@
 	text-overflow: ellipsis;
 }
 
+/* A done event's chip (a wide month cell's, 0.6.13): the title muted and struck
+   through, its bar and time faded. It keeps its place in the month — a cell is a
+   grid, not a list — so "Show done items" never empties a day that has marks. */
+.lam-chip.is-done .lam-chip-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-chip.is-done .lam-chip-time,
+.lam-chip.is-done .lam-chip-bar {
+	opacity: 0.35;
+}
+
 .lam-chip-task.is-future {
 	color: var(--text-muted);
 }
@@ -570,6 +583,14 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show
+   done items" says, the month, the year and the narrow week keep their marks —
+   a calendar with holes in it is not a calendar — and draw the finished ones at
+   35% instead. */
+.lam-dot.is-done {
+	opacity: 0.35;
 }
 
 /* A task's mark under a day number is an OUTLINE in the Tasks calendar's colour
@@ -744,6 +765,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
+	gap: var(--size-4-1);
 	min-width: 11ch;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -894,6 +916,20 @@
 }
 
 /* Cancelled: struck through and faint, the row saying it never happened. */
+/* A DONE event (0.6.13) reads like a done task: the box is ticked in the theme's
+   green (`.lam-row-marker[data-task-type="DONE"]`), the title is muted and struck
+   through, and what is left — the time and the calendar's name — fades behind it.
+   A cancelled event keeps its own, fainter treatment above. */
+.lam-row-event.is-done .lam-row-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-row-event.is-done .lam-row-time,
+.lam-row-event.is-done .lam-row-right {
+	opacity: 0.6;
+}
+
 .lam-row-task.is-cancelled .lam-row-title,
 .lam-row-event.is-cancelled .lam-row-title {
 	color: var(--text-faint);
@@ -1291,6 +1327,18 @@
 	color: var(--text-normal);
 }
 
+/* A DONE all-day event in the strip is a Week/Day block too, so it fades the
+   same way a timed one does (0.6.13): 10% tint, title struck through. Written
+   after `.lam-strip-chip` for the same reason as the rule below. */
+.lam-strip-chip.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-strip-chip.is-done .lam-chip-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
 /* A task's chip holds a box and a title, so it keeps a small gap (the event
    chip's `gap: 0` above would close it). Written after `.lam-strip-chip`, which
    is what makes this rule win. */
@@ -1421,6 +1469,23 @@
 
 .lam-segment.is-short .lam-segment-title {
 	font-weight: var(--font-medium);
+}
+
+/* A done event's block in the Week/Day grid (0.6.13): the tint drops to 10% and
+   the title is struck through, so the block is still THERE — the hour it took up
+   is still its own — and still obviously finished. "Show done items" does not
+   hide it: a time grid with a gap in it would be a lie about the day. */
+.lam-segment.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-segment.is-done .lam-segment-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-segment.is-done .lam-segment-meta {
+	opacity: 0.6;
 }
 
 .lam-now {
@@ -1639,6 +1704,17 @@
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* The same 10% tint and struck title for a done event in a narrow Week/Day
+   column (0.6.13). */
+.lam-cw-event.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-cw-event.is-done .lam-cw-event-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
 }
 
 /* `+N`: how many overlapping events the column had no room for. A label, so a
@@ -1973,6 +2049,11 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* …and the same 35% for a done event's dot in a year mini-month (0.6.13). */
+.lam-mini-dot.is-done {
+	opacity: 0.35;
 }
 
 .lam-mini-ring {

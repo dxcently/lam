@@ -57,6 +57,14 @@ describe("matchesEvent", () => {
 		expect(matchesEvent(query("personal"), event())).toBe(true);
 	});
 
+	it("matches the word `done` only for a done occurrence", () => {
+		expect(matchesEvent(query("done"), event())).toBe(false);
+		expect(matchesEvent(query("done"), event(), true)).toBe(true);
+		// …and still needs its other terms.
+		expect(matchesEvent(query("done standup"), event(), true)).toBe(true);
+		expect(matchesEvent(query("done garden"), event(), true)).toBe(false);
+	});
+
 	it("requires every term to match", () => {
 		expect(matchesEvent(query("standup kitchen"), event())).toBe(true);
 		expect(matchesEvent(query("standup garden"), event())).toBe(false);
@@ -144,6 +152,15 @@ describe("filterEvents / filterTasks", () => {
 		const index = new EventIndex([event(), event({ uid: "f", title: "Garden work" })]);
 		const narrowed = filterEvents(index, query("garden"));
 		expect(narrowed.all().map((item) => item.title)).toEqual(["Garden work"]);
+	});
+
+	// 0.6.13: a done EVENT is found by `done`, exactly as a done task is — the
+	// mark is Lam's own data, so the searcher is told about it.
+	it("finds a done event by `done`, and an undone one by nothing of the sort", () => {
+		const index = new EventIndex([event(), event({ uid: "f", title: "Garden work" })]);
+		const done = (item: CalendarEvent): boolean => item.uid === "e";
+		expect(filterEvents(index, query("done"), done).all().map((item) => item.uid)).toEqual(["e"]);
+		expect(filterEvents(index, query("done")).all()).toEqual([]);
 	});
 
 	it("drops a day whose every task was filtered out", () => {

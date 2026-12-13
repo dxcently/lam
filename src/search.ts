@@ -12,8 +12,9 @@
  * The rules, and nothing beyond them:
  *
  *  - case-insensitive, and every whitespace-separated term must match (an AND);
- *  - events match on title, location, description, calendar name and their
- *    `CATEGORIES`;
+ *  - events match on title, location, description, calendar name, their
+ *    `CATEGORIES`, and — when the occurrence is marked done here (0.6.13) — the
+ *    word `done`, so one term finds the finished work of both kinds;
  *  - tasks match on their line text (so `#tags` are searchable as plain text
  *    too), on the name of the note they live in, and on their STATE — the
  *    status's own name as Obsidian Tasks defines it ("waiting"), plus the plain
@@ -104,12 +105,26 @@ function matchesTags(terms: string[], tags: string[]): boolean {
 	return true;
 }
 
-/** True when the event should stay on screen for this query. */
-export function matchesEvent(query: SearchQuery, event: CalendarEvent): boolean {
+/**
+ * True when the event should stay on screen for this query.
+ *
+ * `done` says the OCCURRENCE is marked done (0.6.13), which adds the word `done`
+ * to what it can be found by — so `done` lists the finished work of both kinds,
+ * events and tasks, with one term. It is a parameter rather than a field of the
+ * event because the mark is Lam's own data, not part of the calendar.
+ */
+export function matchesEvent(query: SearchQuery, event: CalendarEvent, done = false): boolean {
 	if (isEmptyQuery(query)) return true;
 	const { tags, text } = splitTerms(query.terms);
 	if (!matchesTags(tags, eventTags(event))) return false;
-	const haystack = [event.title, event.location, event.description, event.calendarName, ...(event.categories ?? [])]
+	const haystack = [
+		event.title,
+		event.location,
+		event.description,
+		event.calendarName,
+		...(event.categories ?? []),
+		...(done ? ["done"] : []),
+	]
 		.join("\n")
 		.toLowerCase();
 	return matchesText(text, haystack);
@@ -158,10 +173,18 @@ export function matchesTask(query: SearchQuery, instance: TaskInstance): boolean
 	return matchesText(text, haystack);
 }
 
-/** The events of `index` that match — the same index when nothing is searched. */
-export function filterEvents(index: EventIndex, query: SearchQuery): EventIndex {
+/**
+ * The events of `index` that match — the same index when nothing is searched.
+ * `done` answers whether one occurrence is marked done, so `done` finds a done
+ * event exactly as it finds a done task (0.6.13).
+ */
+export function filterEvents(
+	index: EventIndex,
+	query: SearchQuery,
+	done: (event: CalendarEvent) => boolean = () => false,
+): EventIndex {
 	if (isEmptyQuery(query)) return index;
-	return new EventIndex(index.all().filter((event) => matchesEvent(query, event)));
+	return new EventIndex(index.all().filter((event) => matchesEvent(query, event, done(event))));
 }
 
 /**

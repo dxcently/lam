@@ -105,6 +105,7 @@ import {
 	type OwnCalendarHost,
 	type SaveOutcome,
 } from "./eventForm";
+import { isEventDone as eventIsDone, pruneDoneEvents, readDoneEvents, toggleDoneEvent } from "./done";
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
@@ -245,7 +246,14 @@ interface FileTasks {
 }
 
 export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHost {
-	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {}, servers: [], cache: {}, published: {} };
+	settings: LamData = {
+		...DEFAULT_SETTINGS,
+		calendars: {},
+		servers: [],
+		cache: {},
+		published: {},
+		doneEvents: {},
+	};
 
 	private tasks: VaultTask[] = [];
 	/** Every `.ics` file in the calendar folder, keyed by vault path. */
@@ -462,6 +470,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
 			publishTasks: stored.publishTasks !== false,
 			published: readPublished(stored.published),
+			// The done marks are Lam's own data, so they are pruned here — once, on
+			// load — rather than on every render: nothing older than 400 days is kept.
+			doneEvents: pruneDoneEvents(readDoneEvents(stored.doneEvents), todayYmd()),
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -2053,6 +2064,35 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.fileTasks.delete(file.path);
 		await this.rebuildTasks();
 		this.renderViews();
+	}
+
+	/* ---------------- done events (Lam's own data) ---------------- */
+
+	/**
+	 * LamHost: the checkbox on an event row, and the button in its details modal.
+	 *
+	 * The mark is Lam's OWN data — `settings.doneEvents`, in data.json, synced with
+	 * the vault — and never touches the calendar. That is what makes it work for a
+	 * read-only `.ics` file, for a server calendar Lam may not write, and for an
+	 * event two calendars both list (one UID, so one mark). Publishing ignores it:
+	 * what goes to the server is the event as it stands.
+	 *
+	 * `new Date().toISOString()` is the value: when the user marked it, not when
+	 * the occurrence is — the occurrence's own day is in the key.
+	 */
+	async toggleEventDone(event: CalendarEvent): Promise<void> {
+		this.settings.doneEvents = toggleDoneEvent(
+			this.settings.doneEvents,
+			event,
+			new Date().toISOString(),
+		);
+		await this.saveSettings();
+		this.renderViews();
+	}
+
+	/** LamHost: true when this event OCCURRENCE is marked done in Lam's data. */
+	isEventDone(event: CalendarEvent): boolean {
+		return eventIsDone(this.settings.doneEvents, event);
 	}
 
 	async openTask(task: VaultTask): Promise<void> {
