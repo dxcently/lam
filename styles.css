@@ -2484,6 +2484,20 @@
 	display: contents;
 }
 
+/* A row "Show more" reveals (0.6.20): the calendar's name, and where that calendar
+   comes from — a file path, or a server and its account. Written into the same
+   grid, so a revealed row lands under the same label column as the facts above it;
+   simply not drawn until the grid is expanded, which is the one class the toggle
+   puts on it. `display` is the only thing either rule changes: no box, no gap, no
+   ordering of its own. */
+.lam-modal-more {
+	display: none;
+}
+
+.lam-modal-rows.is-expanded .lam-modal-more {
+	display: contents;
+}
+
 .lam-modal-label {
 	color: var(--text-muted);
 }

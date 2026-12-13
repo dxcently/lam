@@ -223,6 +223,22 @@ export function serverSectionTitle(server: CalDavServer): string {
 }
 
 /**
+ * The ACCOUNT a server calendar is read as (0.6.20), for the details popup's
+ * "Show more": the calendar OWNER the collections were listed for (`khoa`, which
+ * can be someone else than the login), and — when it is a different account —
+ * "login <username>", because the difference is exactly what confuses a user whose
+ * calendars are the wrong ones. Never the password, and never the name it is
+ * stored under.
+ */
+export function accountLabel(server: CalDavServer): string {
+	const owner = server.owner.trim();
+	const login = server.username.trim();
+	if (owner === "") return login;
+	if (login === "" || login === owner) return owner;
+	return `${owner} (login ${login})`;
+}
+
+/**
  * The calendars the filter menu lists, grouped by where they come from and in
  * the SAME order the settings page draws them: one `Vault files` section (every
  * `.ics` file the sources cover, in source order), then `Lam` with the own

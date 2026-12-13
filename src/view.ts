@@ -78,8 +78,9 @@ import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import type { EventState } from "./passed";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
-import { tasksColor, tasksShown } from "./sources";
+import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "./sources";
 import { isDone } from "./tasks";
+import { ownFilePath } from "./own";
 import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
@@ -1521,6 +1522,8 @@ class EventModal extends Modal {
 	private readonly host: LamHost;
 	private readonly event: CalendarEvent;
 	private expanded = false;
+	/** The description block "Show more" un-clamps; null when there is none. */
+	private descEl: HTMLElement | null = null;
 
 	constructor(host: LamHost, event: CalendarEvent) {
 		super(host.app);
@@ -1566,6 +1569,11 @@ class EventModal extends Modal {
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
 		if (this.event.description.trim() !== "") this.renderDescription(rows);
+		// Always drawn (0.6.20): "Show more" opens the source details below, so it
+		// earns its place on every popup — not only on one whose description the clamp
+		// cuts off.
+		this.renderToggle(rows);
+		this.renderSource(rows);
 
 		const notes = this.event.notes ?? [];
 		if (notes.length > 0) this.renderNotes(rows, notes);
@@ -1630,26 +1638,76 @@ class EventModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	/** One label/value row of the popup's grid: the label, then its value beside it. */
-	private renderRow(parent: HTMLElement, label: string, value: string): void {
-		const line = el(parent, "div", "lam-modal-row");
+	/**
+	 * One label/value row of the popup's grid: the label, then its value beside it.
+	 * `more` marks a row "Show more" reveals (0.6.20, `renderSource`): it is written
+	 * into the same grid — same label column, same gap — and simply not drawn until
+	 * the grid carries `is-expanded` (`styles.css`), because a row wrapper is
+	 * `display: contents` and has no box of its own to hide.
+	 */
+	private renderRow(parent: HTMLElement, label: string, value: string, more = false): void {
+		const line = el(parent, "div", more ? "lam-modal-row lam-modal-more" : "lam-modal-row");
 		el(line, "span", "lam-modal-label", label);
 		el(line, "span", "lam-modal-value", value);
 	}
 
-	/** Plain text, clamped — never parsed as Markdown, and across both grid columns. */
+	/**
+	 * Where this event comes from (0.6.20) — the calendar's display name, and then
+	 * the thing behind it that a user actually needs when a calendar looks wrong or
+	 * an event is being written somewhere unexpected:
+	 *
+	 *  - Lam's own calendar: **File**, the vault path of the one `.ics` Lam writes;
+	 *  - a vault `.ics` file: **File**, that file's path;
+	 *  - a server calendar: **Server** (the host that identifies it, the same heading
+	 *    settings shows), **Account** (the owner the calendars were listed for, and
+	 *    the login when it is a different account), and **Path** (the collection).
+	 *
+	 * A password and a secret id are NEVER shown: the account is the user's name,
+	 * which is public to the server, and the password lives in Obsidian's secret
+	 * storage under a name this row has no business printing.
+	 */
+	private renderSource(parent: HTMLElement): void {
+		const event = this.event;
+		this.renderRow(parent, "Calendar", event.calendarName, true);
+		if (event.source === "own") {
+			this.renderRow(parent, "File", ownFilePath(this.host.settings.ownCalendarFile), true);
+			return;
+		}
+		const parts = caldavKeyParts(event.calendarPath);
+		if (event.source !== "caldav" || parts === null) {
+			this.renderRow(parent, "File", event.calendarPath, true);
+			return;
+		}
+		const server = this.host.settings.servers.find((entry) => entry.id === parts.serverId);
+		if (server) {
+			this.renderRow(parent, "Server", serverSectionTitle(server), true);
+			this.renderRow(parent, "Account", accountLabel(server), true);
+		}
+		this.renderRow(parent, "Path", parts.path, true);
+	}
+
+	/** The description, clamped — across both grid columns. */
 	private renderDescription(parent: HTMLElement): void {
 		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
+		this.descEl = desc;
+	}
+
+	/**
+	 * **Show more** / **Show less** (0.6.15), under the description it belongs to: a
+	 * text link, not a bar, underlined and muted.
+	 *
+	 * 0.6.20 made it do more than un-clamp the description — it opens the source
+	 * details too (`renderSource`), so it is always drawn. 0.6.19's "only when the
+	 * clamp actually cuts something off" check is gone with that: there is always
+	 * more behind it now, and it can no longer vanish a frame after the popup opens.
+	 */
+	private renderToggle(parent: HTMLElement): void {
 		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");
 		toggle.type = "button";
-		// The toggle only earns its place when the clamp actually cuts text off;
-		// that is only knowable once the modal has been laid out.
-		window.requestAnimationFrame(() => {
-			if (toggle.isConnected && desc.scrollHeight <= desc.clientHeight + 1) toggle.remove();
-		});
 		toggle.addEventListener("click", () => {
 			this.expanded = !this.expanded;
-			desc.toggleClass("is-expanded", this.expanded);
+			parent.toggleClass("is-expanded", this.expanded);
+			this.descEl?.toggleClass("is-expanded", this.expanded);
 			toggle.setText(this.expanded ? "Show less" : "Show more");
 		});
 	}
