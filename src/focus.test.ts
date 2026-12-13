@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { focusRange, stepFocus, weekDays } from "./focus";
+import type { ViewMode } from "./types";
+
+const MODES: ViewMode[] = ["year", "month", "week", "day", "agenda"];
+
+describe("stepFocus", () => {
+	it("steps a day in Day", () => {
+		expect(stepFocus("2026-01-17", "day", 1)).toBe("2026-01-18");
+		expect(stepFocus("2026-01-17", "day", -1)).toBe("2026-01-16");
+	});
+
+	it("steps a week in Week, keeping the weekday", () => {
+		expect(stepFocus("2026-01-17", "week", 1)).toBe("2026-01-24");
+		expect(stepFocus("2026-01-17", "week", -2)).toBe("2026-01-03");
+	});
+
+	it("steps a month in Month, keeping the day of the month", () => {
+		expect(stepFocus("2026-01-17", "month", 1)).toBe("2026-02-17");
+		expect(stepFocus("2026-01-17", "month", -1)).toBe("2025-12-17");
+	});
+
+	it("clamps to the last day of a shorter month", () => {
+		expect(stepFocus("2026-01-31", "month", 1)).toBe("2026-02-28");
+		expect(stepFocus("2026-03-31", "month", -1)).toBe("2026-02-28");
+	});
+
+	it("steps a year in Year, keeping month and day", () => {
+		expect(stepFocus("2026-12-17", "year", 1)).toBe("2027-12-17");
+		// 29 February in a leap year has nowhere to go in a common one.
+		expect(stepFocus("2028-02-29", "year", 1)).toBe("2029-02-28");
+	});
+
+	it("crosses a year boundary in Month and Week", () => {
+		expect(stepFocus("2026-12-15", "month", 1)).toBe("2027-01-15");
+		expect(stepFocus("2026-12-31", "week", 1)).toBe("2027-01-07");
+	});
+
+	it("moves the 30-day Agenda window", () => {
+		expect(stepFocus("2026-01-01", "agenda", 1)).toBe("2026-01-31");
+	});
+
+	it("hands the day back unchanged for a zero step", () => {
+		for (const mode of MODES) expect(stepFocus("2026-01-17", mode, 0)).toBe("2026-01-17");
+	});
+});
+
+describe("focusRange", () => {
+	it("is the whole year in Year", () => {
+		expect(focusRange("year", "2026-12-17", true)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+	});
+
+	it("is the month's grid in Month — leading and trailing days included", () => {
+		// 2026-02-17 is a Tuesday; a Monday-start grid opens on 26 January.
+		expect(focusRange("month", "2026-02-17", true)).toEqual({ from: "2026-01-26", to: "2026-03-08" });
+	});
+
+	it("is the week containing the focus date in Week", () => {
+		expect(focusRange("week", "2026-02-17", true)).toEqual({ from: "2026-02-16", to: "2026-02-22" });
+		// Sunday-starting weeks put the same day in the previous week.
+		expect(focusRange("week", "2026-02-17", false)).toEqual({ from: "2026-02-15", to: "2026-02-21" });
+	});
+
+	it("is the focus day alone in Day", () => {
+		expect(focusRange("day", "2026-02-17", true)).toEqual({ from: "2026-02-17", to: "2026-02-17" });
+	});
+
+	it("is the next 30 days from the focus date in Agenda", () => {
+		expect(focusRange("agenda", "2026-02-17", true)).toEqual({ from: "2026-02-17", to: "2026-03-18" });
+	});
+});
+
+describe("weekDays", () => {
+	it("lists seven days from the week's first day", () => {
+		expect(weekDays("2026-02-17", true)).toEqual([
+			"2026-02-16",
+			"2026-02-17",
+			"2026-02-18",
+			"2026-02-19",
+			"2026-02-20",
+			"2026-02-21",
+			"2026-02-22",
+		]);
+	});
+});
