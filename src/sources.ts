@@ -1,20 +1,21 @@
 /**
  * The one calendar list, and the rules that keep it honest across sources.
  *
- * Lam reads events from two places it must not write to: `.ics` files in a vault
- * folder (the default source, and the only one until the user adds a server) and
- * — optionally — CalDAV collections. It also owns ONE calendar of its own, the
- * only events it can create, edit and delete. All three are keyed the same way in
- * `data.json`, so the settings list, the colours and the show/hide toggles never
- * care which source a calendar came from:
+ * Lam reads events from two places it must not write to: `.ics` files reached
+ * through its calendar sources (the default source, and the only one until the
+ * user adds a server) and — optionally — CalDAV collections. It also owns ONE
+ * calendar of its own, the only events it can create, edit and delete. All three
+ * are keyed the same way in `data.json`, so the settings list, the colours and
+ * the show/hide toggles never care which source a calendar came from:
  *
  *  - a vault `.ics` file is keyed by its vault path, unchanged from earlier
- *    versions;
+ *    versions (0.6.16's source list only changes which files are found);
  *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
  *  - the own calendar is the single key `own`;
- *  - the vault's TASKS are the key `tasks` (0.6.12) — a calendar Lam only ever
- *    reads from the notes, listed under `Lam` beside the own one so it is
- *    shown, hidden, coloured and published like any other calendar.
+ *  - the vault's TASKS are the key `tasks` (0.6.12) — a view of the notes, not a
+ *    calendar Lam writes. Since 0.6.16 its `show` flag is the filter menu's
+ *    "Show → Tasks" kind switch rather than a row in the calendar list, and its
+ *    `color` is the "Tasks colour" picker in settings.
  *
  * That is why the header's calendar filter (`filterSections`) can group all three
  * sources — the vault files, `Lam`, and one section per server — in settings
@@ -26,7 +27,7 @@
  * cross-source de-duplication are directly testable.
  */
 
-import { calendarEntries, extraEntries, paletteColor } from "./icsFiles";
+import { calendarEntries, paletteColor } from "./icsFiles";
 import { OWN_CALENDAR_NAME } from "./own";
 import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } from "./types";
 
@@ -205,14 +206,12 @@ export interface FilterSection {
 }
 
 /**
- * The heading one CalDAV server's section carries: its name, or — when the name
- * is empty — the host it points at (`radicale.example.com`), which is the only
- * thing left that identifies it. A URL that will not parse falls back to the URL
- * as typed, then to the server id, so the heading is never blank.
+ * The heading one CalDAV server's section carries: the host it points at
+ * (`radicale.example.com`), which since 0.6.16 is the only thing that identifies
+ * it — the user-set name is gone. A URL that will not parse falls back to the
+ * URL as typed, then to the server id, so the heading is never blank.
  */
 export function serverSectionTitle(server: CalDavServer): string {
-	const name = server.name.trim();
-	if (name) return name;
 	const url = server.url.trim();
 	if (url) {
 		try {
@@ -228,12 +227,14 @@ export function serverSectionTitle(server: CalDavServer): string {
 
 /**
  * The calendars the filter menu lists, grouped by where they come from and in
- * the SAME order the settings page draws them: one `Vault files` section (the
- * `.ics` files in the calendar folder in file order, then the additional
- * calendar files in the order they were chosen), then `Lam` with the own
+ * the SAME order the settings page draws them: one `Vault files` section (every
+ * `.ics` file the sources cover, in source order), then `Lam` with the own
  * calendar, then one section per CalDAV server (servers in the order they were
  * added, each server's calendars by name — `calendarRows` sorts them that way),
- * headed by the server's name or its host.
+ * headed by the server's host.
+ *
+ * The vault's TASKS are not listed here (0.6.16): they are a KIND now, ticked in
+ * the menu's "Show" section, so the calendar list holds calendars only.
  *
  * Only the server calendars Lam already has a `calendars` entry for are listed:
  * a collection becomes one by being ticked in settings, and the filter menu is
@@ -242,29 +243,20 @@ export function serverSectionTitle(server: CalDavServer): string {
  * is what keeps the two agreeing.
  */
 export function filterSections(input: {
-	/** The calendar folder, holding the vault's own `.ics` files. */
-	calendarFolder: string;
-	/** Additional `.ics` files, in the order they were chosen. */
-	extraFiles: readonly string[];
-	/** Every path in the vault, to find the folder's `.ics` files. */
+	/** The calendar sources: folders and single `.ics` files, in order. */
+	sources: readonly string[];
+	/** Every path in the vault, to find each folder's `.ics` files. */
 	vaultPaths: readonly string[];
 	/** The `calendars` record: the one source of truth for colours and show/hide. */
 	stored: Record<string, CalendarSettings>;
 	/** The configured servers, in the order they were added. */
 	servers: readonly CalDavServer[];
 }): FilterSection[] {
-	const folderEntries = calendarEntries(input.vaultPaths, input.calendarFolder, input.stored);
-	const extraEntriesList = extraEntries(input.extraFiles, input.stored, folderEntries.length);
-
-	// The vault files are one section: the folder's files first, then the
-	// additional ones, exactly as the Sources card draws them.
-	const vaultEntries: FilterEntry[] = [];
-	for (const entry of folderEntries) {
-		vaultEntries.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
-	}
-	for (const entry of extraEntriesList) {
-		vaultEntries.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
-	}
+	const vaultEntries: FilterEntry[] = calendarEntries(
+		input.vaultPaths,
+		input.sources,
+		input.stored,
+	).map((entry) => ({ key: entry.path, name: entry.name, color: entry.color, show: entry.show }));
 
 	const sections: FilterSection[] = [];
 	if (vaultEntries.length > 0) {
@@ -272,11 +264,8 @@ export function filterSections(input: {
 	}
 
 	// The own calendar is always listed: it is the one Lam writes, and settings
-	// offers it before it has a single event in it. Since 0.6.12 the vault's
-	// TASKS are a calendar under it — same colour, same show/hide flag, and no
-	// file of their own: it is a view of the notes, not a calendar Lam writes.
+	// offers it before it has a single event in it.
 	const own = input.stored[OWN_KEY];
-	const tasks = input.stored[TASKS_KEY];
 	sections.push({
 		title: OWN_SECTION_TITLE,
 		entries: [
@@ -285,12 +274,6 @@ export function filterSections(input: {
 				name: OWN_CALENDAR_NAME,
 				color: own?.color || paletteColor(vaultEntries.length),
 				show: own?.show !== false,
-			},
-			{
-				key: TASKS_KEY,
-				name: TASKS_CALENDAR_NAME,
-				color: tasks?.color || paletteColor(vaultEntries.length + 1),
-				show: tasks?.show !== false,
 			},
 		],
 	});

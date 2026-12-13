@@ -39,7 +39,7 @@ function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 }
 
 function server(id: string): CalDavServer {
-	return { id, name: id, url: "https://host", username: "u", owner: "", secretId: "", refreshMinutes: 15 };
+	return { id, url: `https://${id}.example.com`, username: "u", owner: "", secretId: "", refreshMinutes: 15 };
 }
 
 describe("calendar keys", () => {
@@ -87,46 +87,24 @@ describe("the own calendar in the calendar list", () => {
 
 /*
  * 0.6.12: the vault's tasks are a calendar of Lam's own — shown, hidden and
- * coloured like one — and the old `showTasks` flag is migrated into it.
+ * coloured like one — and the old `showTasks` flag is migrated into it. 0.6.16
+ * made that flag the filter menu's "Show → Tasks" KIND, so the calendar list
+ * holds calendars only.
  */
-describe("the Tasks calendar in the calendar list", () => {
-	it("is the second row under Lam, keyed `tasks`, with its own colour and flag", () => {
-		const stored = {
-			[OWN_KEY]: { color: "#111111", show: true },
-			[TASKS_KEY]: { color: "#222222", show: false },
-		};
+describe("the Tasks calendar", () => {
+	it("is not a row in the calendar list any more (0.6.16)", () => {
 		const sections = filterSections({
-			calendarFolder: "Calendar",
-			extraFiles: [],
+			sources: ["Calendar"],
 			vaultPaths: [],
-			stored,
+			stored: {
+				[OWN_KEY]: { color: "#111111", show: true },
+				[TASKS_KEY]: { color: "#222222", show: false },
+			},
 			servers: [],
 		});
 		expect(sections).toHaveLength(1);
 		expect(sections[0].title).toBe("Lam");
-		expect(sections[0].entries).toEqual([
-			{ key: OWN_KEY, name: "Lam", color: "#111111", show: true },
-			{ key: TASKS_KEY, name: "Tasks", color: "#222222", show: false },
-		]);
-	});
-
-	it("is listed, shown and given a palette colour before it has any settings", () => {
-		const sections = filterSections({
-			calendarFolder: "Calendar",
-			extraFiles: [],
-			vaultPaths: ["Calendar/A.ics", "Calendar/B.ics"],
-			stored: {},
-			servers: [],
-		});
-		const lam = sections.find((section) => section.title === "Lam");
-		const tasks = lam?.entries.find((entry) => entry.key === TASKS_KEY);
-		expect(tasks).toBeDefined();
-		expect(tasks?.name).toBe("Tasks");
-		expect(tasks?.color).toBeTruthy();
-		expect(tasks?.show).toBe(true);
-		// The own calendar took the first free palette colour and Tasks the next,
-		// so the two never clash.
-		expect(lam?.entries[0].color).not.toBe(tasks?.color);
+		expect(sections[0].entries).toEqual([{ key: OWN_KEY, name: "Lam", color: "#111111", show: true }]);
 	});
 
 	it("is shown unless its own flag says otherwise", () => {
@@ -304,8 +282,7 @@ describe("filterSections", () => {
 
 	const build = (overrides: Partial<Parameters<typeof filterSections>[0]> = {}) =>
 		filterSections({
-			calendarFolder: folder,
-			extraFiles: ["Elsewhere/Holidays.ics"],
+			sources: [folder, "Elsewhere/Holidays.ics"],
 			vaultPaths,
 			stored: stored(),
 			servers,
@@ -322,17 +299,16 @@ describe("filterSections", () => {
 			"Vault files",
 			// The own calendar is a section of its own.
 			"Lam",
-			// Then one section per server, headed by the server's name.
-			"server-1",
-			"server-2",
+			// Then one section per server, headed by its host (0.6.16).
+			"server-1.example.com",
+			"server-2.example.com",
 		]);
 		expect(build().map((section) => section.entries.map((entry) => entry.name))).toEqual([
-			// The folder's .ics files, in file order, then the additional files in
-			// the order they were chosen.
+			// The folder's .ics files, in file order, then the file source's own.
 			["Personal", "Work", "Holidays"],
-			// The Lam section holds TWO calendars since 0.6.12: the own one, then
-			// the vault's tasks.
-			["Lam", "Tasks"],
+			// The Lam section holds the own calendar, and nothing else since 0.6.16
+			// (the tasks are a KIND, ticked in the menu's "Show" section).
+			["Lam"],
 			// Each server's calendars by name.
 			["Family", "Work"],
 			["Todo"],
@@ -345,7 +321,6 @@ describe("filterSections", () => {
 			"Calendar/Work.ics",
 			"Elsewhere/Holidays.ics",
 			OWN_KEY,
-			TASKS_KEY,
 			caldavKey("server-1", "/khoa/family/"),
 			caldavKey("server-1", "/khoa/work/"),
 			caldavKey("server-2", "/khoa/todo/"),
@@ -369,7 +344,7 @@ describe("filterSections", () => {
 	});
 
 	it("invents the own calendar's row before it has any settings", () => {
-		const sections = build({ stored: {}, extraFiles: [], servers: [] });
+		const sections = build({ stored: {}, sources: [folder], servers: [] });
 		expect(sections.map((section) => section.title)).toEqual(["Vault files", "Lam"]);
 		const own = sections[1].entries[0];
 		expect(own.key).toBe(OWN_KEY);
@@ -377,11 +352,11 @@ describe("filterSections", () => {
 	});
 
 	it("keeps a `Lam` section even when the vault holds no .ics file at all", () => {
-		const sections = build({ vaultPaths: [], extraFiles: [] });
+		const sections = build({ vaultPaths: [], sources: [] });
 		expect(sections.map((section) => section.title)).toEqual([
 			"Lam",
-			"server-1",
-			"server-2",
+			"server-1.example.com",
+			"server-2.example.com",
 		]);
 	});
 
@@ -394,14 +369,15 @@ describe("filterSections", () => {
 		expect(todo?.name).toBe("todo");
 	});
 
-	it("heads a server's section with its host when the server has no name", () => {
+	it("heads a server's section with its host", () => {
 		const unnamed: CalDavServer = {
 			...server("server-1"),
-			name: "",
 			url: "https://radicale.example.com/caldav/",
 		};
 		expect(build({ servers: [unnamed] })[2].title).toBe("radicale.example.com");
-		// No URL yet either: the id is the only thing left.
+		// No URL yet (still being typed): the raw text is the best heading there is.
+		expect(build({ servers: [{ ...unnamed, url: "radic" }] })[2].title).toBe("radic");
+		// No URL at all: the id is the only thing left.
 		expect(build({ servers: [{ ...unnamed, url: "" }] })[2].title).toBe("server-1");
 	});
 
@@ -456,8 +432,7 @@ describe("setCalendarShown", () => {
 
 describe("setAllCalendarsShown", () => {
 	const entries = filterSections({
-		calendarFolder: "Calendar",
-		extraFiles: [],
+		sources: ["Calendar"],
 		vaultPaths: ["Calendar/A.ics", "Calendar/B.ics"],
 		stored: { "Calendar/B.ics": { color: "#e0533d", show: false } },
 		servers: [],
