@@ -132,12 +132,15 @@ date**, and the search icon opens a field that narrows what is on screen.
 ## The event popup
 
 Tap an event — a row, a block, a chip — and it opens: the title in full (it wraps,
-never truncates), the status word if the event is cancelled or tentative,
-**Due** with the date for a deadline or **When** with the times for anything else,
-where it is, its **Calendar**, and its description as **Markdown** — bold, lists,
-`[[note]]` links and web links all behave as they do in a note. **Show more** adds
-where that calendar comes from: the `.ics` file's path, or the server, its account
-and the collection's path. It never prints a password or a secret id.
+never truncates), then one short state — **Open**, **Done**, **Overdue**,
+**Passed**, **Tentative** or **Cancelled**, with **· Read-only** when Lam may not
+write to that calendar — then **Due** with the date (and the time, when it has one)
+for a deadline, or **When** with the date, the time range and the length for
+anything else, where it is, its **Calendar**, and its description as **Markdown** —
+bold, lists, `[[note]]` links and web links all behave as they do in a note.
+**Show more** adds where that calendar comes from: the `.ics` file's path, or the
+server, its account and the collection's path. It never prints a password or a
+secret id.
 
 Both buttons are about the event: **Mark done** writes Lam's own mark (never the
 calendar's), and **Edit** opens the form. **Delete** lives in the form, behind a

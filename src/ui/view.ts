@@ -36,7 +36,7 @@ import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
-import { eventDueRow, type EventState } from "../passed";
+import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
@@ -985,7 +985,7 @@ class EventModal extends Modal {
 		lamModalShell(this);
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
-		this.renderStatus();
+		this.renderState();
 
 		const rows = el(contentEl, "div", "lam-modal-rows");
 		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
@@ -1004,7 +1004,6 @@ class EventModal extends Modal {
 		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
 
 		const editable = canEditEvent(this.host, this.event);
-		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
 		if (!(cancelled && !editable)) {
 			const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
 			if (editable) this.renderActions(buttons, cancelled);
@@ -1029,10 +1028,16 @@ class EventModal extends Modal {
 		stretchModalTitle(this, titleEl);
 	}
 
-	private renderStatus(): void {
-		const status = this.event.status ?? "confirmed";
-		if (status === "confirmed") return;
-		el(this.contentEl, "div", "lam-modal-status", status);
+	/** The one short state under the title: always there, whatever the status. */
+	private renderState(): void {
+		const line = eventStateLine(
+			this.event,
+			this.host.settings.calendars,
+			this.host.settings.doneEvents,
+			new Date(),
+			!canEditEvent(this.host, this.event),
+		);
+		el(this.contentEl, "div", `lam-modal-state is-${line.tone}`, line.text);
 	}
 
 	onClose(): void {

@@ -12,7 +12,7 @@ import {
 import type { DoneEvents } from "./done";
 import { eventDoneMark } from "./done";
 import { isPointInTime } from "./model";
-import type { CalendarEvent, CalendarSettings } from "./types";
+import type { CalendarEvent, CalendarSettings, VaultTask } from "./types";
 
 const ASSIGNMENT_UID_PREFIX = "event-assignment-";
 
@@ -143,4 +143,45 @@ function durationText(event: CalendarEvent): string {
 	const rest = minutes % 60;
 	if (hours === 0) return `${rest} min`;
 	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/** The colour a state word wears: the ones the rows already use. */
+export type StateTone = "muted" | "faint" | "warn" | "late";
+
+/** The one line under the popup's title. */
+export interface StateLine {
+	/** `Open`, `Done`, `Overdue`, `Passed`, `Tentative`, `Cancelled`, or a task's status. */
+	text: string;
+	tone: StateTone;
+}
+
+function withReadOnly(line: StateLine, readOnly: boolean): StateLine {
+	return readOnly ? { text: `${line.text} · Read-only`, tone: line.tone } : line;
+}
+
+/** An event's state in one word: its own status first, then what the day makes it. */
+export function eventStateLine(
+	event: CalendarEvent,
+	calendars: Record<string, CalendarSettings>,
+	done: DoneEvents,
+	now: Date,
+	readOnly: boolean,
+): StateLine {
+	const status = event.status ?? "confirmed";
+	let line: StateLine;
+	if (status === "cancelled") line = { text: "Cancelled", tone: "faint" };
+	else if (status === "tentative") line = { text: "Tentative", tone: "warn" };
+	else if (eventDoneMark(done, event) === "done") line = { text: "Done", tone: "muted" };
+	else if (eventState(event, calendars, done, now).overdue) line = { text: "Overdue", tone: "late" };
+	else if (eventHasPassed(event, now)) line = { text: "Passed", tone: "muted" };
+	else line = { text: "Open", tone: "muted" };
+	return withReadOnly(line, readOnly);
+}
+
+/** A task's state is its Tasks status name — never a word of Lam's own choosing. */
+export function taskStateLine(task: VaultTask, readOnly = false): StateLine {
+	const name = task.statusName.trim();
+	if (name !== "") return withReadOnly({ text: name, tone: "muted" }, readOnly);
+	if (task.cancelled) return withReadOnly({ text: "Cancelled", tone: "faint" }, readOnly);
+	return withReadOnly({ text: task.completed ? "Done" : "Open", tone: "muted" }, readOnly);
 }
