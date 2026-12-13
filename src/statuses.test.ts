@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_STATUSES,
+	cancelledSymbol,
+	checkboxLook,
+	doneSymbol,
 	isCoreStatusName,
 	isDoneType,
 	isOpenType,
@@ -8,6 +11,7 @@ import {
 	normaliseStatuses,
 	statusOf,
 } from "./statuses";
+import type { TaskStatusType } from "./types";
 
 describe("normaliseStatuses", () => {
 	it("falls back to Tasks' own defaults when nothing usable is read", () => {
@@ -118,5 +122,47 @@ describe("status type helpers", () => {
 		expect(isCoreStatusName("in progress")).toBe(true);
 		expect(isCoreStatusName("Waiting")).toBe(false);
 		expect(isCoreStatusName("")).toBe(false);
+	});
+});
+
+describe("checkboxLook", () => {
+	it("draws a todo as an empty, unchecked box", () => {
+		expect(checkboxLook("TODO")).toEqual({ checked: false, symbolShown: false });
+	});
+
+	it("draws a done status as the theme's ticked, accent-filled box", () => {
+		expect(checkboxLook("DONE")).toEqual({ checked: true, symbolShown: false });
+	});
+
+	it("draws every other type as an unchecked box holding its own symbol", () => {
+		expect(checkboxLook("IN_PROGRESS")).toEqual({ checked: false, symbolShown: true });
+		expect(checkboxLook("CANCELLED")).toEqual({ checked: false, symbolShown: true });
+		expect(checkboxLook("NON_TASK")).toEqual({ checked: false, symbolShown: true });
+	});
+
+	it("never asks for a tick and a symbol on one box", () => {
+		const types: TaskStatusType[] = ["TODO", "IN_PROGRESS", "DONE", "CANCELLED", "NON_TASK"];
+		for (const type of types) {
+			const look = checkboxLook(type);
+			expect(look.checked && look.symbolShown).toBe(false);
+		}
+	});
+});
+
+describe("the symbols a day write uses", () => {
+	it("writes Tasks' done symbol, or the table's own DONE status", () => {
+		expect(doneSymbol(DEFAULT_STATUSES)).toBe("x");
+		const custom = normaliseStatuses({
+			coreStatuses: [{ symbol: " ", name: "Todo", nextStatusSymbol: "X", type: "TODO" }],
+			customStatuses: [{ symbol: "X", name: "Done", nextStatusSymbol: " ", type: "DONE" }],
+		});
+		expect(doneSymbol(custom)).toBe("X");
+		expect(doneSymbol([])).toBe("x");
+	});
+
+	it("writes the table's cancelled symbol, else a dash", () => {
+		expect(cancelledSymbol(DEFAULT_STATUSES)).toBe("-");
+		expect(cancelledSymbol(normaliseStatuses([{ symbol: "!", name: "Dropped", type: "CANCELLED" }]))).toBe("!");
+		expect(cancelledSymbol([])).toBe("-");
 	});
 });

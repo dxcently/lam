@@ -27,6 +27,7 @@ import { OWN_CALENDAR_NAME, ownFilePath } from "../own";
 import { filterEvents, filterTasks } from "../search";
 import { OWN_KEY, TASKS_KEY, tasksColor } from "../sources";
 import { isDone } from "../tasks";
+import { checkboxLook } from "../statuses";
 import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
 import {
 	GoToDateModal,
@@ -46,6 +47,7 @@ import {
 	renderHighPrioritySection,
 	renderSyncNote,
 	showEventModal,
+	taskCheckbox,
 	todayIcon,
 	watchEventLongPress,
 	watchLongPress,
@@ -878,18 +880,19 @@ export class LamPanelView extends LamViewBase {
 			row.style.setProperty("--lam-cal-color", color);
 			row.toggleClass("is-future", instance.future);
 			row.toggleClass("is-overdue", instance.overdue);
-			const box = el(row, "input", "lam-check");
-			box.type = "checkbox";
-			box.checked = isDone(instance.task);
-			box.disabled = instance.future;
-			box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Toggle task");
+			const box = el(row, "span", "lam-strip-check");
+			const input = taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType);
+			input.disabled = instance.future;
+			input.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Toggle task");
 			const consumePress = watchTaskStatusMenu(this.host, row, instance);
-			box.addEventListener("click", (evt) => {
+			input.addEventListener("click", (evt) => {
+				evt.preventDefault();
 				evt.stopPropagation();
+				input.checked = checkboxLook(instance.task.statusType).checked;
 				if (instance.future) return;
 				// The click that ends a long press already opened the menu.
 				if (consumePress()) return;
-				box.disabled = true;
+				input.disabled = true;
 				void this.host.toggleTask(instance.task);
 			});
 			const title = el(row, "span", "lam-strip-task-title", instance.task.text);

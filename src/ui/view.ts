@@ -39,6 +39,7 @@ import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
+import { checkboxLook } from "../statuses";
 import { ownFilePath } from "../own";
 import type {
 	CalendarEvent,
@@ -46,6 +47,7 @@ import type {
 	LamData,
 	TaskInstance,
 	TaskStatus,
+	TaskStatusType,
 	TaskTime,
 	VaultTask,
 } from "../types";
@@ -565,6 +567,25 @@ function sameStatusSymbol(a: string, b: string): boolean {
 	return a === b || a.toLowerCase() === b.toLowerCase();
 }
 
+/** The one mark a task's box carries: Obsidian's own checkbox, ticked for a done
+ *  status alone, and the status's character in the box for every other one. */
+export function taskCheckbox(
+	parent: HTMLElement,
+	statusSymbol: string,
+	statusType: TaskStatusType,
+): HTMLInputElement {
+	const look = checkboxLook(statusType);
+	const box = el(parent, "input", "task-list-item-checkbox");
+	box.type = "checkbox";
+	box.checked = look.checked;
+	box.dataset.task = statusSymbol;
+	if (look.symbolShown) {
+		const mark = el(parent, "span", "lam-task-mark", statusSymbol);
+		mark.setAttribute("aria-hidden", "true");
+	}
+	return box;
+}
+
 function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
 	// A hold on a row is a gesture, not a selection: the row's text is not there
 	// to be selected, and a callout popping up over the menu would swallow it.
@@ -661,23 +682,17 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	if (type === "DONE") classes.push("is-done");
 	if (type === "CANCELLED") classes.push("is-cancelled");
 	const row = el(parent, "div", classes.join(" "));
-	row.dataset.task = task.statusSymbol;
-	row.dataset.taskType = type;
 
 	// An untimed task's box and title are one run across the lead and title
 	// columns: the title starts a gap after the box, not at the time column.
 	const time = task.time;
 	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
 	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
-	marker.dataset.task = task.statusSymbol;
-	marker.dataset.taskType = type;
 	if (instance.future) marker.addClass("is-projected");
 	if (time) rowTime(lead, taskTimeText(time));
 
-	const box = el(marker, "input", "task-list-item-checkbox");
-	box.type = "checkbox";
-	box.dataset.task = task.statusSymbol;
-	box.checked = type !== "TODO";
+	const look = checkboxLook(type);
+	const box = taskCheckbox(marker, task.statusSymbol, type);
 	box.disabled = instance.future;
 	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
 	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
@@ -686,7 +701,10 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	// is "change this task's status".
 	const consumePress = watchTaskStatusMenu(host, row, instance);
 	box.addEventListener("click", (evt) => {
+		// Obsidian's box is unchecked and checked from the note, never by the browser.
+		evt.preventDefault();
 		evt.stopPropagation();
+		box.checked = look.checked;
 		if (instance.future) return;
 		// The click that ends a long press already opened the menu.
 		if (consumePress()) return;
@@ -939,15 +957,15 @@ export function renderDayChips(
 		chip.toggleClass("is-done", host.isEventDone(event));
 		shown++;
 	}
-	const color = tasksColor(host.settings.calendars);
 	for (const instance of slice.tasks) {
 		if (shown >= max) break;
 		const chip = clickable(parent, "div", "lam-chip lam-chip-task", (evt) => {
 			evt.stopPropagation();
 			void host.openTask(instance.task);
 		});
-		chip.style.setProperty("--lam-cal-color", color);
-		el(chip, "span", "lam-box").toggleClass("is-done", isDone(instance.task));
+		const box = el(chip, "span", "lam-box");
+		// A chip is a shortcut to the note, so its box is a picture of the status.
+		taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType).tabIndex = -1;
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
 		chip.toggleClass("is-overdue", instance.overdue);
