@@ -135,6 +135,29 @@ describe("parseCalendarData", () => {
 		expect(parseCalendarData("not an icalendar", "2026-01-01", "2026-01-31")).toEqual([]);
 	});
 
+	it("reads a DTSTART with no DTEND as zero-length, and an all-day one as one day (0.6.12)", () => {
+		const noEnd = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:point@example.com
+SUMMARY:Pick up the keys
+DTSTART:20260105T160000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:allday@example.com
+SUMMARY:One day
+DTSTART;VALUE=DATE:20260105
+END:VEVENT
+END:VCALENDAR`;
+		const result = parseCalendarData(noEnd, "2026-01-01", "2026-01-31");
+		expect(result).toHaveLength(2);
+		const point = result.find((item) => item.uid === "point@example.com");
+		// Zero-length, never "16:00–16:01": the start and the end are the same instant.
+		expect(point).toMatchObject({ start: "2026-01-05T16:00", end: "2026-01-05T16:00", allDay: false });
+		const allDay = result.find((item) => item.uid === "allday@example.com");
+		expect(allDay).toMatchObject({ start: "2026-01-05", end: "2026-01-05", allDay: true });
+	});
+
 	it("moves a single instance of an all-day series by RECURRENCE-ID", () => {
 		const allDaySeries = `BEGIN:VCALENDAR
 VERSION:2.0
@@ -192,6 +215,22 @@ END:VCALENDAR`;
 			"tentative",
 		);
 		expect(parseCalendarData(source("plain"), "2026-01-01", "2026-01-31")[0].status).toBe("confirmed");
+	});
+
+	it("marks a VEVENT Lam published from a task with X-LAM-TASK (0.6.12)", () => {
+		const published = (uid: string, extra: string): string => `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:${uid}
+SUMMARY:Pay rent
+DTSTART;VALUE=DATE:20260105
+${extra}
+END:VEVENT
+END:VCALENDAR`;
+		const task = parseCalendarData(published("lam-task-abc1234", "X-LAM-TASK:1"), "2026-01-01", "2026-01-31")[0];
+		expect(task.lamTask).toBe(true);
+		const event = parseCalendarData(published("rent@example.com", ""), "2026-01-01", "2026-01-31")[0];
+		expect(event.lamTask).toBe(false);
 	});
 
 	it("keeps non-recurring UTC events at their local time", () => {

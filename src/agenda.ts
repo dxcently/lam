@@ -35,7 +35,7 @@ export interface WhenLabel {
 }
 
 /** What a "when" label says, which is also how it is drawn. */
-export type WhenKind = "late" | "due" | "soon" | "sched" | "status";
+export type WhenKind = "late" | "due" | "soon" | "sched" | "sched-late" | "status";
 
 /**
  * A task's priority as the agenda's single letter — Org's `[A]`/`[B]`/`[C]`,
@@ -108,12 +108,17 @@ export function isWithinWarningWindow(day: string, today: string, warningDays: n
  *  - `Due today` — it is due today (`kind: "due"`, `--color-orange`);
  *  - `In N d.` — due within the deadline-warning window, and not scheduled
  *    (`kind: "soon"`, `--text-muted`);
+ *  - `Sched. N d. ago` — its ⏳ scheduled date has passed and nothing is due
+ *    (`kind: "sched-late"`, `--color-orange`: the warning window's colour, not
+ *    the red of an overdue 📅 — being late for a day you planned is not the same
+ *    as missing a deadline, 0.6.12);
  *  - `Sched.` — placed on today by its ⏳ date (`kind: "sched"`, `--text-muted`);
  *  - the status NAME — only for a status that is not one of Tasks' four, so a
  *    custom "Waiting" says so (`kind: "status"`, `--color-yellow`). That is what
  *    makes `Waiting` read as a state rather than as a date.
  *
- * `null` when there is nothing to say.
+ * `null` when there is nothing to say. A due date wins when both apply: a task
+ * with an overdue 📅 AND a past ⏳ reads `N d. late`, in red.
  */
 export function taskWhenLabel(
 	task: VaultTask,
@@ -129,7 +134,11 @@ export function taskWhenLabel(
 			return { text: `In ${days} d.`, kind: "soon" };
 		}
 	}
-	if (task.scheduled && task.scheduled === today) return { text: "Sched.", kind: "sched" };
+	if (task.scheduled) {
+		const days = diffDays(today, task.scheduled);
+		if (days === 0) return { text: "Sched.", kind: "sched" };
+		if (days < 0) return { text: `Sched. ${-days} d. ago`, kind: "sched-late" };
+	}
 	const name = (task.statusName ?? "").trim();
 	if (name !== "" && !isCoreStatusName(name)) return { text: name, kind: "status" };
 	return null;

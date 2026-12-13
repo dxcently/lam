@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normaliseStatuses } from "./statuses";
 import { isDone, isOpen, makeTask, parseTaskLine, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import { expandOccurrences } from "./recur";
 
 /** A table with a custom "Waiting" status, as a user would configure in Tasks. */
 const WAITING = normaliseStatuses({
@@ -118,6 +119,103 @@ describe("parseTaskLine", () => {
 		expect(parseTaskLine("- [ ] a ⏬ 📅 2026-01-12")?.priority).toBe("lowest");
 		expect(parseTaskLine("- [ ] a 📅 2026-01-12")?.priority).toBeUndefined();
 		expect(parseTaskLine("- [ ] Call 🔺 📅 2026-01-12")?.text).toBe("Call");
+	});
+});
+
+/*
+ * 0.6.12: an emoji field's value ends at the next field emoji, whatever the
+ * order — Tasks' own field order puts the 🔁 rule BEFORE the dates.
+ */
+describe("parseTaskLine field boundaries (0.6.12)", () => {
+	it("reads a 🔁 rule written before the dates", () => {
+		const parsed = parseTaskLine("- [ ] Pay rent 🔁 every month on the 15th 📅 2026-12-15 #home");
+		expect(parsed?.recurrence).toBe("every month on the 15th");
+		expect(parsed?.due).toBe("2026-12-15");
+		expect(parsed?.placement).toBe("2026-12-15");
+		expect(parsed?.text).toBe("Pay rent #home");
+	});
+
+	it("reads the same rule written after the dates", () => {
+		const parsed = parseTaskLine("- [ ] Pay rent 📅 2026-12-15 🔁 every month on the 15th #home");
+		expect(parsed?.recurrence).toBe("every month on the 15th");
+		expect(parsed?.due).toBe("2026-12-15");
+		expect(parsed?.text).toBe("Pay rent #home");
+	});
+
+	it("ends a value at a trailing tag or block id", () => {
+		expect(parseTaskLine("- [ ] a 🔁 every week #home")?.recurrence).toBe("every week");
+		expect(parseTaskLine("- [ ] a 🔁 every week ^block-1")?.recurrence).toBe("every week");
+		expect(parseTaskLine("- [ ] a 🔁 every week #home #chores")?.recurrence).toBe("every week");
+		expect(parseTaskLine("- [ ] a 🔁 every week #home")?.text).toBe("a #home");
+	});
+
+	it("ends a value at a priority emoji, and keeps the tags in the text", () => {
+		const parsed = parseTaskLine("- [ ] Water plants 🔁 every 3 days 🔼 #garden");
+		expect(parsed?.recurrence).toBe("every 3 days");
+		expect(parsed?.priority).toBe("medium");
+		expect(parsed?.text).toBe("Water plants #garden");
+	});
+
+	it("reads every date field in either order", () => {
+		const before = parseTaskLine("- [ ] a 🔁 every week 🛫 2026-01-05 ⏳ 2026-01-06 📅 2026-01-08 ✅ 2026-01-09");
+		const after = parseTaskLine("- [ ] a 🛫 2026-01-05 ⏳ 2026-01-06 📅 2026-01-08 ✅ 2026-01-09 🔁 every week");
+		for (const parsed of [before, after]) {
+			expect(parsed).toMatchObject({
+				startDate: "2026-01-05",
+				scheduled: "2026-01-06",
+				due: "2026-01-08",
+				doneDate: "2026-01-09",
+				recurrence: "every week",
+				placement: "2026-01-06",
+				text: "a",
+			});
+		}
+	});
+
+	it("keeps the unread fields out of the text", () => {
+		const parsed = parseTaskLine(
+			"- [ ] Renew the domain ➕ 2026-01-01 🆔 abc123 ⛔ 2026-02-01 ❌ 2026-02-02 📅 2026-02-03",
+		);
+		expect(parsed?.due).toBe("2026-02-03");
+		expect(parsed?.text).toBe("Renew the domain");
+	});
+
+	it("expands each rule correctly, in both field orders", () => {
+		const cases: { rule: string; anchor: string; until: string; expected: string[] }[] = [
+			{ rule: "every day", anchor: "2026-01-01", until: "2026-01-04", expected: ["2026-01-02", "2026-01-03", "2026-01-04"] },
+			{ rule: "every 2 days", anchor: "2026-01-01", until: "2026-01-06", expected: ["2026-01-03", "2026-01-05"] },
+			{ rule: "every week", anchor: "2026-01-01", until: "2026-01-22", expected: ["2026-01-08", "2026-01-15", "2026-01-22"] },
+			{ rule: "every 2 weeks", anchor: "2026-01-05", until: "2026-02-03", expected: ["2026-01-19", "2026-02-02"] },
+			{
+				// 2026-01-01 is a Thursday: both weekdays of the rule repeat.
+				rule: "every week on Monday, Wednesday",
+				anchor: "2026-01-01",
+				until: "2026-01-14",
+				expected: ["2026-01-05", "2026-01-07", "2026-01-12", "2026-01-14"],
+			},
+			{ rule: "every month", anchor: "2026-01-15", until: "2026-03-15", expected: ["2026-02-15", "2026-03-15"] },
+			{
+				rule: "every month on the 15th",
+				anchor: "2026-01-15",
+				until: "2026-03-16",
+				expected: ["2026-02-15", "2026-03-15"],
+			},
+			{ rule: "every year", anchor: "2026-01-15", until: "2028-01-15", expected: ["2027-01-15", "2028-01-15"] },
+			{ rule: "every week when done", anchor: "2026-01-01", until: "2026-12-31", expected: [] },
+		];
+
+		for (const { rule, anchor, until, expected } of cases) {
+			for (const line of [
+				`- [ ] Task 🔁 ${rule} 📅 ${anchor} #home`,
+				`- [ ] Task 📅 ${anchor} 🔁 ${rule} #home`,
+			]) {
+				const parsed = parseTaskLine(line);
+				expect(parsed?.recurrence, line).toBe(rule);
+				expect(parsed?.due, line).toBe(anchor);
+				expect(parsed?.text, line).toBe("Task #home");
+				expect(expandOccurrences(parsed?.recurrence ?? "", parsed?.placement ?? "", until), line).toEqual(expected);
+			}
+		}
 	});
 });
 

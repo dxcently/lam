@@ -65,7 +65,6 @@ import {
 	addDays,
 	dayLabel,
 	firstOfMonth,
-	formatTime,
 	isValidYmd,
 	longDayLabel,
 	monthGrid,
@@ -79,10 +78,11 @@ import { calendarFilterButton } from "./filterMenu";
 import { focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
-import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
+import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { ownFolderFrom, parseOwnEvent } from "./own";
 import { filterEvents, filterTasks } from "./search";
+import { OWN_KEY, TASKS_KEY, tasksColor } from "./sources";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
@@ -150,24 +150,21 @@ function hourLabel(parent: HTMLElement, cls: string, hour: number): void {
 	el(cell, "span", "lam-hour-text", `${pad2(hour)}:00`);
 }
 
-/** `HH:MM – HH:MM` for a timed event; `""` when it has no times. */
-function eventTimeRange(event: CalendarEvent): string {
-	const start = formatTime(event.start);
-	const end = formatTime(event.end);
-	if (start === "" || end === "") return "";
-	return `${start} – ${end}`;
+/** `HH:MM – HH:MM` for a timed event, `HH:MM` for one with no end of its own. */
+function blockTimeRange(event: CalendarEvent): string {
+	return eventTimeRange(event, " – ");
 }
 
 /** A block's second line: `HH:MM – HH:MM · location`. */
 function eventTimeMeta(event: CalendarEvent): string {
-	const range = eventTimeRange(event);
+	const range = blockTimeRange(event);
 	if (range === "") return event.location;
 	return event.location === "" ? range : `${range} · ${event.location}`;
 }
 
 /** What a block shows on hover: the whole time range, then the title. */
 function eventTooltip(event: CalendarEvent): string {
-	const range = eventTimeRange(event);
+	const range = blockTimeRange(event);
 	return range === "" ? event.title : `${range} ${event.title}`;
 }
 
@@ -176,6 +173,9 @@ function eventTooltip(event: CalendarEvent): string {
  * render path never builds one per call.
  */
 const EMPTY_TASKS: Map<string, TaskInstance[]> = new Map();
+
+/** The same, for events: a panel filtered to the Tasks calendar has none. */
+const EMPTY_EVENTS = new EventIndex([]);
 
 export class LamPanelView extends LamViewBase {
 	mode: ViewMode = "month";
@@ -191,19 +191,22 @@ export class LamPanelView extends LamViewBase {
 	private bodyEl: HTMLElement | null = null;
 	private detailEl: HTMLElement | null = null;
 	/**
-	 * The temporary, view-level filter set by opening an `.ics` file: only this
-	 * calendar's events are drawn, tasks are hidden, and the header shows a chip
-	 * to clear it. Never written to settings, and cleared when the panel closes.
+	 * The temporary, view-level filter: only one calendar is drawn, and the header
+	 * shows a chip to clear it. It is set by opening an `.ics` file — that
+	 * calendar's events, and no tasks — or by "Show only" in the filter menu, which
+	 * is how TASKS can be shown alone (0.6.12: the Tasks calendar is a calendar, so
+	 * a filter can name it). Never written to settings, and cleared when the panel
+	 * closes.
 	 */
-	private filter: { path: string; name: string } | null = null;
+	private filter: { key: string; name: string } | null = null;
 	/**
 	 * The filter's file, parsed for this session. It is what makes a calendar
 	 * hidden in settings, or one outside the calendar folder, still showable
 	 * without adding anything to the settings.
 	 */
 	private session: SessionCalendar | null = null;
-	/** The filtered index for one window, rebuilt when the window or file changes. */
-	private filterCache: { base: EventIndex; path: string; index: EventIndex } | null = null;
+	/** The filtered index for one window, rebuilt when the window or key changes. */
+	private filterCache: { base: EventIndex; key: string; index: EventIndex } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
@@ -314,7 +317,7 @@ export class LamPanelView extends LamViewBase {
 		if (!calendar && target.kind === "file") {
 			new Notice(`Lam: ${target.name} is not a usable .ics file.`);
 		}
-		this.filter = { path: target.path, name: target.name };
+		this.filter = { key: target.path, name: target.name };
 		this.filterCache = null;
 		this.redraw();
 	}
@@ -483,9 +486,14 @@ export class LamPanelView extends LamViewBase {
 		});
 		this.search.button(actions);
 		// While the temporary file filter is on it decides what is drawn, so the
-		// menu says so first and offers Clear instead.
-		calendarFilterButton(actions, this.host, () =>
-			this.filter ? { name: this.filter.name, clear: () => this.clearFilter() } : null,
+		// menu says so first and offers Clear instead. "Show only" is the panel's
+		// own affordance: a temporary filter naming one calendar — the Tasks one
+		// included — never a saved flag.
+		calendarFilterButton(
+			actions,
+			this.host,
+			() => (this.filter ? { name: this.filter.name, clear: () => this.clearFilter() } : null),
+			(entry) => this.showOnly(entry.key, entry.name),
 		);
 	}
 
@@ -509,6 +517,19 @@ export class LamPanelView extends LamViewBase {
 	private clearFilter(): void {
 		if (!this.filter) return;
 		this.filter = null;
+		this.session = null;
+		this.filterCache = null;
+		this.redraw();
+	}
+
+	/**
+	 * Show ONLY one calendar, from the filter menu's "Show only" — the same
+	 * temporary filter an opened `.ics` file sets, and never a saved show/hide
+	 * flag. Naming the Tasks calendar shows the vault's tasks and no events
+	 * (0.6.12), which is the one way to look at them on their own.
+	 */
+	showOnly(key: string, name: string): void {
+		this.filter = { key, name };
 		this.session = null;
 		this.filterCache = null;
 		this.redraw();
@@ -603,31 +624,43 @@ export class LamPanelView extends LamViewBase {
 		let index: EventIndex;
 		if (!filter) {
 			index = base;
+		} else if (filter.key === TASKS_KEY) {
+			// Showing only the Tasks calendar: it holds no events at all.
+			index = EMPTY_EVENTS;
 		} else {
 			const cached = this.filterCache;
-			if (cached && cached.base === base && cached.path === filter.path) {
+			if (cached && cached.base === base && cached.key === filter.key) {
 				index = cached.index;
 			} else {
-				const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
+				const fromHost = base.all().filter((event) => this.inFilter(event, filter.key));
+				// Only a `.ics` file has a session copy to fall back on; the own
+				// calendar's events always come from the plugin's own index.
 				const events =
-					fromHost.length > 0 || !this.session
+					fromHost.length > 0 || !this.session || filter.key !== this.session.path
 						? fromHost
 						: sessionEvents(this.session, range.from, range.to);
 				index = new EventIndex(events);
-				this.filterCache = { base, path: filter.path, index };
+				this.filterCache = { base, key: filter.key, index };
 			}
 		}
 		return filterEvents(index, this.search.query);
 	}
 
 	/**
-	 * The task index — or nothing at all while a file filter is on: a calendar
+	 * The task index — or nothing at all while a FILE filter is on: a calendar
 	 * file holds events, so a filtered panel shows that calendar alone and no
-	 * vault tasks beside it. The header search narrows it like the events.
+	 * vault tasks beside it. A filter naming the Tasks calendar is the other way
+	 * round: tasks and no events (0.6.12). The header search narrows it like the
+	 * events.
 	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
-		if (this.filter) return EMPTY_TASKS;
+		if (this.filter && this.filter.key !== TASKS_KEY) return EMPTY_TASKS;
 		return filterTasks(this.host.getTaskIndex(), this.search.query);
+	}
+
+	/** True when `event` belongs to the calendar a temporary filter names. */
+	private inFilter(event: CalendarEvent, key: string): boolean {
+		return key === OWN_KEY ? event.source === "own" : event.calendarPath === key;
 	}
 
 	/* ---------------- month: one month at a time ---------------- */
@@ -694,7 +727,7 @@ export class LamPanelView extends LamViewBase {
 		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
-			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks);
+			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor());
 			return;
 		}
 
@@ -809,6 +842,7 @@ export class LamPanelView extends LamViewBase {
 
 		const slice = daySlice(day, events, tasks);
 		const dots = el(cell, "span", "lam-mini-marks");
+		if (slice.tasks.length > 0) dots.style.setProperty("--lam-cal-color", this.tasksColor());
 		let shown = 0;
 		for (const event of [...slice.allDay, ...slice.timed]) {
 			if (shown >= MAX_DAY_MARKS) break;
@@ -888,7 +922,12 @@ export class LamPanelView extends LamViewBase {
 		});
 	}
 
-	/** All-day events (chips) and tasks (tickable rows) above the hour grid. */
+	/**
+	 * A day's strip: all-day events as colour blocks, and tasks as the SAME colour
+	 * block — the Tasks calendar's tint with its solid bar on the left (0.6.12) —
+	 * still carrying the tick box that changes the task. A task belongs to a
+	 * calendar like an event does, so it is drawn like one.
+	 */
 	private renderStrip(
 		column: HTMLElement,
 		day: string,
@@ -906,8 +945,10 @@ export class LamPanelView extends LamViewBase {
 			chip.style.setProperty("--lam-cal-color", event.color);
 			el(chip, "span", "lam-chip-title", event.title);
 		}
+		const color = this.tasksColor();
 		for (const instance of slice.tasks) {
-			const row = el(column, "div", "lam-strip-task");
+			const row = el(column, "div", "lam-strip-task lam-strip-chip");
+			row.style.setProperty("--lam-cal-color", color);
 			row.toggleClass("is-future", instance.future);
 			row.toggleClass("is-overdue", instance.overdue);
 			const box = el(row, "input", "lam-check");
@@ -927,6 +968,11 @@ export class LamPanelView extends LamViewBase {
 				void this.host.openTask(instance.task);
 			});
 		}
+	}
+
+	/** The Tasks calendar's colour — what marks a task as that calendar's (0.6.12). */
+	private tasksColor(): string {
+		return tasksColor(this.host.settings.calendars);
 	}
 
 	/**
@@ -1018,7 +1064,7 @@ export class LamPanelView extends LamViewBase {
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
 			const slice = daySlice(day, events, tasks);
-			renderDayMarks(cell, slice.allDay, slice.tasks);
+			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor());
 		}
 
 		// Row 3: the hours, one gutter of labels beside one column per day.

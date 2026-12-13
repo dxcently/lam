@@ -57,7 +57,7 @@ import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
 import { ownFolder } from "./own";
-import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY } from "./sources";
+import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY, TASKS_CALENDAR_NAME, TASKS_KEY } from "./sources";
 import type { CalDavServer, CalendarSettings, LamData } from "./types";
 
 /** How often a newly added server is re-fetched, in minutes. */
@@ -71,10 +71,10 @@ export const DEFAULT_SETTINGS: LamData = {
 	cache: {},
 	publishServer: "",
 	publishPath: "",
+	publishTasks: true,
 	published: {},
 	weekStartsMonday: true,
 	showDone: false,
-	showTasks: true,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
@@ -496,6 +496,33 @@ export class LamSettingTab extends PluginSettingTab {
 				),
 		);
 
+		// The vault's tasks, listed with the own calendar since 0.6.12: same row,
+		// same colour picker, same show/hide toggle — and no file anywhere, so
+		// nothing here writes to the vault.
+		const tasks = this.tasksCalendar();
+		group.addSetting((setting) =>
+			setting
+				.setName(TASKS_CALENDAR_NAME)
+				.setDesc("The vault's tasks, as one calendar. Nothing is written for it — the tasks stay in their notes.")
+				.addColorPicker((picker) =>
+					picker.setValue(tasks.color).onChange(async (value) => {
+						this.tasksCalendar().color = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip("Show this calendar")
+						.setValue(tasks.show)
+						.onChange(async (value) => {
+							this.tasksCalendar().show = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
 		this.renderPublish(group);
 	}
 
@@ -509,11 +536,29 @@ export class LamSettingTab extends PluginSettingTab {
 	}
 
 	/**
+	 * The Tasks calendar's settings entry — the vault's tasks, listed under `Lam`
+	 * with the own calendar since 0.6.12. Its colour and show flag are all it
+	 * holds: nothing is ever written for it, and the tasks stay in the notes.
+	 */
+	private tasksCalendar(): CalendarSettings {
+		const existing = this.plugin.settings.calendars[TASKS_KEY];
+		if (existing && existing.color !== "") return existing;
+		const created: CalendarSettings = { color: existing?.color || this.nextPaletteColor(), show: existing?.show !== false };
+		this.plugin.settings.calendars[TASKS_KEY] = created;
+		return created;
+	}
+
+	/**
 	 * The optional one-way mirror. "Publish to" picks a server, "Calendar" the
 	 * collection on it; both empty (the default) means the own calendar never
 	 * leaves the vault. Changing either forgets what was published — the record
 	 * belongs to the collection it was written to, and Lam does not delete
 	 * anything it cannot vouch for.
+	 *
+	 * Since 0.6.12 the same mirror carries the vault's dated open TASKS, one
+	 * all-day event each, and "Include tasks" (on by default) is the switch that
+	 * adds them. It is one-way too: a tick happens in Obsidian, never in the
+	 * calendar app, and nothing is ever read back.
 	 */
 	private renderPublish(group: SettingGroup): void {
 		const servers = this.plugin.settings.servers;
@@ -570,6 +615,23 @@ export class LamSettingTab extends PluginSettingTab {
 						this.display();
 					});
 				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Include tasks")
+				.setDesc(
+					"Also publish the vault's dated open tasks, one all-day event each, so a " +
+						"calendar app subscribed to Lam sees them. One-way: tick a task in Obsidian.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
+						this.plugin.settings.publishTasks = value;
+						await this.plugin.saveSettings();
+						// Turning it off removes what was published, so publish at once.
+						await this.plugin.publishOwn();
+					}),
+				),
 		);
 
 		group.addSetting((setting) =>
@@ -954,9 +1016,20 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- Tasks ---------------- */
 
-	/** One card for how vault tasks are read and placed. */
+	/**
+	 * One card for how vault tasks are read and placed.
+	 *
+	 * There is no "Show tasks" row any more (0.6.12): vault tasks ARE a calendar —
+	 * `Tasks`, listed and coloured beside the own one — so its show/hide toggle
+	 * sits with every other calendar's, in the Own calendar card above.
+	 */
 	private renderTasks(): void {
-		const group = new SettingGroup(this.containerEl).setHeading("Tasks");
+		const group = new SettingGroup(this.containerEl).setHeading(
+			this.headingWithDesc(
+				"Tasks",
+				"Vault tasks are the “Tasks” calendar: its colour and show/hide toggle are in the Own calendar card above.",
+			),
+		);
 
 		group.addSetting((setting) =>
 			setting
@@ -989,22 +1062,6 @@ export class LamSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 							this.plugin.renderViews();
 						}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Show tasks")
-				.setDesc(
-					"Off: vault tasks are left out of both views and every lam block. " +
-						"The header's filter menu ticks the same setting.",
-				)
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.showTasks !== false).onChange(async (value) => {
-						this.plugin.settings.showTasks = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
 				),
 		);
 

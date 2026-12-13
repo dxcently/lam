@@ -465,12 +465,13 @@
 }
 
 /* A task's box inside a wide month chip: square (0.6.10), like the marks under a
-   narrow cell's number. */
+   narrow cell's number, and drawn in the Tasks calendar's colour (0.6.12) —
+   `--lam-cal-color` is set on the chip from that calendar. */
 .lam-box {
 	flex: 0 0 auto;
 	width: 7px;
 	height: 7px;
-	border: 1px solid var(--text-muted);
+	border: 1px solid var(--lam-cal-color, var(--text-muted));
 	border-radius: 0;
 }
 
@@ -530,12 +531,15 @@
 	background: var(--text-muted);
 }
 
+/* A task's mark under a day number is an OUTLINE in the Tasks calendar's colour
+   (0.6.12), where an event's is a fill in its calendar's: two kinds of item, two
+   calendars. A done task's mark stays faint, whatever colour its calendar is. */
 .lam-ring {
 	flex: 0 0 auto;
 	box-sizing: border-box;
 	width: 5px;
 	height: 5px;
-	border: 1px solid var(--text-muted);
+	border: 1px solid var(--lam-cal-color, var(--text-muted));
 	border-radius: 0;
 }
 
@@ -908,11 +912,12 @@
  * The "when" label, coloured by what it says (0.6.9) and only ever with the
  * theme's own colour variables:
  *
- *   N d. late   --color-red                    the one alarm in the row
- *   Due today   --color-orange, semibold       inside the warning window
- *   In N d.     --color-orange, semibold       inside the warning window
- *   Sched.      --text-muted, normal           placed here, nothing due
- *   Waiting     --color-yellow                 a custom STATUS, not a date
+ *   N d. late       --color-red                 the one alarm in the row
+ *   Due today       --color-orange, semibold    inside the warning window
+ *   In N d.         --color-orange, semibold    inside the warning window
+ *   Sched. N d. ago --color-orange              planned for a day now past (0.6.12)
+ *   Sched.          --text-muted, normal         placed here, nothing due
+ *   Waiting         --color-yellow               a custom STATUS, not a date
  *
  * Everything inside the warning window is orange and semibold — the same signal
  * a day heading's countdown gets — so "nearly due" reads the same everywhere and
@@ -926,6 +931,13 @@
 .lam-row-when.is-soon {
 	color: var(--color-orange);
 	font-weight: var(--font-semibold);
+}
+
+/* A ⏳ date that has passed is a slip, not a missed deadline (0.6.12): the
+   warning window's orange, never the red an overdue 📅 gets. */
+.lam-row-when.is-sched-late {
+	color: var(--color-orange);
+	font-weight: var(--font-normal);
 }
 
 .lam-row-when.is-sched {
@@ -1184,6 +1196,10 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
+/* A task in the Week/Day strip is a chip like an all-day event's — the Tasks
+   calendar's tint and its solid bar — carrying the tick box that changes it
+   (0.6.12). It keeps `.lam-strip-chip`'s colours and adds the gap its own
+   contents need. */
 .lam-strip-task {
 	display: flex;
 	align-items: center;
@@ -1230,6 +1246,13 @@
 .lam-strip-chip:hover {
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
 	color: var(--text-normal);
+}
+
+/* A task's chip holds a box and a title, so it keeps a small gap (the event
+   chip's `gap: 0` above would close it). Written after `.lam-strip-chip`, which
+   is what makes this rule win. */
+.lam-strip-task.lam-strip-chip {
+	gap: var(--size-2-2);
 }
 
 /* The hour gutter stays put while the day columns scroll sideways. Its width is
@@ -1893,7 +1916,7 @@
 	box-sizing: border-box;
 	width: 5px;
 	height: 5px;
-	border: 1px solid var(--text-muted);
+	border: 1px solid var(--lam-cal-color, var(--text-muted));
 	border-radius: 0;
 }
 

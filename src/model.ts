@@ -214,13 +214,54 @@ export function segmentStart(event: CalendarEvent, day: string): number {
 	return dayOf(event.start) === day ? minutesOfDay(event.start) : 0;
 }
 
+/** The fewest minutes a timed block is drawn at, so its title has room. */
+export const MIN_BLOCK_MINUTES = 15;
+
+/**
+ * How many minutes tall a block for an event with NO END of its own is drawn: it
+ * is a point in time, so nothing is invented in its text and the block simply
+ * gets a sensible height (0.6.12). Its placement in the grid is still its start.
+ */
+export const POINT_BLOCK_MINUTES = 30;
+
+/**
+ * True when a timed event has no end of its own — a `DTSTART` with no `DTEND`
+ * and no `DURATION`, which `ics.ts` reads as zero-length (0.6.12). It is a point
+ * in time: its row, cell and block say `16:00`, never `16:00–16:01`.
+ */
+export function isPointInTime(event: { allDay: boolean; start: string; end: string }): boolean {
+	return !event.allDay && event.start !== "" && event.start === event.end;
+}
+
+/**
+ * A timed event's time as a row, a month cell, a block's second line and the
+ * details modal all say it: `16:00–17:00` for an event with an end, `16:00` for
+ * one without, `all day` for an all-day event, `""` when there is no time to
+ * read. `separator` is the space (or none) each surface prefers around the dash.
+ */
+export function eventTimeRange(
+	event: { allDay: boolean; start: string; end: string },
+	separator = "–",
+): string {
+	if (event.allDay) return "all day";
+	const start = formatTime(event.start);
+	if (start === "") return "";
+	const end = formatTime(event.end);
+	if (end === "" || isPointInTime(event)) return start;
+	return `${start}${separator}${end}`;
+}
+
 /** Minutes since midnight for a timed event's end on a given day. */
 export function segmentEnd(event: CalendarEvent, day: string): number {
 	if (event.allDay) return 24 * 60;
+	const start = segmentStart(event, day);
+	// A point in time gets a block of its own, never a whole day: the midnight
+	// rule below would otherwise stretch a 00:00 event to 24 hours.
+	if (isPointInTime(event)) return Math.min(24 * 60, start + POINT_BLOCK_MINUTES);
 	const lastDay = dayOf(event.end) === day;
 	const end = lastDay ? minutesOfDay(event.end) : 24 * 60;
-	const start = segmentStart(event, day);
-	return end === 0 && lastDay ? 24 * 60 : Math.max(start + 15, end);
+	if (end === 0 && lastDay) return 24 * 60;
+	return Math.max(start + MIN_BLOCK_MINUTES, end);
 }
 
 export interface PlacedSegment {

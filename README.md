@@ -74,11 +74,12 @@ Settings is four groups, each one card with a row per setting:
   path, colour, show/hide), then the additional calendar files chosen from
   elsewhere in the vault, then **Reset colours**.
 - **Own calendar** — the one calendar Lam writes: its folder, its row in the
-  list, and the optional publish target. See
-  [The own calendar](#the-own-calendar).
+  list, then the **Tasks** calendar's row (0.6.12), and the optional publish
+  target. See [The own calendar](#the-own-calendar).
 - **CalDAV servers** — optional; one group per server. See
   [CalDAV servers](#caldav-servers-optional).
-- **Tasks** — how vault tasks are read and placed.
+- **Tasks** — how vault tasks are read and placed. Its show/hide and colour are
+  the **Tasks** calendar's row above, beside `Lam`.
 
 | Setting | What it does |
 | --- | --- |
@@ -88,10 +89,11 @@ Settings is four groups, each one card with a row per setting:
 | Reset colours | Hand the palette out again in file order, additional files included. Server calendars and the own calendar keep their own colours. |
 | Own calendar folder | Where Lam's own events live, one file per event (default `<Calendar folder>/lam`). Type it or **Browse** for it; **Reset** goes back to the default. The folder is created when the first event is saved into it, so it does not have to exist yet. |
 | Lam | The own calendar's colour and show/hide toggle, like any other calendar's. |
+| Tasks | The vault's tasks as one calendar (0.6.12): a colour and a show/hide toggle, exactly like any other calendar's. Nothing is written for it — the tasks stay in their notes. This row replaces the old *Show tasks* switch, whose value it takes over. |
 | Publish to / Calendar | Optional one-way mirror of the own calendar to one CalDAV collection. **None** (the default) means nothing is ever sent. |
+| Include tasks | On by default: the publish also mirrors the vault's dated open tasks, one all-day event each, into that same collection. See [Publishing](#publishing-optional-one-way). |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
-| Show tasks | On by default: off hides every vault task in both views and in `lam` blocks, leaving the calendars alone. The header's filter menu ticks the same setting. |
 | Show done tasks | Off by default: tasks in a finished state — one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅` — are hidden. In-progress and waiting tasks always show. |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
 | Upcoming range (days) | **14** by default (1–90): how far ahead the sidebar's **Upcoming** list looks. It lists only the days in that range that hold something, so a longer range finds the first quiet week's item. |
@@ -315,6 +317,10 @@ With a target set, Lam **mirrors** the own folder to that collection:
   on the next round, shown as the same faint `offline` note a failed fetch uses —
   never as a blocking error.
 
+Since **0.6.12** the same mirror carries the vault's **tasks** — see
+[Publishing tasks](#publishing-tasks-0612); **Include tasks** (on by default) is
+the switch that adds them.
+
 The mirror is one-way: **Lam never reads events back from it into the folder**, so
 edit a Lam event in Lam. To keep the collection from showing every own event twice
 when it is also ticked as a source, the publish target is disabled in that
@@ -324,6 +330,50 @@ ticked, the cross-source de-duplication prefers the own-calendar copy.
 The password is only ever used through Obsidian's secret storage, exactly as for
 any other server, and every request goes through `requestUrl` — publish requests
 included.
+
+#### Publishing tasks (0.6.12)
+
+With a publish target set, **Include tasks** (on by default) also mirrors the
+vault's **dated, open** tasks into the same collection, so a calendar app that
+adds Lam's calendar sees your tasks beside your events. It is the same mirror:
+one content hash per UID in plugin data, `PUT` what changed, `DELETE` what Lam
+published and no longer has, debounced a couple of seconds after a vault change,
+retried on the next round and shown as the same faint `offline` note on failure —
+so several devices publishing the same state stays harmless.
+
+One task is one **all-day event** on the day it is placed on (`⏳` when it has
+one, else `📅`):
+
+```
+SUMMARY:Pay rent
+CATEGORIES:Tasks,home
+DESCRIPTION:notes/home/todo.md
+  obsidian://open?vault=My%20Vault&file=notes%2Fhome%2Ftodo.md
+DTSTART;VALUE=DATE:20261215
+TRANSP:TRANSPARENT
+X-LAM-TASK:1
+RRULE:FREQ=MONTHLY;BYMONTHDAY=15        (when the 🔁 rule is expandable)
+```
+
+- The **summary** is the task's text without its `#tags`; the tags ride in
+  `CATEGORIES`, together with `Tasks`, so another app can filter on them.
+- The **UID** is `lam-task-` plus a short hash of the note's path and the task's
+  text — **not** of its dates or status. Ticking a task, moving its date or
+  giving it a recurrence therefore rewrites the same resource instead of leaving
+  an orphan behind. Two lines in one note that hash alike get `-2`, `-3` in line
+  order.
+- An expandable `🔁` rule becomes the equivalent `RRULE` (`FREQ`, `INTERVAL`,
+  `BYDAY`, `BYMONTHDAY`) counting from the placement date; `when done` and
+  unrecognised rules publish as a single event, because their next date is
+  Obsidian's decision.
+- Done and cancelled tasks, tasks that lose their date, deleted lines and tasks
+  in *Excluded folders* simply leave the set, and the diff deletes them. Hiding
+  the **Tasks** calendar in the filter does **not** unpublish — that flag is
+  about what is drawn.
+- **One-way**: Lam never reads the mirror back, and a task is ticked in Obsidian.
+  When the publish-target collection is also visible as a source, occurrences
+  carrying `X-LAM-TASK` (or a `lam-task-` UID) are ignored on read, so a task
+  never shows twice.
 
 ## The two views
 
@@ -454,9 +504,13 @@ calendars. Each row has its calendar's colour as a `●` and a tick for its save
 show/hide flag; tapping one flips that flag (the very same one the settings
 toggle writes, so the menu and settings always agree), and both open views
 redraw at once. The menu reopens where it was after each tap, so several
-calendars can be ticked in a row. Under the list: a **Tasks** tick (the same
-`showTasks` setting as Settings → Tasks' *Show tasks*), then **Show all** /
-**Hide all**. While any calendar is hidden the button itself turns accent
+calendars can be ticked in a row. Under the list, **Show all** / **Hide all**.
+The vault's tasks are a calendar too (0.6.12 — see
+[Tasks are a calendar](#tasks-are-a-calendar-0612)), so they are a `Tasks` row
+under **Lam** rather than a tick of their own, and on a full panel the **Lam**
+section also offers **Show only Lam** / **Show only Tasks**, which sets the
+temporary single-calendar filter (the same one an opened `.ics` file sets).
+While any calendar is hidden the button itself turns accent
 coloured, so a filter that is on is visible without opening anything. The
 temporary one-calendar filter from [opening an `.ics`
 file](#opening-an-ics-file-061) still wins while it is on: the menu's first line
@@ -467,7 +521,8 @@ then reads `Showing only: <name>` with a **Clear** action.
 Since **0.6.6** the filter menu is no longer one flat list: it is grouped by
 where each calendar comes from, with a heading over each section, in this order
 — **Vault files** (the calendar folder's `.ics` files, then *Additional calendar
-files*), **Lam** (the own calendar), then one section per CalDAV server, headed
+files*), **Lam** (the own calendar, then the **Tasks** calendar since 0.6.12),
+then one section per CalDAV server, headed
 by the server's name (its host when the name is empty). Headings are plain label
 rows in Obsidian's own style, a section with no calendars is left out entirely,
 and sections are separated by separators. Everything else is unchanged: the same
@@ -502,6 +557,7 @@ Org agenda entry. Week/Day grids, Month and Year are unchanged.
 09:00–10:00   Stand-up                Personal
 [✓]           [A] Call the plumber    Notes · Due today
 [ ]           [-] Old idea            Todo · 3 d. late
+[ ]           [B] Draft the deck      Work · Sched. 2 d. ago
 ```
 
 Three columns, and the first visible thing in a row starts at the same left edge
@@ -564,20 +620,25 @@ faint, or `--color-orange` and semibold once the day is inside the warning windo
 the priority letter is `--color-red` `[A]`, `--color-orange` `[B]`,
 `--text-faint` `[C]`; the "when" label is `--color-red` for `N d. late`,
 `--color-orange` and semibold for `Due today` and `In N d.` inside the warning
-window, `--text-muted` for `Sched.`, and `--color-yellow` for a custom status
-name. An `IN_PROGRESS` box glyph is `--text-accent` (0.6.10 — the accent, so it
+window, `--color-orange` for `Sched. N d. ago`, `--text-muted` for `Sched.`, and
+`--color-yellow` for a custom status name. An `IN_PROGRESS` box glyph is `--text-accent` (0.6.10 — the accent, so it
 follows the theme, where it used to be a palette blue), `DONE` fills
 `--color-green`, a custom status edges its box in `--color-yellow`, `CANCELLED`
 stays faint and struck through, and a `TENTATIVE` event says so in
 `--color-yellow`. Titles stay normal text, so a list stays calm — and so does a
 task's source, while an **event's** calendar name is drawn in that calendar's own
-colour (0.6.9).
+colour (0.6.9) — and since 0.6.12 a **task's** note name is drawn in the Tasks
+calendar's colour, because the tasks are a calendar too
+([Tasks are a calendar](#tasks-are-a-calendar-0612)).
 
 The **when** label is one of `Sched.` (placed on today by its `⏳` date),
-`Due today`, `In N d.` (due inside the deadline-warning window), or `N d. late`
-(overdue, in `--color-red`); with none of those it is the task's status name
-whenever that name is not one of Obsidian Tasks' four core ones, so a custom
-*Waiting* status reads `Waiting`.
+`Sched. N d. ago` (its `⏳` date has passed, in `--color-orange` — a slipped plan,
+not a missed deadline, 0.6.12), `Due today`, `In N d.` (due inside the
+deadline-warning window), or `N d. late` (overdue, in `--color-red`); with none of
+those it is the task's status name whenever that name is not one of Obsidian
+Tasks' four core ones, so a custom *Waiting* status reads `Waiting`. A due date
+wins when both apply: an overdue `📅` reads `N d. late` even when the `⏳` is also
+past.
 
 #### Task states are Obsidian Tasks' states
 
@@ -632,6 +693,28 @@ suffix (`· in 2 d.`, `· tomorrow`) is orange too instead of faint, and
 nothing further out competes with them — overdue stays `--color-red`, everything
 outside the window `--text-muted`. Event rows get nothing extra: the warning is
 about what is nearly due, not about what is merely coming.
+
+### Tasks are a calendar (0.6.12)
+
+The vault's tasks are listed as **one more calendar of Lam's own**: in the
+calendar list — Settings → *Own calendar*, and the header filter menu's **Lam**
+group — the own-events calendar `Lam` is followed by **Tasks**.
+
+- It has a **colour** from the palette (changeable like any calendar's) and the
+  **same show/hide toggle**; it replaces the separate *Show tasks* switch, whose
+  value migrates into it once. **Show all** / **Hide all** include it.
+- That colour is what marks a task as belonging to a calendar, wherever tasks
+  are drawn: the square outlines under a day number in Month, Year and the
+  sidebar, the tick box inside a wide month chip, the task chips in the Week/Day
+  all-day strip (the same tint and left bar an all-day event's chip has), and the
+  note's name on a list row — which reads exactly as before, now in the Tasks
+  colour. Status and "when" label colours are unchanged.
+- A full panel's filter menu offers **Show only Tasks** under **Lam**: the
+  temporary single-calendar filter, so you can look at the tasks with no events
+  around them. Like any temporary filter it is cleared from the header chip and
+  never touches a saved toggle.
+- Nothing else changes: **tasks still live only in notes**, ticking still goes
+  through the Obsidian Tasks plugin, and Lam writes nothing new for them.
 
 ### Opening an `.ics` file (0.6.1)
 
@@ -700,7 +783,10 @@ Every `.ics` file in the calendar folder is parsed with
 [ical.js](https://github.com/kewisch/ical.js) and expanded for the days on
 screen: `RRULE` / `RDATE` / `EXDATE` are expanded, `RECURRENCE-ID` overrides are
 placed at their own time, and all-day, timed, `TZID` and multi-day events are
-shown in local time. All-day values stay `YYYY-MM-DD`. `STATUS` is read too: a
+shown in local time. All-day values stay `YYYY-MM-DD`; a timed event with a
+`DTSTART` and no `DTEND`/`DURATION` is zero-length and is shown as its start time
+alone (`16:00`, never `16:00–16:01`) in every row, cell, modal and grid block,
+whose block still gets a sensible 30-minute height (0.6.12). `STATUS` is read too: a
 `CANCELLED` event is kept, drawn with its title struck through and the word
 *cancelled* after it, and a `TENTATIVE` one carries *tentative* — editing a
 status is out of scope, only reading it.
@@ -744,6 +830,14 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 ```
 
 - **placement**: `⏳` when present, otherwise `📅`. A task with neither is ignored.
+- **field order does not matter** (0.6.12): every emoji field's value ends at the
+  NEXT field emoji — `🔁 ➕ 🛫 ⏳ 📅 ✅ ❌ 🆔 ⛔` and the five priority emoji — or at
+  a trailing `#tag` / `^block-id`, whichever comes first. Tasks' own order puts
+  the `🔁` rule BEFORE the dates, so
+  `- [ ] Pay rent 🔁 every month on the 15th 📅 2026-12-15 #home` reads its rule as
+  `every month on the 15th` (before 0.6.12 it swallowed the rest of the line, so
+  the task never repeated), and `every week on Monday, Wednesday 📅 …` repeats on
+  both days. A task's `#tags` stay in its text, which is what search reads.
 - **state**: the checkbox character, read through the Obsidian Tasks status table
   (see [Task states](#task-states-are-obsidian-tasks-states)). A `NON_TASK`
   symbol is not a task at all; an unknown one is a to-do task, preserved.
@@ -751,7 +845,8 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
   and used by the High priority section. A line with none has no letter.
 - `🛫` start and `✅` done are shown as metadata; `✅` counts as done, as does a
   `DONE` or `CANCELLED` status.
-- `🔁` recurrence is expanded for display: `every day`, `every N days`, `every week`,
+- `🔁` recurrence is expanded for display (and published as an `RRULE` — see
+  [Publishing tasks](#publishing-tasks-0612)): `every day`, `every N days`, `every week`,
   `every N weeks`, `every week on Monday, Thursday`, `every month`, `every N months`,
   `every month on the 1st`, `every month on the last`, `every year`.
   `when done` and unrecognised rules cannot be projected, so only the task's own
@@ -783,7 +878,9 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 - No OAuth, no Google/Microsoft account sign-in; the server source is Basic-auth
   CalDAV only, and the only request that writes anything is the optional publish
   mirror.
-- No task → calendar sync, and no `VTODO` support (only `VEVENT`s are read).
+- No `VTODO` support (only `VEVENT`s are read) — but since 0.6.12 the dated open
+  tasks ARE published into the own calendar's CalDAV mirror, one all-day `VEVENT`
+  each, one-way ([Publishing tasks](#publishing-tasks-0612)).
 - No recurring-task *completion* logic of its own: with the Tasks plugin it
   delegates, and without it a tick steps along Tasks' four default statuses.
 - No lunar dates, holidays, weather, notifications or alarms.
@@ -804,7 +901,10 @@ npm test         # vitest: task lines and their Tasks statuses, priority → [A]
                  #         bumped), cross-source de-duplication, day buckets, own-event
                  #         files (round-trip, all-day, linked notes), publish diff,
                  #         the additional-file rules and the excluded-folders list,
-                 #         where a row's source sits (inline or on its own line)
+                 #         where a row's source sits (inline or on its own line),
+                 #         task → VEVENT mapping (RRULE, stable UIDs, collisions),
+                 #         the calendar list's Tasks entry and the `showTasks`
+                 #         migration, and the point-in-time event label
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into

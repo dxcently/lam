@@ -4,7 +4,11 @@ import {
 	EventIndex,
 	buildTaskIndex,
 	daySlice,
+	eventTimeRange,
+	isPointInTime,
 	layoutDay,
+	MIN_BLOCK_MINUTES,
+	POINT_BLOCK_MINUTES,
 	upcomingDays,
 	UPCOMING_RANGE_DEFAULT,
 	UPCOMING_RANGE_MAX,
@@ -143,6 +147,51 @@ describe("buildTaskIndex", () => {
 	it("drops tasks outside the horizon", () => {
 		const index = buildTaskIndex(tasks("- [ ] far away 📅 2027-01-02"), BASE);
 		expect(bucket(index, "2027-01-02")).toEqual([]);
+	});
+});
+
+/*
+ * 0.6.12: a timed event with a DTSTART and no DTEND/DURATION is a point in
+ * time, and every surface says its start time alone.
+ */
+describe("a timed event with no end (0.6.12)", () => {
+	const point = event({ start: "2026-01-05T16:00", end: "2026-01-05T16:00" });
+
+	it("is recognised as a point in time, and a dated all-day event is not", () => {
+		expect(isPointInTime(point)).toBe(true);
+		expect(isPointInTime(event({}))).toBe(false);
+		expect(isPointInTime({ allDay: true, start: "2026-01-05", end: "2026-01-05" })).toBe(false);
+	});
+
+	it("says only its start time, never a minute-long range", () => {
+		expect(eventTimeRange(point)).toBe("16:00");
+		expect(eventTimeRange(point, " – ")).toBe("16:00");
+	});
+
+	it("keeps a real range, and an all-day event, as they were", () => {
+		expect(eventTimeRange(event({}))).toBe("09:00–10:00");
+		expect(eventTimeRange(event({}), " – ")).toBe("09:00 – 10:00");
+		expect(eventTimeRange({ allDay: true, start: "2026-01-05", end: "2026-01-07" })).toBe("all day");
+	});
+
+	it("still sits in the day it starts on, and gets a block of its own", () => {
+		const index = new EventIndex([point]);
+		expect(index.on("2026-01-05")).toHaveLength(1);
+		expect(index.on("2026-01-06")).toHaveLength(0);
+
+		const placed = layoutDay([point], "2026-01-05");
+		expect(placed[0].start).toBe(16 * 60);
+		// A sensible minimum height, decided in minutes — the text says nothing.
+		expect(placed[0].end).toBe(16 * 60 + POINT_BLOCK_MINUTES);
+		expect(POINT_BLOCK_MINUTES).toBeGreaterThan(MIN_BLOCK_MINUTES);
+		expect(placed[0].continuesAfter).toBe(false);
+	});
+
+	it("gives a point event at midnight a block, not a whole day", () => {
+		const midnight = event({ start: "2026-01-05T00:00", end: "2026-01-05T00:00" });
+		const placed = layoutDay([midnight], "2026-01-05");
+		expect(placed[0].start).toBe(0);
+		expect(placed[0].end).toBe(POINT_BLOCK_MINUTES);
 	});
 });
 

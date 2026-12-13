@@ -10,6 +10,14 @@
  * character. The task is placed on ⏳ when present, otherwise on 📅; a line
  * carrying neither is not a calendar task and is ignored.
  *
+ * EVERY field's value ends at the next field emoji, whatever the order of the
+ * fields on the line, and at a trailing `#tag` / `^block-id` — never at the end
+ * of the line (0.6.12). Tasks' own field order puts the 🔁 rule BEFORE the
+ * dates, so the old "run to the end of the line" rule gave `🔁` the value
+ * `every month on the 15th 📅 2026-12-15 #home`: the rule read as unknown (the
+ * task never repeated) and `every week on Monday, Wednesday` only matched its
+ * first weekday. The tags stay in the task's TEXT, which is what search reads.
+ *
  * The checkbox character is NOT interpreted here by name: `statuses.ts` holds
  * the table (from the user's Tasks settings, or Tasks' defaults) and this module
  * simply asks it what `[/]`, `[w]` or `[>]` means. A character no status claims
@@ -26,13 +34,14 @@ import type { TaskStatus } from "./types";
 
 const TASK_LINE = /^(\s*)(?:[-*+]|\d+[.)])\s+\[(.|[^\]])?\]\s?(.*)$/;
 
-const FIELDS: { emoji: string; key: "start" | "scheduled" | "due" | "done" | "recurrence" }[] = [
-	{ emoji: "🛫", key: "start" },
-	{ emoji: "⏳", key: "scheduled" },
-	{ emoji: "📅", key: "due" },
-	{ emoji: "✅", key: "done" },
-	{ emoji: "🔁", key: "recurrence" },
-];
+/**
+ * Every emoji that OPENS a field — the five Lam reads (🛫 start, ⏳ scheduled,
+ * 📅 due, ✅ done, 🔁 recurrence) plus the four it does not (➕ created,
+ * ❌ cancelled, 🆔 depends-on, ⛔ on-hold) and the five priority emoji — because a
+ * field's value ends at the next one of these, whichever field comes first
+ * (0.6.12).
+ */
+const FIELD_EMOJI = ["📅", "⏳", "🛫", "✅", "❌", "➕", "🆔", "⛔", "🔁", "🔺", "⏫", "🔼", "🔽", "⏬"];
 
 /** Obsidian Tasks' five priority emoji, strongest first. */
 const PRIORITIES: { emoji: string; priority: Priority }[] = [
@@ -64,21 +73,110 @@ export interface ParsedTaskLine {
 	priority?: Priority;
 }
 
-function escape(emoji: string): string {
-	return emoji.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** One emoji field marker found on a line, as offsets into the line's body. */
+interface FieldMark {
+	emoji: string;
+	/** Offset of the emoji itself. */
+	start: number;
+	/**
+	 * Where this field's VALUE ends: the start of the next field emoji, or of a
+	 * trailing `#tag` / `^block-id` — never the end of the line, unless the field
+	 * really is the last thing on it (0.6.12).
+	 */
+	end: number;
+	/** Where removing this field from the text stops — see `stripEnds`. */
+	stripEnd: number;
+	/** The value, trimmed: `2026-12-15`, or `every month on the 15th`. */
+	value: string;
 }
 
-function dateField(text: string, emoji: string): string | undefined {
-	const m = new RegExp(`${escape(emoji)}\\s*(\\d{4}-\\d{2}-\\d{2})`).exec(text);
-	if (!m) return undefined;
-	return isValidYmd(m[1]) ? m[1] : undefined;
+/**
+ * Fields whose value is free text, so all of it belongs to the field: a `🔁` rule
+ * and a `🆔` depends-on id. Every other field holds a date, and only the date is
+ * the field's — text after it on the same line is the task's own.
+ */
+const TEXT_FIELDS = new Set(["🔁", "🆔"]);
+
+/** The five priority emoji, which stand alone and hold no value. */
+const PRIORITY_EMOJI = new Set(PRIORITIES.map((entry) => entry.emoji));
+
+/**
+ * Where a field's value stops, walking back over any trailing `#tag` and
+ * `^block-id` tokens: they belong to the task, not to the field, and the task's
+ * text keeps them (search matches them).
+ */
+function valueEnd(body: string, from: number, limit: number): number {
+	let end = limit;
+	for (;;) {
+		const value = body.slice(from, end);
+		const match = /(?:^|\s)(?:#[^\s#]+|\^\S+)\s*$/.exec(value);
+		if (!match) return end;
+		// `match.index` is the whitespace before the token, or 0 when the value IS it.
+		end = from + match.index;
+	}
 }
 
-function recurrenceField(text: string): string | undefined {
-	const idx = text.indexOf("🔁");
-	if (idx === -1) return undefined;
-	const value = text.slice(idx + 2).trim();
-	return value === "" ? undefined : value;
+/**
+ * Every emoji field on a line, in the order they appear, with the span each one
+ * owns. A value ends at the NEXT field emoji whatever its order, so the normal
+ * Obsidian Tasks line — the `🔁` rule BEFORE the dates — reads its rule as
+ * `every month on the 15th` rather than swallowing `📅 2026-12-15 #home` (0.6.12).
+ *
+ * A priority emoji is a field with no value of its own, so its span is the emoji
+ * alone: what follows it is the task's text, not a priority.
+ */
+function fieldMarks(body: string): FieldMark[] {
+	const marks: FieldMark[] = [];
+	for (const emoji of FIELD_EMOJI) {
+		let at = body.indexOf(emoji);
+		while (at !== -1) {
+			marks.push({ emoji, start: at, end: at + emoji.length, stripEnd: at + emoji.length, value: "" });
+			at = body.indexOf(emoji, at + emoji.length);
+		}
+	}
+	if (marks.length === 0) return marks;
+	marks.sort((a, b) => a.start - b.start);
+
+	for (let index = 0; index < marks.length; index++) {
+		const mark = marks[index];
+		const next = marks[index + 1];
+		// A priority emoji takes no value; it only ends the previous field's.
+		if (PRIORITY_EMOJI.has(mark.emoji)) continue;
+		const limit = next ? next.start : body.length;
+		const valueFrom = mark.start + mark.emoji.length;
+		mark.end = valueEnd(body, valueFrom, limit);
+		mark.value = body.slice(valueFrom, mark.end).trim();
+
+		if (TEXT_FIELDS.has(mark.emoji)) {
+			mark.stripEnd = mark.end;
+		} else {
+			// A date field owns its date and nothing else, so "about the deck" after
+			// it stays in the description.
+			const date = /^\s*(\d{4}-\d{2}-\d{2})/.exec(body.slice(valueFrom, mark.end));
+			mark.stripEnd = date ? valueFrom + date[0].length : valueFrom;
+		}
+	}
+	return marks;
+}
+
+/** The value of one emoji field, bounded by the next field and any trailing tag. */
+function fieldValue(body: string, emoji: string): string | undefined {
+	const mark = fieldMarks(body).find((candidate) => candidate.emoji === emoji);
+	if (!mark || mark.value === "") return undefined;
+	return mark.value;
+}
+
+/** A field holding one `YYYY-MM-DD` date, or `undefined` when it holds none. */
+function dateField(body: string, emoji: string): string | undefined {
+	const value = fieldValue(body, emoji);
+	if (value === undefined) return undefined;
+	const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+	if (!match) return undefined;
+	return isValidYmd(match[1]) ? match[1] : undefined;
+}
+
+function recurrenceField(body: string): string | undefined {
+	return fieldValue(body, "🔁");
 }
 
 /** The strongest priority emoji on the line — Tasks' own rule. */
@@ -91,13 +189,13 @@ function priorityField(text: string): Priority | undefined {
 
 /** Removes every recognised emoji field (and its value) from the description. */
 function stripFields(text: string): string {
-	let out = text;
-	for (const { emoji, key } of FIELDS) {
-		const value =
-			key === "recurrence" ? `${escape(emoji)}\\s*[^\\n]*$` : `${escape(emoji)}\\s*(\\d{4}-\\d{2}-\\d{2})`;
-		out = out.replace(new RegExp(value, "g"), " ");
+	let out = "";
+	let cursor = 0;
+	for (const mark of fieldMarks(text)) {
+		out += text.slice(cursor, mark.start);
+		cursor = mark.stripEnd;
 	}
-	for (const { emoji } of PRIORITIES) out = out.split(emoji).join(" ");
+	out += text.slice(cursor);
 	return out.replace(/\s{2,}/g, " ").trim();
 }
 
