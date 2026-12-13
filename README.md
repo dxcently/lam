@@ -16,12 +16,19 @@ The two views share one parsed event index and one task index, so they cannot
 disagree about what a day holds, and opening the second one costs no second file
 read.
 
-Those calendars are **read-only**: Lam reads them and never edits them, and with
-no CalDAV server configured it makes no network requests at all — a server-side
-exporter writes the calendar files into the vault, and every device only reads
-them. What Lam *can* write is **one calendar of its own** (see
-[The own calendar](#the-own-calendar)): events you create in Lam, stored in the
-vault, optionally mirrored one-way to a CalDAV server.
+Reading is what Lam is for, and with no CalDAV server configured it makes no
+network requests at all — a server-side exporter writes the calendar files into
+the vault, and every device only reads them. The exporter's `.ics` files stay
+**read-only, always**.
+
+Lam can write in exactly two places:
+
+- **one calendar of its own** (see [The own calendar](#the-own-calendar)): events
+  you create in Lam, stored in the vault, optionally mirrored one-way to a CalDAV
+  server;
+- since **0.6.0**, a **CalDAV collection that grants write** — a server calendar
+  whose `DAV:current-user-privilege-set` allows it is editable in place (see
+  [Editing a server calendar](#editing-a-server-calendar-060)).
 
 ## Install (BRAT)
 
@@ -106,18 +113,26 @@ server's group:
 | Field | What it does |
 | --- | --- |
 | Name | Your label for the server, shown as its group's heading |
-| Base URL | e.g. `https://radicale.example.com`; the principal's path is appended to it |
+| Base URL | e.g. `https://radicale.example.com`; the principal's path is appended to it. Trailing slashes are trimmed, and a web-calendar address pasted from the browser — one ending in `/.web` — is reduced to the server root. |
 | Username | The account used to log in |
 | Password | Stored in **Obsidian's secret storage** — see below |
-| Calendar owner | *Optional.* The principal whose calendars are listed, when that is not the account you log in with. Logging in as `magi` to read `khoa`'s calendars means owner `khoa`. Empty: the username. |
+| Calendar owner | *Optional.* The principal whose calendars are listed, when that is not the account you log in with. Logging in as `magi` to read `khoa`'s calendars means owner `khoa`. Empty: the username. **Case matters**: `/Khoa/` and `/khoa/` are different paths. |
 | Refresh interval | How often this server is re-fetched, in minutes (default **15**) |
-| Calendars | **Discover calendars** — `PROPFIND Depth: 1` on `/<owner>/`, listing the VEVENT calendars it finds, with display name and colour. Until it has run the row says *No calendars yet — run Discover calendars.* |
-| *(one row per calendar)* | Tick the ones to show, and give each its colour |
+| Calendars | **Discover calendars** — `PROPFIND Depth: 1` on `/<owner>/`, listing the VEVENT calendars it finds, with display name, colour and the `current-user-privilege-set` that decides whether Lam may edit it. Until it has run the row says *No calendars yet — run Discover calendars.* |
+| *(one row per calendar)* | Tick the ones to show, and give each its colour. A calendar Lam may not write carries a small faint **read-only** tag. |
 | Remove server | Drops the server and its calendars from the plugin. The password is left in Obsidian's secret storage. |
 
 A server is asked for its calendars with `PROPFIND` and for events with `REPORT`,
 always through Obsidian's own `requestUrl`; **with no server added, nothing is
 fetched.**
+
+The three connection fields turn off the phone keyboard's help
+(`autocapitalize="none"`, `autocorrect="off"`, no spellcheck) and values are
+trimmed on save, because a URL, an account and a path are used verbatim: a
+keyboard that capitalises `khoa` into `Khoa` asks for a different CalDAV path and
+gets a `403`. Nothing is lowercased for you, and if Discovery is refused or finds
+nothing at the principal path the notice names the exact path it tried —
+*No access to `/Khoa/` — check the calendar owner's spelling and capitals.*
 
 **The password never enters `data.json`.** It is written to Obsidian's secret
 storage (Obsidian 1.11.4+), and `data.json` records only the *name* of that secret
@@ -138,6 +153,12 @@ The last successful fetch of each server calendar is cached in `data.json`
 something actually changed. If a fetch fails, the previous cache keeps being
 shown and the header gains a small faint **`offline · last synced HH:MM`** note
 until a fetch succeeds again.
+
+Each collection's `current-user-privilege-set` is read at every Discover and
+again on every refresh. A calendar that grants `write` or `write-content` is
+editable in Lam; anything else — including a server that sends no privilege
+information at all — is read-only. A refused write (HTTP 401/403) marks that
+calendar read-only again until the next Discover.
 
 Calendars from every source are listed together, each with its own colour and
 show/hide toggle. When two calendars yield the same event — same `UID`, same
@@ -169,19 +190,22 @@ subfolder is Lam's own.
   an empty hour slot starts one at that hour; in **Month**, a double click — or a
   press-and-hold on touch — on a day starts an all-day one. The sidebar's **+**
   starts a timed event on the selected day.
-- The form is **Title** (required), **All day**, **Start** and **End** (the end
-  follows the start until you set it yourself), **Location**, **Notes** (written
-  as the event's `DESCRIPTION`) and **Linked notes**.
+- The form is **Calendar** (the own calendar, or a writable server calendar),
+  **Title** (required), **All day**, **Start** and **End** (the end follows the
+  start until you set it yourself), **Location**, **Notes** (written as the
+  event's `DESCRIPTION`) and **Linked notes**. The last calendar you created an
+  event on is remembered and preselected.
 - Tapping an own event gives **Edit** and **Delete** (Delete asks for
-  confirmation) in its details. Every other event keeps the plain *Read-only*
+  confirmation) in its details. A read-only event keeps the plain *Read-only*
   line.
 - Editing rewrites the file **in place**: every property Lam does not manage is
   kept, and `SEQUENCE` is bumped with `LAST-MODIFIED` and `DTSTAMP` stamped, so
   other apps see the change. Timed events are written in UTC; all-day events as
   `VALUE=DATE` with an exclusive `DTEND`.
-- **No recurrence editing** in this version: there is no repeat control, and an
-  own event that somehow carries an `RRULE` opens read-only with a note saying
-  so.
+- **No recurrence editing for own events** in this version: there is no repeat
+  control, and an own event that somehow carries an `RRULE` opens read-only with a
+  note saying so. (A *server* series can be edited as a whole — see
+  [Editing a server calendar](#editing-a-server-calendar-060).)
 
 ### Linked notes (tracking notes within events)
 
@@ -197,10 +221,56 @@ clickable in other calendar apps.
   links it and opens it.
 - The details modal lists linked notes as internal links; tapping one opens the
   note.
-- Rename or move a linked note — or a folder holding one — and every own event
-  that points at it is updated, so the link does not break.
+- Rename or move a linked note — or a folder holding one — and every event Lam
+  can write that points at it is updated (own files in place, server events with a
+  `PUT`), so the link does not break.
 - Nothing is generated in the other direction yet: the note's `event:` key is
   there to be used, and nothing reads it back.
+
+### Editing a server calendar (0.6.0)
+
+A CalDAV calendar whose privilege set grants write is an equal of the own
+calendar in Lam: the **+** can create an event on it, and its events' details
+carry **Edit** and **Delete**. The event form is the same one, so **Calendar** is
+the only new row — and it is fixed while editing, because this version does not
+move an event between calendars.
+
+- **Create** writes `<collection>/<uid>.ics` with a fresh UID, the same body
+  builder as an own event (UTC for timed events, `VALUE=DATE` with an exclusive
+  `DTEND` for all-day), and `If-None-Match: *` so nothing can be overwritten.
+- **Edit** starts from the resource's **own text as fetched** — `VTIMEZONE`,
+  `VALARM`, `RRULE` and any property Lam does not manage are kept — changes only
+  `SUMMARY`, `DTSTART`/`DTEND`, `LOCATION`, `DESCRIPTION`, the `X-LAM-NOTE` /
+  `ATTACH` note links, bumps `SEQUENCE` and stamps `LAST-MODIFIED` / `DTSTAMP`,
+  then `PUT`s it back to the resource's own href with `If-Match: <etag>`.
+- **Delete** removes the resource href, guarded by the same etag.
+- The etag and href of every object are kept **in memory** per resource (never in
+  `data.json`), refreshed with each fetch.
+- A successful write refetches that one calendar at once, so the view shows the
+  change without waiting for the refresh interval.
+
+**Conflicts.** If someone else changed the event between the fetch and the write,
+the server answers `412 Precondition Failed`. Lam never overwrites it: it refetches
+the calendar, says *"This event changed elsewhere — reloaded"*, and reopens the
+form on the fresh version. A `401`/`403` says the login may not write that
+calendar and marks it read-only until the next Discover; any other status is
+reported with its number and nothing local changes.
+
+**Recurring events.** No single occurrence is ever edited. An event with an
+`RRULE` offers **Edit series** (title, location, notes, linked notes and the first
+occurrence's start/end — the repeat rule is untouched) and **Delete series**
+(which removes every occurrence). An occurrence that is itself a `RECURRENCE-ID`
+override — one instance changed separately — opens read-only with a note saying
+so. There is no way to create a recurring event in Lam.
+
+**Linked notes** work here exactly as on an own event: `X-LAM-NOTE` plus an
+`ATTACH` holding an `obsidian://` URI. Renaming or moving a linked note rewrites
+the server event too; if that `PUT` fails it is retried after the next refresh and
+never blocks the rename.
+
+The publish-target collection is deliberately **excluded** from all of this: it is
+Lam's own mirror of the vault calendar, so it is edited in the vault, not in
+place.
 
 ### Publishing (optional, one-way)
 
@@ -317,9 +387,10 @@ plain text clamped to six lines with a **Show more** / **Show less** toggle. It
 closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the
 system back button.
 
-An **own-calendar** event also lists its linked notes as links, and carries
-**Edit** and **Delete** buttons — it is the only event Lam can change. Everything
-else ends with a faint line saying it is read-only.
+An event Lam can change — one on the **own calendar**, or on a **server calendar
+that granted write** — also lists its linked notes as links and carries **Edit**
+and **Delete** buttons (or **Edit series** / **Delete series** for a recurring
+server event). Everything else ends with a faint line saying it is read-only.
 
 ### ```lam``` code block
 
@@ -360,6 +431,10 @@ a failed fetch keeps showing it, with `offline · last synced HH:MM` in the head
 A password never appears there: only the name of the secret in Obsidian's secret
 storage.
 
+The report asks for `getetag` alongside `calendar-data`, and each object's href,
+etag and verbatim body are kept **in memory** for the session — that is what an
+edit or a delete is sent to, and why `data.json` still holds no response bodies.
+
 ### Events (Lam's own calendar)
 
 Lam's own events are read from the own folder by the same `ical.js` path, so they
@@ -394,10 +469,13 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 
 ## What is **not** included
 
-- No creating, editing or deleting events in **any calendar but Lam's own**, and
-  no writing to an exporter's `.ics` files. Those stay read-only, always.
-- No recurrence editing or reminders on own events — the form has no repeat
-  control, and an own event with an `RRULE` opens read-only.
+- No creating, editing or deleting events in an exporter's `.ics` files, in a
+  server calendar that does not grant write, or in the collection the own calendar
+  is published to. Those stay read-only, always.
+- No recurrence editing: the form has no repeat control, an own event with an
+  `RRULE` opens read-only, and a server series is edited only as a whole — never
+  one occurrence, and never created from Lam. No reminders/alarms are created
+  either.
 - No reading back from the published collection: publishing is a one-way mirror,
   so an event edited in another app is not pulled into the vault.
 - No network access unless you add a CalDAV server. With no server configured
@@ -420,8 +498,11 @@ npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
 npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules,
-                 #         CalDAV replies, cross-source de-duplication, day buckets,
-                 #         own-event files (round-trip, all-day, linked notes), publish diff
+                 #         CalDAV replies (privilege sets, per-resource href/etag),
+                 #         write requests (If-None-Match / If-Match) and 412 handling,
+                 #         editing a fetched resource (VTIMEZONE/VALARM kept, SEQUENCE
+                 #         bumped), cross-source de-duplication, day buckets, own-event
+                 #         files (round-trip, all-day, linked notes), publish diff
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into

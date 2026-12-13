@@ -1,9 +1,9 @@
 {
 	"id": "lam",
 	"name": "Lam",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"minAppVersion": "1.11.4",
-	"description": "Calendar view of the .ics files in a vault folder or of optional CalDAV servers, plus one calendar of its own that Lam can write, and vault tasks in Obsidian Tasks format.",
+	"description": "Calendar view of the .ics files in a vault folder or of optional CalDAV servers, editing on a calendar of its own and on server calendars that grant write, and vault tasks in Obsidian Tasks format.",
 	"author": "Lỳ",
 	"isDesktopOnly": false
 }
