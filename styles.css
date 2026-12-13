@@ -159,6 +159,12 @@
 	white-space: normal;
 }
 
+/* A status's own box, in a task's status menu: the character it writes, in the
+   monospace a task line is written in. */
+.lam-status-mark {
+	font-family: var(--font-monospace);
+}
+
 .lam-menu-note {
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);

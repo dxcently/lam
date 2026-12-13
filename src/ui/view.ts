@@ -598,6 +598,17 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	let armed = false;
 	let timer: number | null = null;
 	let origin: { x: number; y: number } | null = null;
+	/** When this gesture last opened its menu — see `LONG_PRESS_GRACE_MS`. */
+	let firedAt = 0;
+
+	/** One press, one menu: the `contextmenu` Android fires after a long press is
+	 *  the same gesture, not a second one, so the sheet is not drawn twice. */
+	const open = (at: { x: number; y: number }): void => {
+		const now = Date.now();
+		if (now - firedAt < LONG_PRESS_GRACE_MS) return;
+		firedAt = now;
+		onOpen(at);
+	};
 
 	const clear = (): void => {
 		if (timer !== null) {
@@ -610,18 +621,20 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	target.addEventListener("contextmenu", (evt) => {
 		evt.preventDefault();
 		evt.stopPropagation();
-		onOpen({ x: evt.clientX, y: evt.clientY });
+		open({ x: evt.clientX, y: evt.clientY });
 	});
 
 	target.addEventListener("pointerdown", (evt) => {
 		if (evt.pointerType === "mouse") return;
+		// A row inside another one that watches the same gesture must not also arm.
+		evt.stopPropagation();
 		clear();
 		armed = false;
 		origin = { x: evt.clientX, y: evt.clientY };
 		timer = window.setTimeout(() => {
 			timer = null;
 			armed = true;
-			onOpen({ x: evt.clientX, y: evt.clientY });
+			open({ x: evt.clientX, y: evt.clientY });
 		}, LONG_PRESS_MS);
 	});
 
@@ -639,11 +652,12 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	};
 }
 
-/** A status as its menu row reads: its name in the Tasks settings, then the
- *  character it writes — `Todo [ ]`, `Waiting [/]`. */
-function statusMenuTitle(status: TaskStatus): string {
-	const box = `[${status.symbol}]`;
-	return status.name === "" ? box : `${status.name} ${box}`;
+/** A status as its menu row reads: the box it writes, then its name — `[ ] Todo`. */
+function statusMenuTitle(status: TaskStatus): DocumentFragment {
+	const fragment = createFragment();
+	fragment.createSpan({ cls: "lam-status-mark", text: `[${status.symbol}]` });
+	if (status.name !== "") fragment.appendText(` ${status.name}`);
+	return fragment;
 }
 
 /** The status menu: the task's own text as its title, then every status the
