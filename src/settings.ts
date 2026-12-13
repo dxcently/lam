@@ -61,6 +61,7 @@ import type LamPlugin from "./main";
 import { ownFolder } from "./own";
 import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY, TASKS_CALENDAR_NAME, TASKS_KEY } from "./sources";
 import type { CalDavServer, CalendarSettings, LamData } from "./types";
+import { HOUR_HEIGHT_DEFAULT } from "./zoom";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;
@@ -93,6 +94,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	weekStart: 1,
 	/** 0.6.14: round dots and rings, as 0.6.13 drew them. */
 	markerStyle: "dots",
+	/** 0.6.14: the Week/Day hour row, 44px until a pinch or Ctrl/⌘ + wheel. */
+	hourHeight: HOUR_HEIGHT_DEFAULT,
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,

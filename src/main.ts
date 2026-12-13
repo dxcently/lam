@@ -165,6 +165,7 @@ import type {
 	VaultTask,
 } from "./types";
 import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./view";
+import { clampHourHeight } from "./zoom";
 
 /** How far either side of today's month the one task index reaches. */
 const TASK_INDEX_MONTHS = 24;
@@ -475,6 +476,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			doneEvents: pruneDoneEvents(readDoneEvents(stored.doneEvents), todayYmd()),
 			weekStart: readWeekStart(stored.weekStart, stored.weekStartsMonday),
 			markerStyle: stored.markerStyle === "squares" ? "squares" : "dots",
+			hourHeight: clampHourHeight(stored.hourHeight),
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),

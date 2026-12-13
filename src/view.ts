@@ -75,8 +75,6 @@ export const VIEW_TYPE_LAM = "lam-view";
 /** The full calendar, opened as a tab in the main workspace area. */
 export const VIEW_TYPE_LAM_PANEL = "lam-panel";
 
-/** Height of one hour row in the Week/Day grid; must match `--lam-hour-h`. */
-export const HOUR_HEIGHT = 44;
 /** Container width below which the compact layouts are used. */
 export const NARROW_WIDTH = 560;
 

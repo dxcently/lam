@@ -150,6 +150,13 @@ export interface LamData {
 	 */
 	markerStyle: MarkerStyle;
 	/**
+	 * The Week/Day time grid's hour row height, in px (0.6.14): one value shared
+	 * by Week and Day, wide and narrow, clamped to 24–120. Two fingers (touch) or
+	 * Ctrl/⌘ + wheel (desktop) change it, and the view saves it once the gesture
+	 * settles — there is no settings row for it. See `zoom.ts`.
+	 */
+	hourHeight: number;
+	/**
 	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
 	 * done events in the LISTS. The grids still draw a done event, faded.
 	 */

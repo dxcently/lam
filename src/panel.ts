@@ -87,7 +87,6 @@ import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
 	GoToDateModal,
-	HOUR_HEIGHT,
 	HeaderSearch,
 	LamViewBase,
 	MAX_DAY_MARKS,
@@ -109,6 +108,7 @@ import {
 	watchLongPress,
 	type LamHost,
 } from "./view";
+import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "./zoom";
 
 const MODES: { mode: ViewMode; label: string }[] = [
 	{ mode: "year", label: "Year" },
