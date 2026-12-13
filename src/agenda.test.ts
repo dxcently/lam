@@ -19,6 +19,16 @@ function task(line: string, statuses = normaliseStatuses(undefined)): VaultTask 
 	return makeTask("notes/todo.md", 0, line, statuses)!;
 }
 
+/**
+ * The label the row would draw for one occurrence of `line`: the real line unless
+ * `future` says it is a projected 🔁 copy. Every label test below goes through
+ * this, so a change to what an occurrence is never has to be threaded through
+ * each call by hand.
+ */
+function when(line: string, today = TODAY, warningDays = 3, future = false) {
+	return taskWhenLabel({ task: task(line), future }, today, warningDays);
+}
+
 describe("priorityLetter", () => {
 	it("collapses the five emoji to Org's three letters", () => {
 		expect(priorityLetter("highest")).toBe("[A]");
@@ -44,61 +54,61 @@ describe("isHighPriority", () => {
 
 describe("taskWhenLabel", () => {
 	it("says Sched. for a task placed on today by its ⏳ date", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-10"), TODAY, 3)).toEqual({ text: "Sched.", kind: "sched" });
+		expect(when("- [ ] call ⏳ 2026-01-10", TODAY, 3)).toEqual({ text: "Sched.", kind: "sched" });
 	});
 
 	it("says Due today for a task due today", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toEqual({ text: "Due today", kind: "due" });
+		expect(when("- [ ] call 📅 2026-01-10", TODAY, 3)).toEqual({ text: "Due today", kind: "due" });
 	});
 
 	it("says In N d. for a deadline inside the warning window", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toEqual({ text: "In 2 d.", kind: "soon" });
+		expect(when("- [ ] call 📅 2026-01-12", TODAY, 3)).toEqual({ text: "In 2 d.", kind: "soon" });
 	});
 
 	it("says nothing for a deadline outside the window", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-20"), TODAY, 3)).toBeNull();
+		expect(when("- [ ] call 📅 2026-01-20", TODAY, 3)).toBeNull();
 	});
 
 	it("says nothing when the warning is switched off", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 0)).toBeNull();
+		expect(when("- [ ] call 📅 2026-01-12", TODAY, 0)).toBeNull();
 	});
 
 	it("says N d. late, as an error, for an overdue task", () => {
-		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-07"), TODAY, 3)).toEqual({ text: "3 d. late", kind: "late" });
+		expect(when("- [ ] call 📅 2026-01-07", TODAY, 3)).toEqual({ text: "3 d. late", kind: "late" });
 	});
 
 	/* 0.6.12: a ⏳ date in the past is said out loud, in the warning colour. */
 	it("says Sched. N d. ago for a scheduled date in the past", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07"), TODAY, 3)).toEqual({
+		expect(when("- [ ] call ⏳ 2026-01-07", TODAY, 3)).toEqual({
 			text: "Sched. 3 d. ago",
 			kind: "sched-late",
 		});
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-09"), TODAY, 3)).toEqual({
+		expect(when("- [ ] call ⏳ 2026-01-09", TODAY, 3)).toEqual({
 			text: "Sched. 1 d. ago",
 			kind: "sched-late",
 		});
 	});
 
 	it("says it when the 📅 date is still ahead", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07 📅 2026-02-20"), TODAY, 3)).toEqual({
+		expect(when("- [ ] call ⏳ 2026-01-07 📅 2026-02-20", TODAY, 3)).toEqual({
 			text: "Sched. 3 d. ago",
 			kind: "sched-late",
 		});
 	});
 
 	it("lets an overdue 📅 win over a past ⏳ — the deadline, in red", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07 📅 2026-01-08"), TODAY, 3)).toEqual({
+		expect(when("- [ ] call ⏳ 2026-01-07 📅 2026-01-08", TODAY, 3)).toEqual({
 			text: "2 d. late",
 			kind: "late",
 		});
 	});
 
 	it("says nothing for a scheduled date still ahead", () => {
-		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-20"), TODAY, 3)).toBeNull();
+		expect(when("- [ ] call ⏳ 2026-01-20", TODAY, 3)).toBeNull();
 	});
 
 	it("says nothing for a finished task, however late it is", () => {
-		expect(taskWhenLabel(task("- [x] call ⏳ 2026-01-01"), TODAY, 3)).toBeNull();
+		expect(when("- [x] call ⏳ 2026-01-01", TODAY, 3)).toBeNull();
 	});
 
 	it("names a custom status when there is no date label", () => {
@@ -106,16 +116,34 @@ describe("taskWhenLabel", () => {
 			customStatuses: [{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" }],
 		});
 		const waiting = task("- [w] call 📅 2026-01-20", statuses);
-		expect(taskWhenLabel(waiting, TODAY, 3)).toEqual({ text: "Waiting", kind: "status" });
+		expect(taskWhenLabel({ task: waiting }, TODAY, 3)).toEqual({ text: "Waiting", kind: "status" });
 	});
 
 	it("does not name a core status, which would be noise beside the title", () => {
-		expect(taskWhenLabel(task("- [/] call 📅 2026-01-20"), TODAY, 3)).toBeNull();
+		expect(when("- [/] call 📅 2026-01-20", TODAY, 3)).toBeNull();
 	});
 
 	it("says nothing for a finished task", () => {
-		expect(taskWhenLabel(task("- [x] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
-		expect(taskWhenLabel(task("- [-] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
+		expect(when("- [x] call 📅 2026-01-07", TODAY, 3)).toBeNull();
+		expect(when("- [-] call 📅 2026-01-07", TODAY, 3)).toBeNull();
+	});
+
+	// A projected 🔁 occurrence is a COPY of the line, drawn on a future day. The
+	// labels are about the real line — "In 3 d.", "3 d. late" — so a copy must not
+	// borrow one: the 6 January copy of a task due on the 10th is not "In 3 d.", it
+	// is simply a Tuesday in the series.
+	it("says nothing for a projected future occurrence, whatever the real line says", () => {
+		expect(when("- [ ] call 📅 2026-01-12", TODAY, 3, true)).toBeNull();
+		expect(when("- [ ] call 📅 2026-01-10", TODAY, 3, true)).toBeNull();
+		expect(when("- [ ] call 📅 2026-01-07", TODAY, 3, true)).toBeNull();
+		expect(when("- [ ] call ⏳ 2026-01-07", TODAY, 3, true)).toBeNull();
+		expect(when("- [ ] call ⏳ 2026-01-10", TODAY, 3, true)).toBeNull();
+	});
+
+	it("still labels the real line of a repeating task", () => {
+		const repeating = "- [ ] water the plants 📅 2026-01-10 🔁 every week";
+		expect(when(repeating, TODAY, 3)).toEqual({ text: "Due today", kind: "due" });
+		expect(when(repeating, TODAY, 3, true)).toBeNull();
 	});
 });
 

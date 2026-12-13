@@ -2,17 +2,21 @@
    Visual pass only: the views bring almost no chrome of their own. The pane's
    background is inherited (never painted here) and NOTHING is filled: day cells,
    chips, agenda rows and Upcoming headings are transparent, and what separates
-   them is a hairline. A selected day is a 1px --interactive-accent box, today is
-   the accent-bold number, and every corner a calendar surface draws is square
-   (0.6.10): event blocks, all-day chips, selections, the filter chip and the day
-   marks all go without a radius, while inputs, buttons, menus and modals keep
-   Obsidian's own. Headings and the in-progress glyph use --text-accent, not a
-   palette colour, so they follow the theme. The only literal colours are the
-   per-calendar ones the user picks and the red "now" line (--color-red).
-   Everything else is a theme variable — text is --text-normal / --text-muted /
-   --text-faint / --text-accent, hairlines are --background-modifier-border,
-   spacing is --size-4-*, the mobile clearance is --mobile-toolbar-height — so
-   light and dark themes both come out right. */
+   them is a hairline. A selected day is a 1px --interactive-accent box with a
+   small theme corner (`--radius-s`, 0.6.13), today is the number in a DARKER
+   shade of that accent — `--lam-today`, defined once below, so today can never be
+   mistaken for the selection — and where a corner is square it stays square:
+   Week/Day event blocks, all-day chips, the filter chip and a task's box inside a
+   month chip (0.6.10). Since 0.6.13 the marks under a day number are ROUND again:
+   a 5px round dot for an event, a 5px round ring for a task. Inputs, buttons,
+   menus and modals keep Obsidian's own radii. Headings and the in-progress glyph
+   use --text-accent, not a palette colour, so they follow the theme. The only
+   literal colours are the per-calendar ones the user picks, the red "now" line
+   (--color-red) and the black --lam-today is mixed towards. Everything else is a
+   theme variable — text is --text-normal / --text-muted / --text-faint /
+   --text-accent, hairlines are --background-modifier-border, spacing is
+   --size-4-*, the mobile clearance is --mobile-toolbar-height — so light and dark
+   themes both come out right. */
 
 .lam-root {
 	--lam-hour-h: 44px;
@@ -44,6 +48,28 @@
 	--lam-cell-min: 3.25rem;
 	--lam-gutter-w: 2.25rem;
 	--lam-day-min: 4.25rem;
+}
+
+/*
+ * TODAY (0.6.13): a DARKER shade of the theme's accent, so today's number is never
+ * the same colour as the selected day's outline or a day heading — both of which
+ * are the accent itself. Defined here, once, and used by today and nothing else:
+ * the month, year and sidebar day numbers, the word "Today" and today's day
+ * heading in the lists, and the Week header's number.
+ *
+ * `.lam-block` is listed beside `.lam-root` because a ```lam``` block is drawn in
+ * a note, outside any view's `.lam-root`, so it has to be told the value too.
+ */
+.lam-root,
+.lam-block {
+	--lam-today: color-mix(in srgb, var(--interactive-accent) 68%, black);
+}
+
+/* Light needs a touch more black: on a pale background 68% still reads as the
+   accent, and the point is that today is NOT the accent. */
+.theme-light .lam-root,
+.theme-light .lam-block {
+	--lam-today: color-mix(in srgb, var(--interactive-accent) 58%, black);
 }
 
 /* Obsidian's mobile toolbar floats OVER the bottom of the pane: never let it
@@ -356,17 +382,25 @@
 	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
 }
 
-/* The selected day is a 1px accent box, square-cornered (0.6.10) — no fill.
-   Every side is 1px, so turning it on cannot shift the grid. */
+/* The selected day is a 1px accent box with the theme's small corner (0.6.13 —
+   0.6.10 had squared it) — no fill. Every side is 1px, so turning it on cannot
+   shift the grid. The Week/Day blocks and all-day chips stay square. */
 .lam-cell.is-selected {
 	border: 1px solid var(--interactive-accent);
-	border-radius: 0;
+	border-radius: var(--radius-s);
 	background: none;
 	box-shadow: none;
 }
 
+/* A day of another month: a faint number, and its marks faint with it, so the
+   month on screen reads clearly against the spill-over days (0.6.13). */
 .lam-cell.is-outside .lam-day-num {
 	color: var(--text-faint);
+	opacity: 0.45;
+}
+
+.lam-cell.is-outside .lam-dots {
+	opacity: 0.45;
 }
 
 .lam-cell-head {
@@ -390,16 +424,23 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--text-muted);
+	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
 
-/* Today is the number in the accent colour and bold — no fill, no circle. */
+/* Today is the number in --lam-today (a darker shade of the accent, 0.6.13) and
+   bold — no fill, no circle. Not the accent itself: the selected day's outline
+   and the day headings are that, and today must not read as either. */
 .lam-cell.is-today .lam-day-num {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
+}
+
+/* Today wins over the selection's accent number: a selected TODAY is still today. */
+.lam-cell.is-today.is-selected .lam-day-num {
+	color: var(--lam-today);
 }
 
 .lam-cell-items {
@@ -456,6 +497,19 @@
 	text-overflow: ellipsis;
 }
 
+/* A done event's chip (a wide month cell's, 0.6.13): the title muted and struck
+   through, its bar and time faded. It keeps its place in the month — a cell is a
+   grid, not a list — so "Show done items" never empties a day that has marks. */
+.lam-chip.is-done .lam-chip-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-chip.is-done .lam-chip-time,
+.lam-chip.is-done .lam-chip-bar {
+	opacity: 0.35;
+}
+
 .lam-chip-task.is-future {
 	color: var(--text-muted);
 }
@@ -464,9 +518,9 @@
 	color: var(--text-error);
 }
 
-/* A task's box inside a wide month chip: square (0.6.10), like the marks under a
-   narrow cell's number, and drawn in the Tasks calendar's colour (0.6.12) —
-   `--lam-cal-color` is set on the chip from that calendar. */
+/* A task's box inside a wide month chip: a small SQUARE (0.6.10 — a chip is not a
+   day mark, so it keeps its corner), drawn in the Tasks calendar's colour (0.6.12)
+   — `--lam-cal-color` is set on the chip from that calendar. */
 .lam-box {
 	flex: 0 0 auto;
 	width: 7px;
@@ -511,10 +565,10 @@
 	outline-offset: -2px;
 }
 
-/* A day's marks: 5px SQUARES for events, 5px square OUTLINES for tasks, small
-   and close together, at most three of them (see MAX_DAY_MARKS). Since 0.6.10
-   they are square rather than round — nothing on a calendar surface is a circle —
-   and a task's outline is 5px overall, its 1px border included. */
+/* A day's marks: 5px round DOTS for events, 5px round RINGS for tasks, small and
+   close together, at most three of them (see MAX_DAY_MARKS). Round again since
+   0.6.13 (0.6.10 had made them squares), and a task's ring is 5px overall, its
+   1px border included. */
 .lam-dots {
 	display: flex;
 	flex-wrap: wrap;
@@ -527,8 +581,16 @@
 	flex: 0 0 auto;
 	width: 5px;
 	height: 5px;
-	border-radius: 0;
+	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show
+   done items" says, the month, the year and the narrow week keep their marks —
+   a calendar with holes in it is not a calendar — and draw the finished ones at
+   35% instead. */
+.lam-dot.is-done {
+	opacity: 0.35;
 }
 
 /* A task's mark under a day number is an OUTLINE in the Tasks calendar's colour
@@ -540,7 +602,7 @@
 	width: 5px;
 	height: 5px;
 	border: 1px solid var(--lam-cal-color, var(--text-muted));
-	border-radius: 0;
+	border-radius: 50%;
 }
 
 .lam-ring.is-done {
@@ -549,7 +611,7 @@
 }
 
 /* A narrow month cell is a day number with its marks centred under it, the way
-   a phone calendar reads: the head and the row of squares share the cell's centre
+   a phone calendar reads: the head and the row of marks share the cell's centre
    line, so a single-digit number sits exactly above its marks (0.6.10). */
 .lam-root.is-narrow .lam-cell-head,
 .lam-root.is-narrow .lam-cell .lam-dots {
@@ -605,8 +667,9 @@
    `--text-accent`, semibold — and nothing around it, so the DAYS are what the eye
    finds first and the rows under them stay quiet. It follows the theme: on a
    purple-accent vault the headings are purple, not a palette blue that clashes
-   with it. Today's heading is the same accent, one weight heavier, so it is the
-   boldest line in a list without being a second colour. */
+   with it. Today's heading is --lam-today and one weight heavier (0.6.13): a
+   darker shade of the same accent, so "here" is told apart from "a heading"
+   without introducing a second colour family. */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -618,12 +681,12 @@
 }
 
 .lam-day-heading.is-today {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
 .lam-heading-today {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-normal);
 }
 
@@ -702,6 +765,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
+	gap: var(--size-4-1);
 	min-width: 11ch;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -852,6 +916,20 @@
 }
 
 /* Cancelled: struck through and faint, the row saying it never happened. */
+/* A DONE event (0.6.13) reads like a done task: the box is ticked in the theme's
+   green (`.lam-row-marker[data-task-type="DONE"]`), the title is muted and struck
+   through, and what is left — the time and the calendar's name — fades behind it.
+   A cancelled event keeps its own, fainter treatment above. */
+.lam-row-event.is-done .lam-row-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-row-event.is-done .lam-row-time,
+.lam-row-event.is-done .lam-row-right {
+	opacity: 0.6;
+}
+
 .lam-row-task.is-cancelled .lam-row-title,
 .lam-row-event.is-cancelled .lam-row-title {
 	color: var(--text-faint);
@@ -1172,9 +1250,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Today in the week/day header: the same accent + bold number, no circle. */
+/* Today in the week/day header: --lam-today and bold, no circle — a darker shade
+   of the accent, so it is not the accent the focus underline uses (0.6.13). */
 .lam-tg-head.is-today .lam-dn {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
@@ -1246,6 +1325,18 @@
 .lam-strip-chip:hover {
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
 	color: var(--text-normal);
+}
+
+/* A DONE all-day event in the strip is a Week/Day block too, so it fades the
+   same way a timed one does (0.6.13): 10% tint, title struck through. Written
+   after `.lam-strip-chip` for the same reason as the rule below. */
+.lam-strip-chip.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-strip-chip.is-done .lam-chip-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
 }
 
 /* A task's chip holds a box and a title, so it keeps a small gap (the event
@@ -1380,6 +1471,23 @@
 	font-weight: var(--font-medium);
 }
 
+/* A done event's block in the Week/Day grid (0.6.13): the tint drops to 10% and
+   the title is struck through, so the block is still THERE — the hour it took up
+   is still its own — and still obviously finished. "Show done items" does not
+   hide it: a time grid with a gap in it would be a lie about the day. */
+.lam-segment.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-segment.is-done .lam-segment-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+.lam-segment.is-done .lam-segment-meta {
+	opacity: 0.6;
+}
+
 .lam-now {
 	position: absolute;
 	left: 0;
@@ -1484,7 +1592,7 @@
 }
 
 .lam-cw-day.is-selected {
-	border-radius: 0;
+	border-radius: var(--radius-s);
 	box-shadow: inset 0 -1px 0 var(--interactive-accent);
 }
 
@@ -1503,7 +1611,7 @@
 }
 
 .lam-cw-day.is-today .lam-cw-dn {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
@@ -1596,6 +1704,17 @@
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* The same 10% tint and struck title for a done event in a narrow Week/Day
+   column (0.6.13). */
+.lam-cw-event.is-done {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+}
+
+.lam-cw-event.is-done .lam-cw-event-title {
+	color: var(--text-muted);
+	text-decoration: line-through;
 }
 
 /* `+N`: how many overlapping events the column had no room for. A label, so a
@@ -1695,17 +1814,23 @@
 	color: var(--text-normal);
 }
 
-/* The selected day is a 1px accent box, never a tint — square-cornered (0.6.10)
-   like the panel's month cell. */
+/* The selected day is a 1px accent box, never a tint — the theme's small corner
+   since 0.6.13, like the panel's month cell. */
 .lam-compact-cell.is-selected {
 	border: 1px solid var(--interactive-accent);
-	border-radius: 0;
+	border-radius: var(--radius-s);
 	background: none;
 }
 
 .lam-compact-cell.is-selected .lam-day-num {
 	color: var(--text-accent);
 	font-weight: var(--font-semibold);
+}
+
+/* …but a selected TODAY keeps --lam-today: being where you are does not turn today
+   into the selected-day accent (0.6.13). */
+.lam-compact-cell.is-selected.is-today .lam-day-num {
+	color: var(--lam-today);
 }
 
 /* The number is centred on the cell's own centre line (0.6.10) — `margin: auto`
@@ -1886,13 +2011,27 @@
 	color: var(--text-faint);
 }
 
+/* A day of another month is fainter STILL (0.6.13): the number and its marks both
+   drop to 45% of --text-faint, so each mini-month reads as its own month and the
+   spill-over days stay behind it. */
+.lam-mini-day.is-outside .lam-mini-day-num {
+	color: var(--text-faint);
+	opacity: 0.45;
+}
+
+.lam-mini-day.is-outside .lam-mini-marks {
+	opacity: 0.45;
+}
+
+/* Today, here as everywhere: --lam-today and bold — never the accent the
+   selection and the headings use (0.6.13). */
 .lam-mini-day.is-today {
-	color: var(--text-accent);
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
 /* A year cell's day number, centred over its marks (0.6.10): single and double
-   digits share one centre line, and the marks under them are 5px squares. */
+   digits share one centre line, and the marks under them are 5px dots. */
 .lam-mini-day-num {
 	text-align: center;
 	font-variant-numeric: tabular-nums;
@@ -1908,8 +2047,13 @@
 .lam-mini-dot {
 	width: 5px;
 	height: 5px;
-	border-radius: 0;
+	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* …and the same 35% for a done event's dot in a year mini-month (0.6.13). */
+.lam-mini-dot.is-done {
+	opacity: 0.35;
 }
 
 .lam-mini-ring {
@@ -1917,7 +2061,7 @@
 	width: 5px;
 	height: 5px;
 	border: 1px solid var(--lam-cal-color, var(--text-muted));
-	border-radius: 0;
+	border-radius: 50%;
 }
 
 .lam-mini-ring.is-done {

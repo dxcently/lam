@@ -10,7 +10,9 @@
  * panel's Agenda, plus every ```lam``` block) draw that line through one shared
  * renderer in `view.ts`; everything decidable without the DOM is decided here,
  * so the labels are directly testable. Since 0.6.9 that includes the faint
- * distance a day heading carries ("in 3 d.").
+ * distance a day heading carries ("in 3 d."), and since 0.6.13 the "when" label
+ * is decided from the OCCURRENCE — a projected 🔁 copy of a repeating task has no
+ * label of its own.
  *
  * Nothing in this module knows about the vault, the DOM or Obsidian.
  */
@@ -99,10 +101,27 @@ export function isWithinWarningWindow(day: string, today: string, warningDays: n
 }
 
 /**
+ * What the label needs to know about the occurrence it is drawn for: the task, and
+ * whether this is the REAL line or a projected 🔁 copy of it.
+ */
+export interface LabelInstance {
+	task: VaultTask;
+	/** True for a projected 🔁 occurrence — a copy drawn on a future day. */
+	future?: boolean;
+}
+
+/**
  * The label on the right of a task row, after its source note.
  *
- * In order of what the user needs first, and each with the `kind` the row
- * colours by (0.6.9 — theme colours only, no hex):
+ * Instance-aware since 0.6.13: a projected 🔁 occurrence gets NO label at all.
+ * Its dates belong to the real line, so the 6 January copy of a task due on the
+ * 10th was reading "In 3 d." — a countdown to a day that is not its own, in the
+ * colours of an urgency it does not have. A copy is just a day in the series, so
+ * it stays plain (and its checkbox stays disabled: changing the copy is changing
+ * the line).
+ *
+ * For the real line, in order of what the user needs first, and each with the
+ * `kind` the row colours by (0.6.9 — theme colours only, no hex):
  *
  *  - `N d. late` — the 📅 due date has passed (`kind: "late"`, `--color-red`);
  *  - `Due today` — it is due today (`kind: "due"`, `--color-orange`);
@@ -121,10 +140,12 @@ export function isWithinWarningWindow(day: string, today: string, warningDays: n
  * with an overdue 📅 AND a past ⏳ reads `N d. late`, in red.
  */
 export function taskWhenLabel(
-	task: VaultTask,
+	instance: LabelInstance,
 	today: string,
 	warningDays: number,
 ): WhenLabel | null {
+	const task = instance.task;
+	if (instance.future === true) return null;
 	if (isDone(task)) return null;
 	if (task.due) {
 		const days = diffDays(today, task.due);

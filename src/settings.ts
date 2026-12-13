@@ -73,6 +73,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	publishPath: "",
 	publishTasks: true,
 	published: {},
+	/** Nothing is marked done until the user ticks an event in a list. */
+	doneEvents: {},
 	weekStartsMonday: true,
 	showDone: false,
 	overdueOnToday: true,
@@ -1067,10 +1069,13 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Show done tasks")
+				.setName("Show done items")
 				.setDesc(
-					"Also show finished tasks — a DONE status or a CANCELLED one, as the " +
-						"Obsidian Tasks plugin defines them.",
+					"Also show finished work in the lists: a task in a DONE or CANCELLED " +
+						"status, as the Obsidian Tasks plugin defines them, and an event " +
+						"marked done here. The month dots and the Week/Day grid always show " +
+						"a done event, faded, so the calendar keeps no holes. (The stored " +
+						"key is still `showDone`.)",
 				)
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.showDone).onChange(async (value) => {

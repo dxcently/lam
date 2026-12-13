@@ -97,6 +97,7 @@ import {
 	formatRange,
 	headerRow,
 	iconButton,
+	listEventIndex,
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
@@ -643,7 +644,7 @@ export class LamPanelView extends LamViewBase {
 				this.filterCache = { base, key: filter.key, index };
 			}
 		}
-		return filterEvents(index, this.search.query);
+		return filterEvents(index, this.search.query, (event) => this.host.isEventDone(event));
 	}
 
 	/**
@@ -727,7 +728,13 @@ export class LamPanelView extends LamViewBase {
 		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
-			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor());
+			renderDayMarks(
+				cell,
+				[...slice.allDay, ...slice.timed],
+				slice.tasks,
+				this.tasksColor(),
+				(event) => this.host.isEventDone(event),
+			);
 			return;
 		}
 
@@ -848,6 +855,9 @@ export class LamPanelView extends LamViewBase {
 			if (shown >= MAX_DAY_MARKS) break;
 			const dot = el(dots, "span", "lam-mini-dot");
 			dot.style.backgroundColor = event.color;
+			// A done event keeps its dot in the year grid, faded (0.6.13): a month
+			// with a day's marks missing would be lying about the month.
+			dot.toggleClass("is-done", this.host.isEventDone(event));
 			shown++;
 		}
 		for (const instance of slice.tasks) {
@@ -944,6 +954,7 @@ export class LamPanelView extends LamViewBase {
 			});
 			chip.style.setProperty("--lam-cal-color", event.color);
 			el(chip, "span", "lam-chip-title", event.title);
+			chip.toggleClass("is-done", this.host.isEventDone(event));
 		}
 		const color = this.tasksColor();
 		for (const instance of slice.tasks) {
@@ -1001,6 +1012,7 @@ export class LamPanelView extends LamViewBase {
 		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
+		block.toggleClass("is-done", this.host.isEventDone(segment.event));
 
 		el(block, "span", "lam-segment-title", segment.event.title);
 		// The second line only earns its space when the block can show it whole.
@@ -1064,7 +1076,13 @@ export class LamPanelView extends LamViewBase {
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
 			const slice = daySlice(day, events, tasks);
-			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor());
+			renderDayMarks(
+				cell,
+				slice.allDay,
+				slice.tasks,
+				this.tasksColor(),
+				(event) => this.host.isEventDone(event),
+			);
 		}
 
 		// Row 3: the hours, one gutter of labels beside one column per day.
@@ -1149,6 +1167,7 @@ export class LamPanelView extends LamViewBase {
 		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		block.title = eventTooltip(segment.event);
+		block.toggleClass("is-done", this.host.isEventDone(segment.event));
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 
@@ -1185,7 +1204,10 @@ export class LamPanelView extends LamViewBase {
 	/* ---------------- agenda ---------------- */
 
 	private renderAgenda(body: HTMLElement): void {
-		const events = this.eventIndex();
+		// "Show done items" is off: a day holding nothing but a done event is not a
+		// day this list has anything to say about, so the index is narrowed BEFORE
+		// the scan (0.6.13) and the headings never stand over an empty day.
+		const events = listEventIndex(this.host, this.eventIndex());
 		const tasks = this.taskIndex();
 		const list = el(body, "div", "lam-scroll lam-agenda");
 		const days: string[] = [];
