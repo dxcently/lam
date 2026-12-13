@@ -12,7 +12,10 @@
  *    start/end, so a moved instance can move into — or out of — the window;
  *  - all-day values (`VALUE=DATE`) are kept as `YYYY-MM-DD` strings with an
  *    inclusive end, so a multi-day all-day event spans whole days;
- *  - timed values are converted to the machine's local time once, at expansion.
+ *  - timed values are converted to the machine's local time once, at expansion;
+ *  - `STATUS` is carried (`cancelled` / `tentative` / `confirmed`), because the
+ *    list rows draw a cancelled event struck through and a tentative one
+ *    labelled. Since 0.6.8 a cancelled VEVENT is no longer skipped.
  *
  * `IcsCalendar` parses a file ONCE and expands it per visible window, which is
  * what makes "re-parse only the files whose mtime moved" cheap: the expensive
@@ -24,6 +27,7 @@
 
 import ICAL from "ical.js";
 import { addDays, diffDays, formatLocalDateTime, isValidYmd, pad2, parseYmd } from "./dates";
+import type { EventStatus } from "./types";
 
 export interface IcsOccurrence {
 	uid: string;
@@ -40,6 +44,11 @@ export interface IcsOccurrence {
 	 * cached by an older Lam carry none — search treats a missing list as empty.
 	 */
 	categories?: string[];
+	/**
+	 * The VEVENT's `STATUS`, lowercased. Optional because occurrences cached by
+	 * an older Lam carry none — a missing status reads as confirmed.
+	 */
+	status?: EventStatus;
 	/** True when the occurrence came from a repeating series. */
 	recurring: boolean;
 	/**
@@ -83,6 +92,18 @@ function categoriesOf(event: ICAL.Event): string[] {
 		}
 	}
 	return out;
+}
+
+/**
+ * An event's `STATUS` as Lam draws it: `CANCELLED` and `TENTATIVE` are carried
+ * through (they change how the row reads), anything else — including no
+ * `STATUS` at all — is a confirmed event.
+ */
+function statusOf(event: ICAL.Event): EventStatus {
+	const value = textOf(event, "status").trim().toUpperCase();
+	if (value === "CANCELLED") return "cancelled";
+	if (value === "TENTATIVE") return "tentative";
+	return "confirmed";
 }
 
 /** Days (all-day) or milliseconds (timed) a series instance lasts. */
@@ -137,6 +158,7 @@ function makeOccurrence(
 			location: textOf(event, "location"),
 			description: textOf(event, "description"),
 			categories: categoriesOf(event),
+			status: statusOf(event),
 			recurring,
 			override,
 		};
@@ -170,6 +192,7 @@ function makeOccurrence(
 		location: textOf(event, "location"),
 		description: textOf(event, "description"),
 		categories: categoriesOf(event),
+		status: statusOf(event),
 		recurring,
 		override,
 	};
@@ -239,9 +262,8 @@ export class IcsCalendar {
 			} catch {
 				continue;
 			}
-			const status = String(component.getFirstPropertyValue("status") ?? "").toUpperCase();
-			if (status === "CANCELLED") continue;
-
+			// A cancelled VEVENT is kept, not skipped: the row draws it struck
+			// through with the word "cancelled" after it (0.6.8).
 			const uid = textOf(event, "uid") || "no-uid";
 			let group = groups.get(uid);
 			if (!group) {

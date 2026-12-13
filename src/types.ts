@@ -116,6 +116,11 @@ export interface LamData {
 	 */
 	showTasks: boolean;
 	overdueOnToday: boolean;
+	/**
+	 * How many days before its 📅 due date an unscheduled task is also shown
+	 * under today (the deadline warning). 0 disables it. Default 3.
+	 */
+	deadlineWarningDays: number;
 	excludedFolders: string[];
 	/**
 	 * `.ics` files read as read-only calendars from ANYWHERE in the vault, in
@@ -149,6 +154,12 @@ export interface CalendarEvent {
 	/** Which source produced it; the own-calendar copy wins when two agree. */
 	source: CalendarSource;
 	/**
+	 * The event's `STATUS`: a cancelled event is drawn struck through and
+	 * labelled, a tentative one is labelled. Missing (an older cached
+	 * occurrence) reads as confirmed.
+	 */
+	status?: EventStatus;
+	/**
 	 * Vault paths of the notes an editable event links to (`X-LAM-NOTE`). Set for
 	 * Lam's own events and for events on a writable server calendar; absent for
 	 * every event Lam cannot edit.
@@ -175,6 +186,30 @@ export interface EventSeed {
 /** The full panel's switcher; the sidebar shows one compact month instead. */
 export type ViewMode = "year" | "month" | "week" | "day" | "agenda";
 
+/** A `VEVENT`'s `STATUS`. A missing `STATUS` reads as confirmed. */
+export type EventStatus = "confirmed" | "tentative" | "cancelled";
+
+/**
+ * What a task's checkbox character MEANS — one of the five types Obsidian Tasks
+ * uses. Lam takes these from the user's Tasks settings and never invents one;
+ * see `statuses.ts`.
+ */
+export type TaskStatusType = "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED" | "NON_TASK";
+
+/** One entry of the status table: a checkbox character and what it means. */
+export interface TaskStatus {
+	/** The single character inside `[ ]`. */
+	symbol: string;
+	/** Its name in Tasks' settings, e.g. "Waiting". */
+	name: string;
+	/** What a tap writes next — Tasks' own cycle. */
+	nextStatusSymbol: string;
+	type: TaskStatusType;
+}
+
+/** Obsidian Tasks' priority emoji, strongest first. */
+export type Priority = "highest" | "high" | "medium" | "low" | "lowest";
+
 /** A task as it appears on one calendar day. */
 export interface TaskInstance {
 	date: string;
@@ -183,6 +218,11 @@ export interface TaskInstance {
 	future: boolean;
 	/** True when this is an unfinished past task pulled onto today. */
 	overdue: boolean;
+	/**
+	 * True when the task is shown on this day only because its 📅 due date is
+	 * close (the deadline warning) rather than because it is placed on it.
+	 */
+	deadline?: boolean;
 }
 
 /** A task line parsed from the vault. */
@@ -204,4 +244,12 @@ export interface VaultTask {
 	recurrence?: string;
 	completed: boolean;
 	cancelled: boolean;
+	/** The checkbox character as written, so a write-back keeps it. */
+	statusSymbol: string;
+	/** What that character means in the user's Tasks settings. */
+	statusType: TaskStatusType;
+	/** That status's name ("Waiting", "In Progress", …), or "" when it has none. */
+	statusName: string;
+	/** Obsidian Tasks' priority emoji, when the line carries one. */
+	priority?: Priority;
 }

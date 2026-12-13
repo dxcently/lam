@@ -13,7 +13,11 @@
  *     `requestUrl` and cached per calendar in plugin data. With no server
  *     configured there is no client, no timer and no request at all;
  *   - tasks from the vault, in Obsidian Tasks format, read from the metadata
- *     cache and re-parsed when a note changes.
+ *     cache and re-parsed when a note changes. What a checkbox character means
+ *     is NEVER Lam's decision (0.6.8): the status table comes from the user's
+ *     Obsidian Tasks settings (`statuses.ts`, read from the running plugin or
+ *     its `data.json`, else Tasks' own four defaults), and a tick is delegated
+ *     to that plugin whenever it is installed.
  *
  * A server fetch covers the visible window padded a month either side, capped
  * at twelve months. Its result is parsed with the same `ical.js` path as a
@@ -137,7 +141,8 @@ import {
 	OWN_KEY,
 	sameOccurrence,
 } from "./sources";
-import { makeTask, toggleTaskLine } from "./tasks";
+import { makeTask, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import { DEFAULT_STATUSES, isDoneType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
 import type {
 	CalDavCacheEntry,
 	CalDavServer,
@@ -146,6 +151,7 @@ import type {
 	EventSeed,
 	LamData,
 	TaskInstance,
+	TaskStatus,
 	VaultTask,
 } from "./types";
 import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./view";
@@ -212,10 +218,17 @@ interface ServerResource {
 	notes: string[];
 }
 
-/** The slice of the Tasks plugin's API this plugin uses. */
+/**
+ * The slice of the Tasks plugin's API this plugin uses: the one command that
+ * ticks a task exactly as Tasks would, honouring the user's own status cycle,
+ * recurrence and done-date. Nothing else about a task is Lam's to decide.
+ */
 interface TasksApi {
 	executeToggleTaskDoneCommand(line: string, path: string): string;
 }
+
+/** Where the user's status table is read from when the plugin is not reachable. */
+const TASKS_DATA_PATH = (configDir: string): string => `${configDir}/plugins/obsidian-tasks-plugin/data.json`;
 
 interface FileTasks {
 	mtime: number;
@@ -257,6 +270,15 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	private lastPublishAttempt = 0;
 	/** Bumped whenever the parsed events or the settings shaping them change. */
 	private eventsVersion = 0;
+	/**
+	 * The status table in force: the user's Tasks statuses, read from the Tasks
+	 * plugin (else its `data.json`, else Tasks' defaults). Everything about a
+	 * checkbox character — what it renders, what a tap does, what the menu
+	 * offers — comes from here.
+	 */
+	private statuses: TaskStatus[] = DEFAULT_STATUSES.map((status) => ({ ...status }));
+	/** mtime of the Tasks `data.json` the table was read from, so a change re-reads it. */
+	private statusesMtime = -1;
 	private readonly fileTasks = new Map<string, FileTasks>();
 	private readonly blocks = new Set<LamBlock>();
 	/** The last event index built, keyed by the window it covers. */
@@ -280,6 +302,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		// The status table has to be known BEFORE any line is parsed: a task's
+		// checkbox character only means what the user's Tasks settings say.
+		await this.refreshStatuses(false);
 
 		this.registerView(VIEW_TYPE_LAM, (leaf: WorkspaceLeaf) => new LamSidebarView(leaf, this));
 		this.registerView(VIEW_TYPE_LAM_PANEL, (leaf: WorkspaceLeaf) => new LamPanelView(leaf, this));
@@ -425,6 +450,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			showDone: stored.showDone === true,
 			showTasks: stored.showTasks !== false,
 			overdueOnToday: stored.overdueOnToday !== false,
+			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),
 			excludedFolders: Array.isArray(stored.excludedFolders)
 				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 				: [],
@@ -494,6 +520,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			this.taskIndexCache = buildTaskIndex(this.tasks, {
 				showDone: this.settings.showDone,
 				overdueOnToday: this.settings.overdueOnToday,
+				warningDays: this.settings.deadlineWarningDays,
 				today,
 				horizonFrom: firstOfMonth(addMonths(month, -TASK_INDEX_MONTHS)),
 				horizonTo: lastOfMonth(addMonths(month, TASK_INDEX_MONTHS)),
@@ -571,6 +598,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	/** Start a round for any server whose own refresh interval has elapsed. */
 	private tickServers(): void {
 		const now = Date.now();
+		// The Tasks plugin's status settings may have changed under us (statuses
+		// edited, the plugin enabled or disabled): re-read them on this tick.
+		void this.refreshStatuses(true);
 		const due = this.settings.servers.some((server) => {
 			const last = this.serverAttempts.get(server.id) ?? 0;
 			const minutes = Math.max(1, Math.round(server.refreshMinutes) || DEFAULT_REFRESH_MINUTES);
@@ -1058,6 +1088,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					location: occurrence.location,
 					description: occurrence.description,
 					categories: occurrence.categories ?? [],
+					status: occurrence.status ?? "confirmed",
 					calendarPath: path,
 					calendarName: name,
 					color,
@@ -1083,6 +1114,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 						location: occurrence.location,
 						description: occurrence.description,
 						categories: occurrence.categories ?? [],
+						status: occurrence.status ?? "confirmed",
 						calendarPath: path,
 						calendarName: OWN_CALENDAR_NAME,
 						color: own?.color ?? paletteColor(0),
@@ -1113,6 +1145,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					location: occurrence.location,
 					description: occurrence.description,
 					categories: occurrence.categories ?? [],
+					status: occurrence.status ?? "confirmed",
 					calendarPath: key,
 					calendarName: name,
 					color: settings.color,
@@ -1748,7 +1781,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			for (const item of listItems) {
 				if (!item.task) continue;
 				const lineNo = item.position.start.line;
-				const task = makeTask(file.path, lineNo, lines[lineNo] ?? "");
+				const task = makeTask(file.path, lineNo, lines[lineNo] ?? "", this.statuses);
 				if (task) parsed.push(task);
 			}
 			this.fileTasks.set(file.path, { mtime: file.stat.mtime, tasks: parsed });
@@ -1778,6 +1811,139 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		const plugin = plugins?.plugins?.["obsidian-tasks-plugin"] as { apiV1?: TasksApi } | undefined;
 		const api = plugin?.apiV1;
 		return api && typeof api.executeToggleTaskDoneCommand === "function" ? api : null;
+	}
+
+	/**
+	 * The status table in force — the user's Tasks statuses, or Tasks' own
+	 * defaults when nothing could be read. The row renderer draws its
+	 * right-click menu from this, in this order.
+	 */
+	taskStatuses(): TaskStatus[] {
+		return this.statuses;
+	}
+
+	/** The running Tasks plugin's `statusSettings`, when it is reachable. */
+	private tasksPluginStatusSettings(): unknown {
+		const plugins = (this.app as unknown as { plugins?: { plugins: Record<string, unknown> } }).plugins;
+		const plugin = plugins?.plugins?.["obsidian-tasks-plugin"] as
+			| { settings?: { statusSettings?: unknown } }
+			| undefined;
+		return plugin?.settings?.statusSettings;
+	}
+
+	/** `statusSettings` as the Tasks plugin has it on disk. */
+	private async statusSettingsFromDisk(): Promise<unknown> {
+		try {
+			const text = await this.app.vault.adapter.read(TASKS_DATA_PATH(this.app.vault.configDir));
+			const data = JSON.parse(text) as { statusSettings?: unknown } | null;
+			return data?.statusSettings;
+		} catch {
+			// No Tasks, an unreadable file or invalid JSON: the defaults stand.
+			return undefined;
+		}
+	}
+
+	/**
+	 * Read the status table again — from the running Tasks plugin when it is
+	 * enabled, otherwise from its `data.json`, otherwise Tasks' defaults.
+	 *
+	 * Called on load and on the 30 s tick (a cheap `stat` unless the file moved),
+	 * so a status added, renamed or deleted in Tasks is picked up without a
+	 * reload. When the table actually changes the cached task lines are dropped
+	 * and re-parsed, because every status character in them was read through the
+	 * OLD table.
+	 *
+	 * `rebuild` is false on load: the caller is about to parse every note anyway.
+	 * Answers `true` when the table changed.
+	 */
+	private async refreshStatuses(rebuild: boolean): Promise<boolean> {
+		let raw = this.tasksPluginStatusSettings();
+		if (raw === undefined) {
+			const path = TASKS_DATA_PATH(this.app.vault.configDir);
+			let mtime = -1;
+			try {
+				mtime = (await this.app.vault.adapter.stat(path))?.mtime ?? -1;
+			} catch {
+				mtime = -1;
+			}
+			// The file has not moved since the last read: nothing to do.
+			if (mtime !== -1 && mtime === this.statusesMtime) return false;
+			this.statusesMtime = mtime;
+			raw = mtime === -1 ? undefined : await this.statusSettingsFromDisk();
+		}
+
+		const next = normaliseStatuses(raw);
+		if (sameStatuses(next, this.statuses)) return false;
+
+		this.statuses = next;
+		// Every cached line was parsed against the old table.
+		this.fileTasks.clear();
+		this.taskIndexCache = null;
+		if (rebuild) {
+			await this.rebuildTasks();
+			this.renderViews();
+		}
+		return true;
+	}
+
+	/**
+	 * Put one status on a task's line — what the row's menu does.
+	 *
+	 * Choosing a DONE-type status goes through the Tasks toggle when that toggle
+	 * is what lands there (so recurrence and the ✅ date happen, exactly as a tap
+	 * does), and otherwise writes the character directly: the toggle command
+	 * steps the user's cycle and cannot be aimed at an arbitrary status. Every
+	 * other status replaces only the checkbox character.
+	 */
+	async setTaskStatus(task: VaultTask, symbol: string): Promise<void> {
+		const file = this.app.vault.getAbstractFileByPath(task.file);
+		if (!(file instanceof TFile)) {
+			new Notice("Lam: the note holding this task no longer exists.");
+			return;
+		}
+
+		const api = this.tasksApi();
+		const current = statusChar(task.raw) ?? " ";
+		const targetsDone = isDoneType(statusOf(this.statuses, symbol).type);
+		// The toggle steps one place along the user's cycle; it is the right tool
+		// only when that step is the status asked for.
+		const viaToggle = api !== null && targetsDone && sameSymbol(nextSymbol(this.statuses, current), symbol);
+
+		let failure: string | null = null;
+		await this.app.vault.process(file, (data) => {
+			const lines = data.split("\n");
+			const index = findTaskLine(lines, task);
+			if (index < 0) {
+				failure = "Lam: that task line has changed — re-open the task from the note.";
+				return data;
+			}
+			if (viaToggle && api) {
+				try {
+					// Recurrence: completing a repeating task returns the line plus
+					// the next one, so the command's answer is written verbatim.
+					lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
+				} catch (error) {
+					failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
+					return data;
+				}
+			} else {
+				const written = setStatusChar(lines[index], symbol);
+				if (written === null) {
+					failure = "Lam: that line is no longer a task.";
+					return data;
+				}
+				lines[index] = written;
+			}
+			return lines.join("\n");
+		});
+
+		if (failure) {
+			new Notice(failure);
+			return;
+		}
+		this.fileTasks.delete(file.path);
+		await this.rebuildTasks();
+		this.renderViews();
 	}
 
 	/**
@@ -1812,7 +1978,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					return data;
 				}
 			} else {
-				const toggled = toggleTaskLine(lines[index]);
+				const toggled = toggleTaskLine(lines[index], this.statuses);
 				if (toggled === null) {
 					failure = "Lam: that line is no longer a task.";
 					return data;
@@ -1964,6 +2130,29 @@ function findTaskLine(lines: string[], task: VaultTask): number {
 	return best;
 }
 
+/**
+ * Two status tables are the same table — same symbols, same names, same cycle,
+ * same types, in the same order. Used to tell "the Tasks settings were edited"
+ * from "they were read again".
+ */
+function sameStatuses(a: readonly TaskStatus[], b: readonly TaskStatus[]): boolean {
+	if (a.length !== b.length) return false;
+	return a.every((status, index) => {
+		const other = b[index];
+		return (
+			status.symbol === other.symbol &&
+			status.name === other.name &&
+			status.nextStatusSymbol === other.nextStatusSymbol &&
+			status.type === other.type
+		);
+	});
+}
+
+/** Two checkbox characters naming the same status — `[X]` is `[x]`. */
+function sameSymbol(a: string, b: string): boolean {
+	return a === b || a.toLowerCase() === b.toLowerCase();
+}
+
 function isExcluded(path: string, folders: string[]): boolean {
 	for (const folder of folders) {
 		if (folder === "") continue;
@@ -1974,6 +2163,18 @@ function isExcluded(path: string, folders: string[]): boolean {
 
 function message(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The deadline-warning window as stored: whole days, never negative, and
+ * `DEFAULT_SETTINGS` when the value is missing or not a number.
+ */
+function readWarningDays(raw: unknown): number {
+	const value = Number(raw);
+	if (raw === undefined || raw === null || !Number.isFinite(value)) {
+		return DEFAULT_SETTINGS.deadlineWarningDays;
+	}
+	return Math.max(0, Math.round(value));
 }
 
 /**

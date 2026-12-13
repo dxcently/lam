@@ -15,7 +15,9 @@
  *  - events match on title, location, description, calendar name and their
  *    `CATEGORIES`;
  *  - tasks match on their line text (so `#tags` are searchable as plain text
- *    too) and on the name of the note they live in;
+ *    too), on the name of the note they live in, and on their STATE — the
+ *    status's own name as Obsidian Tasks defines it ("waiting"), plus the plain
+ *    word for its type ("doing", "done", "cancelled");
  *  - a term starting with `#` matches TAGS ONLY, by prefix: `#sch` finds
  *    `#school` on a task and the `school` category on an event.
  *
@@ -113,12 +115,46 @@ export function matchesEvent(query: SearchQuery, event: CalendarEvent): boolean 
 	return matchesText(text, haystack);
 }
 
+/**
+ * The words a task's STATE can be found by: the status's name in the user's
+ * Tasks settings ("Waiting", "In Progress", …) and the plain word for its type,
+ * so `waiting`, `doing` and `cancelled` all find what they should.
+ */
+export function taskStateWords(task: VaultTask): string[] {
+	const words: string[] = [];
+	const name = (task.statusName ?? "").trim().toLowerCase();
+	if (name !== "") words.push(name);
+	switch (task.statusType) {
+		case "TODO":
+			words.push("todo", "to do");
+			break;
+		case "IN_PROGRESS":
+			words.push("in progress", "doing");
+			break;
+		case "DONE":
+			words.push("done");
+			break;
+		case "CANCELLED":
+			words.push("cancelled", "canceled");
+			break;
+		default:
+			break;
+	}
+	return words;
+}
+
 /** True when the task occurrence should stay on screen for this query. */
 export function matchesTask(query: SearchQuery, instance: TaskInstance): boolean {
 	if (isEmptyQuery(query)) return true;
 	const { tags, text } = splitTerms(query.terms);
 	if (!matchesTags(tags, taskTags(instance.task))) return false;
-	const haystack = [instance.task.text, ...noteNames(instance.task.file)].join("\n").toLowerCase();
+	const haystack = [
+		instance.task.text,
+		...noteNames(instance.task.file),
+		...taskStateWords(instance.task),
+	]
+		.join("\n")
+		.toLowerCase();
 	return matchesText(text, haystack);
 }
 

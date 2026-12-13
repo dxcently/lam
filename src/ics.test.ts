@@ -161,7 +161,7 @@ END:VCALENDAR`;
 		]);
 	});
 
-	it("skips cancelled events", () => {
+	it("keeps a cancelled event and its STATUS", () => {
 		const cancelled = `BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VEVENT
@@ -172,7 +172,26 @@ DTSTART:20260105T090000Z
 DTEND:20260105T100000Z
 END:VEVENT
 END:VCALENDAR`;
-		expect(parseCalendarData(cancelled, "2026-01-01", "2026-01-31")).toEqual([]);
+		const result = parseCalendarData(cancelled, "2026-01-01", "2026-01-31");
+		expect(result).toHaveLength(1);
+		expect(result[0].status).toBe("cancelled");
+	});
+
+	it("reads STATUS:TENTATIVE, and no STATUS as confirmed", () => {
+		const source = (summary: string, status?: string): string => `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:${summary}@example.com
+SUMMARY:${summary}
+${status === undefined ? "" : `STATUS:${status}`}
+DTSTART:20260105T090000Z
+DTEND:20260105T100000Z
+END:VEVENT
+END:VCALENDAR`;
+		expect(parseCalendarData(source("maybe", "TENTATIVE"), "2026-01-01", "2026-01-31")[0].status).toBe(
+			"tentative",
+		);
+		expect(parseCalendarData(source("plain"), "2026-01-01", "2026-01-31")[0].status).toBe("confirmed");
 	});
 
 	it("keeps non-recurring UTC events at their local time", () => {

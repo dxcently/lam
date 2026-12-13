@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EventIndex } from "./model";
 import { filterEvents, filterTasks, isEmptyQuery, matchesEvent, matchesTask, parseQuery, taskTags } from "./search";
+import { normaliseStatuses } from "./statuses";
 import { makeTask } from "./tasks";
 import type { CalendarEvent, TaskInstance } from "./types";
 
@@ -113,6 +114,22 @@ describe("matchesTask", () => {
 		expect(matchesTask(query("#school homework"), instance("Homework #school"))).toBe(true);
 		expect(matchesTask(query("#school garden"), instance("Homework #school"))).toBe(false);
 		expect(matchesTask(query("#school #home"), instance("Homework #school"))).toBe(false);
+	});
+
+	it("matches the task's state — its type and its own status name", () => {
+		const statuses = normaliseStatuses({
+			customStatuses: [
+				{ symbol: "/", name: "In Progress", nextStatusSymbol: "w", type: "IN_PROGRESS" },
+				{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" },
+			],
+		});
+		const waiting = makeTask("Notes/Errands.md", 0, "- [w] Buy milk 📅 2026-01-05", statuses)!;
+		expect(matchesTask(query("waiting"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(true);
+		expect(matchesTask(query("doing"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(true);
+		expect(matchesTask(query("groceries"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(false);
+
+		const cancelled = makeTask("Notes/Errands.md", 0, "- [-] Buy milk 📅 2026-01-05")!;
+		expect(matchesTask(query("cancelled"), { date: cancelled.placement, task: cancelled, future: false, overdue: false })).toBe(true);
 	});
 });
 

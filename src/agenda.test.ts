@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { hasDeadlineWarning, highPriorityTasks, isHighPriority, priorityLetter, taskWhenLabel } from "./agenda";
+import { buildTaskIndex } from "./model";
+import { makeTask } from "./tasks";
+import { normaliseStatuses } from "./statuses";
+import type { VaultTask } from "./types";
+
+const TODAY = "2026-01-10";
+
+function task(line: string, statuses = normaliseStatuses(undefined)): VaultTask {
+	return makeTask("notes/todo.md", 0, line, statuses)!;
+}
+
+describe("priorityLetter", () => {
+	it("collapses the five emoji to Org's three letters", () => {
+		expect(priorityLetter("highest")).toBe("[A]");
+		expect(priorityLetter("high")).toBe("[A]");
+		expect(priorityLetter("medium")).toBe("[B]");
+		expect(priorityLetter("low")).toBe("[C]");
+		expect(priorityLetter("lowest")).toBe("[C]");
+	});
+
+	it("is empty with no priority", () => {
+		expect(priorityLetter(undefined)).toBeNull();
+	});
+});
+
+describe("isHighPriority", () => {
+	it("is 🔺 and ⏫ only", () => {
+		expect(isHighPriority(task("- [ ] a 🔺 📅 2026-01-10"))).toBe(true);
+		expect(isHighPriority(task("- [ ] a ⏫ 📅 2026-01-10"))).toBe(true);
+		expect(isHighPriority(task("- [ ] a 🔼 📅 2026-01-10"))).toBe(false);
+		expect(isHighPriority(task("- [ ] a 📅 2026-01-10"))).toBe(false);
+	});
+});
+
+describe("taskWhenLabel", () => {
+	it("says Sched. for a task placed on today by its ⏳ date", () => {
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-10"), TODAY, 3)).toEqual({ text: "Sched.", error: false });
+	});
+
+	it("says Due today for a task due today", () => {
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toEqual({ text: "Due today", error: false });
+	});
+
+	it("says In N d. for a deadline inside the warning window", () => {
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toEqual({ text: "In 2 d.", error: false });
+	});
+
+	it("says nothing for a deadline outside the window", () => {
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-20"), TODAY, 3)).toBeNull();
+	});
+
+	it("says nothing when the warning is switched off", () => {
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-12"), TODAY, 0)).toBeNull();
+	});
+
+	it("says N d. late, as an error, for an overdue task", () => {
+		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-07"), TODAY, 3)).toEqual({ text: "3 d. late", error: true });
+	});
+
+	it("names a custom status when there is no date label", () => {
+		const statuses = normaliseStatuses({
+			customStatuses: [{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" }],
+		});
+		const waiting = task("- [w] call 📅 2026-01-20", statuses);
+		expect(taskWhenLabel(waiting, TODAY, 3)).toEqual({ text: "Waiting", error: false });
+	});
+
+	it("does not name a core status, which would be noise beside the title", () => {
+		expect(taskWhenLabel(task("- [/] call 📅 2026-01-20"), TODAY, 3)).toBeNull();
+	});
+
+	it("says nothing for a finished task", () => {
+		expect(taskWhenLabel(task("- [x] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
+		expect(taskWhenLabel(task("- [-] call 📅 2026-01-07"), TODAY, 3)).toBeNull();
+	});
+});
+
+describe("hasDeadlineWarning", () => {
+	it("warns for an unscheduled task due inside the window", () => {
+		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toBe(true);
+	});
+
+	it("does not warn for a scheduled task — it already has its own day", () => {
+		expect(hasDeadlineWarning(task("- [ ] call ⏳ 2026-01-11 📅 2026-01-12"), TODAY, 3)).toBe(false);
+	});
+
+	it("does not warn on the due day itself, which is already today's", () => {
+		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toBe(false);
+	});
+
+	it("does not warn for an overdue or a distant task", () => {
+		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-09"), TODAY, 3)).toBe(false);
+		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-02-09"), TODAY, 3)).toBe(false);
+	});
+
+	it("does not warn for a finished task, or with the warning off", () => {
+		expect(hasDeadlineWarning(task("- [x] call 📅 2026-01-12"), TODAY, 3)).toBe(false);
+		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-12"), TODAY, 0)).toBe(false);
+	});
+});
+
+describe("deadline warning placement", () => {
+	const options = {
+		showDone: false,
+		overdueOnToday: true,
+		today: TODAY,
+		horizonFrom: "2025-12-01",
+		horizonTo: "2026-03-01",
+		warningDays: 3,
+	};
+
+	it("puts a soon-due unscheduled task under today as well", () => {
+		const due = task("- [ ] report 📅 2026-01-12");
+		const index = buildTaskIndex([due], options);
+		expect(index.get("2026-01-12")?.map((i) => i.date)).toEqual(["2026-01-12"]);
+		const today = index.get(TODAY) ?? [];
+		expect(today).toHaveLength(1);
+		expect(today[0].deadline).toBe(true);
+		expect(today[0].overdue).toBe(false);
+	});
+
+	it("leaves a scheduled or distant task where it is", () => {
+		const scheduled = task("- [ ] report ⏳ 2026-01-11 📅 2026-01-12");
+		const distant = task("- [ ] later 📅 2026-03-01");
+		const index = buildTaskIndex([scheduled, distant], options);
+		expect(index.get(TODAY) ?? []).toEqual([]);
+	});
+
+	it("does not list a task twice on one day", () => {
+		// Overdue AND due inside the window: one row, not two.
+		const task1 = task("- [ ] carry over ⏳ 2026-01-05 📅 2026-01-12");
+		const index = buildTaskIndex([task1], options);
+		expect(index.get(TODAY)).toHaveLength(1);
+
+		// A task placed on today whose 📅 is inside the window is already today's.
+		const here = task("- [ ] here ⏳ 2026-01-10 📅 2026-01-12");
+		expect(buildTaskIndex([here], options).get(TODAY)).toHaveLength(1);
+	});
+});
+
+describe("highPriorityTasks", () => {
+	it("picks open 🔺/⏫ tasks dated today or earlier, or due soon", () => {
+		const tasks = [
+			task("- [ ] overdue 🔺 ⏳ 2026-01-08"),
+			task("- [ ] today ⏫ 📅 2026-01-10"),
+			task("- [ ] soon 🔺 📅 2026-01-12"),
+			task("- [ ] later 🔺 📅 2026-02-01"),
+			task("- [ ] medium 🔼 📅 2026-01-10"),
+			task("- [ ] done ⏫ 📅 2026-01-10 ✅ 2026-01-10"),
+			task("- [-] cancelled ⏫ 📅 2026-01-10"),
+			task("- [/] doing ⏫ 📅 2026-01-10"),
+		];
+		const picked = highPriorityTasks(tasks, TODAY, 3);
+		expect(picked.map((p) => `${p.statusSymbol}:${p.text}`)).toEqual([
+			" :overdue",
+			" :soon",
+			"/:doing",
+			" :today",
+		]);
+	});
+
+	it("lists a task once however many reasons apply", () => {
+		const tasks = [task("- [ ] both 🔺 ⏳ 2026-01-05 📅 2026-01-11"), task("- [ ] both 🔺 ⏳ 2026-01-05 📅 2026-01-11")];
+		expect(highPriorityTasks(tasks, TODAY, 3)).toHaveLength(1);
+	});
+
+	it("is empty with no warning window and nothing dated today", () => {
+		expect(highPriorityTasks([task("- [ ] later 🔺 📅 2026-01-12")], TODAY, 0)).toEqual([]);
+	});
+});
