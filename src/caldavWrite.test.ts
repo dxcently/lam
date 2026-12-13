@@ -4,6 +4,7 @@ import {
 	deleteEventRequest,
 	eventResourceUrl,
 	resourceUrl,
+	storedHref,
 	updateEventRequest,
 	writeOutcome,
 } from "./caldavWrite";
@@ -88,6 +89,47 @@ describe("request building", () => {
 		expect(eventResourceUrl("https://host/radicale", "/khoa/personal/", "abc@example.com")).toBe(
 			"https://host/radicale/khoa/personal/abc@example.com.ics",
 		);
+	});
+
+	it("rebuilds a fetched resource's own URL from the href a REPORT gave back", () => {
+		// A server under a path prefix: the href already carries the prefix, so the
+		// base must not be added twice.
+		const prefix = "https://h/remote.php/dav";
+		const own = "/remote.php/dav/calendars/u/cal/a%40b%20c.ics";
+		expect(storedHref(own, prefix)).toBe("/calendars/u/cal/a@b c.ics");
+		expect(updateEventRequest(prefix, storedHref(own, prefix), "", '"1"', "u", "pw").url).toBe(
+			"https://h/remote.php/dav/calendars/u/cal/a@b%20c.ics",
+		);
+		expect(deleteEventRequest(prefix, storedHref(own, prefix), '"1"', "u", "pw").url).toBe(
+			"https://h/remote.php/dav/calendars/u/cal/a@b%20c.ics",
+		);
+
+		// A base with no prefix at all (Radicale): the href is the whole path.
+		const plain = "https://cal.example.com";
+		expect(resourceUrl(plain, storedHref("/user/cal/x.ics", plain))).toBe("https://cal.example.com/user/cal/x.ics");
+		expect(resourceUrl(plain, storedHref("/user/cal/a%40b%20c.ics", plain))).toBe(
+			"https://cal.example.com/user/cal/a@b%20c.ics",
+		);
+
+		// An href that is a full URL stays on the configured origin.
+		expect(resourceUrl(prefix, storedHref("https://h/remote.php/dav/calendars/u/cal/x.ics", prefix))).toBe(
+			"https://h/remote.php/dav/calendars/u/cal/x.ics",
+		);
+		expect(resourceUrl(prefix, storedHref("https://elsewhere.example/u/cal/x.ics", prefix))).toBe(
+			"https://h/remote.php/dav/u/cal/x.ics",
+		);
+
+		// Nothing is escaped twice, whatever the href looked like.
+		const seen = [
+			"/calendars/u/cal/a%40b%20c.ics",
+			"/calendars/u/cal/a@b c.ics",
+			"https://h/remote.php/dav/calendars/u/cal/a%40b%20c.ics",
+		];
+		for (const href of seen) {
+			const url = resourceUrl(prefix, storedHref(href, prefix));
+			expect(url).toBe("https://h/remote.php/dav/calendars/u/cal/a@b%20c.ics");
+			expect(url).not.toContain("%25");
+		}
 	});
 
 	it("creates with PUT <collection>/<uid>.ics and If-None-Match: *", () => {
