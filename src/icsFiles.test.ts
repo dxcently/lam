@@ -3,7 +3,10 @@ import {
 	calendarEntries,
 	calendarName,
 	DEFAULT_CALENDAR_FOLDER,
+	extraEntries,
+	filesForExtra,
 	isCalendarFile,
+	isCoveredCalendar,
 	listIcsFiles,
 	normalizeFolder,
 	paletteColor,
@@ -89,5 +92,73 @@ describe("calendar settings", () => {
 		const entries = calendarEntries(PATHS, FOLDER, {});
 		const stored = Object.fromEntries(entries.map((entry) => [entry.path, { color: entry.color, show: true }]));
 		expect(reconcileCalendarSettings(calendarEntries(PATHS, FOLDER, stored), stored)).toBeNull();
+	});
+});
+
+describe("additional calendar files", () => {
+	const extra = "Elsewhere/Shared.ics";
+
+	it("counts a file in the folder and a chosen file as already covered", () => {
+		expect(isCoveredCalendar(at("Personal.ics"), FOLDER, [])).toBe(true);
+		expect(isCoveredCalendar(extra, FOLDER, [extra])).toBe(true);
+	});
+
+	it("does not count anything else", () => {
+		expect(isCoveredCalendar(extra, FOLDER, [])).toBe(false);
+		expect(isCoveredCalendar(at("archive/Old.ics"), FOLDER, [])).toBe(false);
+		expect(isCoveredCalendar(at("notes.md"), FOLDER, [])).toBe(false);
+	});
+
+	it("makes an entry per chosen file, named after it", () => {
+		const entries = extraEntries([extra, at("archive/Old.ics")], {}, 3);
+		expect(entries.map((entry) => entry.name)).toEqual(["Shared", "Old"]);
+		expect(entries.map((entry) => entry.path)).toEqual([extra, at("archive/Old.ics")]);
+	});
+
+	it("continues the folder palette so two calendars never share a colour", () => {
+		const folder = calendarEntries(PATHS, FOLDER, {});
+		const extras = extraEntries([extra], {}, folder.length);
+		expect(extras[0].color).toBe(paletteColor(folder.length));
+		expect(folder.map((entry) => entry.color)).not.toContain(extras[0].color);
+	});
+
+	it("keeps the stored colour of a file whose copy is gone", () => {
+		const entries = extraEntries([extra], { [extra]: { color: "#abcdef", show: false } }, 0);
+		expect(entries[0]).toMatchObject({ color: "#abcdef", show: false });
+	});
+
+	it("reconciles alongside the folder's own files", () => {
+		const entries = [...calendarEntries(PATHS, FOLDER, {}), ...extraEntries([extra], {}, 3)];
+		const next = reconcileCalendarSettings(entries, {}) ?? {};
+		expect(Object.keys(next)).toContain(extra);
+		expect(Object.keys(next)).toHaveLength(4);
+	});
+});
+
+describe("adding a path to the additional files", () => {
+	it("takes an .ics file as it is", () => {
+		expect(filesForExtra("Other/Calendar/Foreign.ics", PATHS, FOLDER, [])).toEqual(["Other/Calendar/Foreign.ics"]);
+	});
+
+	it("takes nothing for a path the vault does not have", () => {
+		expect(filesForExtra("Elsewhere/Gone.ics", PATHS, FOLDER, [])).toEqual([]);
+	});
+
+	it("takes every .ics file directly inside a folder, not its subfolders", () => {
+		expect(filesForExtra("Other/Calendar", PATHS, FOLDER, [])).toEqual(["Other/Calendar/Foreign.ics"]);
+		// `archive/` holds one, but it is inside the calendar folder as a subfolder
+		// that the folder rule ignores; adding it as a folder picks that file up.
+		expect(filesForExtra(at("archive"), PATHS, FOLDER, [])).toEqual([at("archive/Old.ics")]);
+	});
+
+	it("leaves out what Lam already reads", () => {
+		// The calendar folder itself adds nothing: every file in it is already read.
+		expect(filesForExtra(FOLDER, PATHS, FOLDER, [])).toEqual([]);
+		expect(filesForExtra(at("Personal.ics"), PATHS, FOLDER, [])).toEqual([]);
+		expect(filesForExtra("Other/Calendar", PATHS, FOLDER, ["Other/Calendar/Foreign.ics"])).toEqual([]);
+	});
+
+	it("adds nothing for a folder with no .ics file in it", () => {
+		expect(filesForExtra("Nowhere", PATHS, FOLDER, [])).toEqual([]);
 	});
 });

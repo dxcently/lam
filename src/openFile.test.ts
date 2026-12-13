@@ -67,6 +67,17 @@ describe("which calendar or event an .ics path means", () => {
 		});
 	});
 
+	it("treats an additional calendar file as a calendar, wherever it lives", () => {
+		const extra = "Elsewhere/Holidays.ics";
+		expect(resolveIcsTarget(extra, FOLDER, OWN, [extra])).toEqual({
+			kind: "calendar",
+			path: extra,
+			name: "Holidays",
+		});
+		// Still just a session file when it is not on the list.
+		expect(resolveIcsTarget(extra, FOLDER, OWN, []).kind).toBe("file");
+	});
+
 	it("treats a file at the vault root as a calendar when the folder is the root", () => {
 		expect(resolveIcsTarget("Root.ics", "", "lam")).toEqual({ kind: "calendar", path: "Root.ics", name: "Root" });
 		expect(resolveIcsTarget("Root.ics", FOLDER, "lam").kind).toBe("file");

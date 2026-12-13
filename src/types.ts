@@ -112,6 +112,12 @@ export interface LamData {
 	showDone: boolean;
 	overdueOnToday: boolean;
 	excludedFolders: string[];
+	/**
+	 * `.ics` files read as read-only calendars from ANYWHERE in the vault, in
+	 * addition to the ones sitting directly in `calendarFolder`. Vault paths; a
+	 * path whose file is gone is kept (its row says so) and simply not read.
+	 */
+	extraFiles: string[];
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */

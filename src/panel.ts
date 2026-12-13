@@ -195,6 +195,7 @@ export class LamPanelView extends LamViewBase {
 			path,
 			this.host.settings.calendarFolder,
 			ownFolderFrom(this.host.settings.calendarFolder, this.host.settings.ownCalendarFolder),
+			this.host.settings.extraFiles,
 		);
 		if (target.kind === "none") return;
 		if (target.kind === "event") {

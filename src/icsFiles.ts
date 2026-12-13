@@ -1,13 +1,16 @@
 /**
- * The calendar folder: every `.ics` file in it is one calendar.
+ * The calendar folder: every `.ics` file in it is one calendar — plus the
+ * additional `.ics` files the user picks by hand from anywhere in the vault.
  *
- * Pure helpers only — which files count, what a calendar is called, and the
- * default colour palette — so the folder rules are testable without a vault.
- * Reading, stat-polling and watching live in `main.ts`, because they need
- * `app.vault.adapter`.
+ * Pure helpers only — which files count, what a calendar is called, whether a
+ * file is already covered, and the default colour palette — so the folder rules
+ * are testable without a vault. Reading, stat-polling and watching live in
+ * `main.ts`, because they need `app.vault.adapter`.
  *
  * Only files sitting DIRECTLY in the folder count; a subfolder is ignored, so
- * two calendars can never end up with the same name.
+ * two calendars can never end up with the same name. An additional file is named
+ * after its own file name, exactly like one in the folder, and is read the same
+ * way: read-only, watched, de-duplicated.
  */
 
 import type { CalendarSettings } from "./types";
@@ -82,6 +85,64 @@ export function calendarEntries(
 			path,
 			name: calendarName(path),
 			color: known?.color || paletteColor(index),
+			show: known?.show !== false,
+		};
+	});
+}
+
+/**
+ * True when Lam already reads `path`: it sits directly in the calendar folder,
+ * or it is on the additional-files list. This is what the "add a calendar file"
+ * suggestions leave out, so one file is never counted as two calendars.
+ */
+export function isCoveredCalendar(path: string, folder: string, extras: readonly string[]): boolean {
+	return isCalendarFile(path, folder) || extras.includes(path);
+}
+
+/**
+ * What adding ONE path to the additional-files list adds: the path itself when
+ * it is an `.ics` file, or every `.ics` file directly inside it when it is a
+ * folder (subfolders are not walked, exactly like the calendar folder). Anything
+ * Lam already reads — a file in the calendar folder, or one already added — is
+ * left out, so a folder can be added twice without making duplicates.
+ */
+export function filesForExtra(
+	path: string,
+	vaultPaths: readonly string[],
+	folder: string,
+	extras: readonly string[],
+): string[] {
+	const isFile = path.toLowerCase().endsWith(ICS_EXTENSION);
+	// A typed path is taken only when the vault actually has it: a typo must not
+	// become a "(missing)" row that quietly reads nothing.
+	const candidates = isFile
+		? vaultPaths.includes(path)
+			? [path]
+			: []
+		: listIcsFiles(vaultPaths, path);
+	return candidates.filter((candidate) => !isCoveredCalendar(candidate, folder, extras));
+}
+
+/**
+ * The additional `.ics` files as calendar entries, in the order they were
+ * chosen: the file name without `.ics`, and the colour and show/hide stored for
+ * the path. `offset` continues the folder calendars' palette, so the two lists
+ * never hand out the same colour for different calendars.
+ *
+ * A chosen path whose file is gone keeps its entry — and so its colour — rather
+ * than silently losing it: its row says "(missing)" and nothing is read.
+ */
+export function extraEntries(
+	extras: readonly string[],
+	stored: Record<string, CalendarSettings>,
+	offset: number,
+): CalendarEntry[] {
+	return extras.map((path, index) => {
+		const known = stored[path];
+		return {
+			path,
+			name: calendarName(path),
+			color: known?.color || paletteColor(offset + index),
 			show: known?.show !== false,
 		};
 	});
