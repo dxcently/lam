@@ -1,0 +1,251 @@
+	background: var(--text-muted);
+}
+
+/* …and the same 35% for a done event's dot in a year mini-month (0.6.13). */
+.lam-mini-dot.is-done {
+	opacity: 0.35;
+}
+
+.lam-mini-ring {
+	box-sizing: border-box;
+	width: 5px;
+	height: 5px;
+	border: 1px solid var(--lam-cal-color, var(--text-muted));
+	border-radius: 50%;
+}
+
+.lam-mini-ring.is-done {
+	border-color: var(--text-faint);
+	background: var(--text-faint);
+}
+
+/* ---------------- event details (an Obsidian Modal) ---------------- */
+
+/* LAM'S OWN POPUP CHROME (0.6.19). `lam-modal-shell` is Lam's class on the modal
+   BOX and on its container (see `lamModalShell()` in view.ts), so the two rules
+   below — the close ✕ and, further down, the popup's height — reach Lam's modals
+   only and no other Obsidian modal changes. The box rules say
+   `.modal.lam-modal-shell`, so the container (a full-screen flex wrapper) never
+   takes a height meant for the popup; the ✕ rules say
+   `.lam-modal-shell .modal-close-button`, which finds the button whether Obsidian
+   put it inside the box or beside it.
+
+   The close ✕ (0.6.19): Obsidian's own is a small icon, but mobile and some themes
+   turn it into a big, filled, round button. Lam's popup wants the quiet one — an
+   18px icon in a 32px tap target, and NO background at all (no fill, no border, no
+   shadow) in the normal, hover and active states; only the icon's colour moves,
+   `--text-muted` → `--text-normal`. The `.is-mobile` / `.is-phone` selectors repeat
+   each rule at three classes deep, which is what makes it win against Obsidian's
+   own `.is-phone .modal-close-button` on a phone — there is no `!important` here.
+   The ✕'s SIZE and background are set once for every state; the state rule only
+   re-declares the empty box (a theme may fill it on hover) and moves the colour. */
+.lam-modal-shell .modal-close-button,
+.is-mobile .lam-modal-shell .modal-close-button,
+.is-phone .lam-modal-shell .modal-close-button {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.lam-modal-shell .modal-close-button:hover,
+.lam-modal-shell .modal-close-button:active,
+.lam-modal-shell .modal-close-button:focus,
+.is-mobile .lam-modal-shell .modal-close-button:hover,
+.is-mobile .lam-modal-shell .modal-close-button:active,
+.is-mobile .lam-modal-shell .modal-close-button:focus,
+.is-phone .lam-modal-shell .modal-close-button:hover,
+.is-phone .lam-modal-shell .modal-close-button:active,
+.is-phone .lam-modal-shell .modal-close-button:focus {
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+}
+
+/* The glyph inside it: 18px, whatever size the platform or the theme gave it. */
+.lam-modal-shell .modal-close-button .svg-icon,
+.is-mobile .lam-modal-shell .modal-close-button .svg-icon,
+.is-phone .lam-modal-shell .modal-close-button .svg-icon {
+	width: 18px;
+	height: 18px;
+}
+
+/* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
+   chrome is Obsidian's, only the content is ours. No fills — the modal's own
+   surface is the only background, and the body scrolls when it has to. The
+   PADDING is Obsidian's too (0.6.15): this class never adds one, so the content
+   sits exactly where a native modal's content sits and never touches an edge. */
+.lam-modal {
+	max-height: 70vh;
+	overflow-y: auto;
+	user-select: text;
+}
+
+/* THE POPUP FITS ITS CONTENT ON A PHONE (0.6.19). Obsidian's phone modal is a sheet
+   as tall as the screen and `.modal-content` is `flex: 1 1 auto` inside it, so the
+   content box stretched to the sheet's height whatever Lam drew in it — and since
+   the button row is the last thing in that box, the surplus showed up as blank
+   space UNDER the buttons (about 150px below "Mark done" in the report). Lam's own
+   `max-height: 70vh` above capped that box; it could not un-stretch it.
+
+   Two declarations put it right: the sheet is as tall as its content, and the
+   content stops stretching (it may still SHRINK, so a long event scrolls inside as
+   before). Under the buttons sits the popup's own side padding, `--size-4-4`, and
+   nothing else: this is a centred popup, so the home-bar inset
+   (`env(safe-area-inset-bottom)`) that a phone adds on top of a modal's padding
+   does not apply here. Both Lam popups are covered — the details popup
+   (`.lam-modal`) and the event form (`.lam-form`) — because the stretch was
+   Obsidian's, not either content's. */
+.is-mobile .modal.lam-modal-shell,
+.is-phone .modal.lam-modal-shell {
+	height: auto;
+	padding-bottom: var(--size-4-4, 16px);
+}
+
+.is-mobile .lam-modal-shell .modal-content,
+.is-phone .lam-modal-shell .modal-content {
+	flex: 0 1 auto;
+	min-height: 0;
+}
+
+/* The title bar (0.6.15): the calendar's colour marker and the event's title go in
+   Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
+   body, so the body starts with When / Where / Calendar. In the order of its
+   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner — room
+   is left at the end for that ✕, its own `--size-4-4` inset plus its 32px box, so
+   a long title wraps before it and never under it. */
+.lam-modal-titlebar {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2, 8px);
+	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
+}
+
+/* The calendar's colour MARKER (0.6.16; it renders for every event and task since
+   0.6.19): 10px, FIRST in the bar and never shrunk away from the title, centred
+   on its first line.
+
+   `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
+   `<span>` is inline, and width/height do not apply to a non-replaced inline box,
+   so the marker only had a size while the flex run it sat in happened to give it
+   one. Obsidian's own `.is-phone` / `.is-mobile` rules restyle the title element
+   this bar is, and outside that flex context the span collapsed to 0×0 — in the
+   DOM, invisible on the phone. Its colour arrives as `--lam-marker-color` from
+   the event's calendar (`markerColor()` in marks.ts) and falls back to
+   `--text-muted`: exactly what a month cell's dot falls back to for a calendar
+   with no colour of its own. */
+.lam-modal-marker {
+	display: block;
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-top: calc((1em * 1.3 - 10px) / 2);
+	border-radius: 50%;
+	background: var(--lam-marker-color, var(--text-muted));
+}
+
+/* "Marker style: Squares" reaches the popup too (0.6.19): the bar carries the same
+   class a view root does, so the marker is a square when the setting says so. */
+.lam-markers-squares .lam-modal-marker {
+	border-radius: 0;
+}
+
+/* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
+   sentence, and a modal should not open on a paragraph of one. */
+.lam-modal-title {
+	display: -webkit-box;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-normal);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+/* A cancelled or tentative event says so beside its title, faintly — the body's
+   old title block used to carry the word. */
+.lam-modal-flag {
+	flex: 0 0 auto;
+	margin-top: 0.15em;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+
+/* The popup's facts — When / Where / Calendar, then the description and the notes
+   (0.6.19, replacing 0.6.15's per-row grids): ONE grid, so the label column is as
+   wide as the widest label the popup shows. The track is `max-content`, not a
+   fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
+   word "Calendar", and a label that outgrows its track paints straight over the
+   value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
+   track. A `--size-4-3` column gap keeps the label off its value however wide it
+   gets, a `--size-4-2` row gap separates the rows. */
+.lam-modal-rows {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	column-gap: var(--size-4-3);
+	row-gap: var(--size-4-2);
+	align-items: baseline;
+	font-size: var(--font-ui-small);
+}
+
+/* One row is two grid items, not a box (0.6.19): `display: contents` drops the
+   row wrapper out of the layout, so every label in the popup lands in the same
+   column and every value in the same one — one label width, not one per row. */
+.lam-modal-row {
+	display: contents;
+}
+
+.lam-modal-label {
+	color: var(--text-muted);
+}
+
+/* A value wraps inside its own column: never wider than the column, never over
+   the label, however long the location or the calendar's name is. */
+.lam-modal-value {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The description as plain text — never parsed as Markdown — clamped to six
+   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other) and
+   SPANNING both columns of the grid above, so it lines up with the popup's
+   edges rather than with the value column. */
+.lam-modal-desc {
+	display: -webkit-box;
+	grid-column: 1 / -1;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 6;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.lam-modal-desc.is-expanded {
+	display: block;
+	overflow: visible;
+	-webkit-line-clamp: unset;
+}
+
+/* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
+   `--text-muted` text, no box of its own, left-aligned under the description it
+   belongs to — a full-width row of the grid above, like the description, one
+   `--size-4-2` row gap under it (0.6.19; it carried its own top margin while the
+   rows were separate grids). */
+.lam-modal-toggle {
+	display: block;
+	grid-column: 1 / -1;
