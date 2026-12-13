@@ -4,13 +4,19 @@
  *
  * Both views (the sidebar and the full panel) draw this button next to the
  * reload icon, in their own header row. Tapping it opens an Obsidian `Menu` —
- * a native popover on desktop, a native sheet on mobile — anchored under the
- * button, listing every calendar Lam reads in the order the settings page lists
- * them: the `.ics` files in the calendar folder, the additional calendar files,
- * Lam's own calendar, then each server's calendars. Each row is checkable, says
- * the calendar's name and carries its colour as a `●` dot in the row's title
- * (a `DocumentFragment`; a native menu with no DOM of its own still shows the
- * same `●`, just uncoloured).
+ * a native popover on desktop, a native sheet on mobile — listing every calendar
+ * Lam reads, GROUPED BY WHERE IT COMES FROM and in the order the settings page
+ * draws them: a `Vault files` section (the `.ics` files in the calendar folder,
+ * then the additional calendar files), then `Lam` with the own calendar, then one
+ * section per CalDAV server, headed by the server's name (its host when the name
+ * is empty) and holding that server's calendars. Each heading is a
+ * non-interactive label row (`setIsLabel`), so Obsidian styles it; sections are
+ * separated by separators, and a section with no calendars is left out
+ * altogether.
+ *
+ * Each calendar row is checkable, says the calendar's name and carries its
+ * colour as a `●` dot in the row's title (a `DocumentFragment`; a native menu
+ * with no DOM of its own still shows the same `●`, just uncoloured).
  *
  * A tick writes the SAME `settings.calendars[key].show` flag a settings toggle
  * writes and redraws both views, so the menu and the settings page can never
@@ -31,10 +37,11 @@
 import { Menu, type MenuPositionDef } from "obsidian";
 import {
 	anyCalendarHidden,
-	filterEntries,
+	filterSections,
 	setAllCalendarsShown,
 	setCalendarShown,
 	type FilterEntry,
+	type FilterSection,
 } from "./sources";
 import { iconButton, type LamHost } from "./view";
 
@@ -94,15 +101,20 @@ function openFilterMenu(
 ): void {
 	let menu: Menu | null = null;
 
-	/** Every calendar Lam reads, in settings order, read fresh for each opening. */
-	function entries(): FilterEntry[] {
-		return filterEntries({
+	/** Every calendar Lam reads, grouped by source, read fresh for each opening. */
+	function sections(): FilterSection[] {
+		return filterSections({
 			calendarFolder: host.settings.calendarFolder,
 			extraFiles: host.settings.extraFiles,
 			vaultPaths: host.vaultPaths(),
 			stored: host.settings.calendars,
 			servers: host.settings.servers,
 		});
+	}
+
+	/** The same calendars as one flat list — what "Show all" / "Hide all" act on. */
+	function entries(): FilterEntry[] {
+		return sections().flatMap((section) => section.entries);
 	}
 
 	/** Draw the menu again at the same spot once the platform has closed the old one. */
@@ -139,24 +151,30 @@ function openFilterMenu(
 			next.addSeparator();
 		}
 
-		for (const entry of entries()) {
-			next.addItem((item) =>
-				item
-					.setTitle(titleWithDot(entry))
-					.setChecked(entry.show)
-					.onClick(() => {
-						void commit(() => {
-							host.settings.calendars = setCalendarShown(
-								host.settings.calendars,
-								entry,
-								!entry.show,
-							);
-						});
-					}),
-			);
+		for (const section of sections()) {
+			// A non-interactive label row: Obsidian styles it as a heading, and it
+			// cannot be ticked or focused like the calendars under it.
+			next.addItem((item) => item.setTitle(section.title).setIsLabel(true));
+			for (const entry of section.entries) {
+				next.addItem((item) =>
+					item
+						.setTitle(titleWithDot(entry))
+						.setChecked(entry.show)
+						.onClick(() => {
+							void commit(() => {
+								host.settings.calendars = setCalendarShown(
+									host.settings.calendars,
+									entry,
+									!entry.show,
+								);
+							});
+						}),
+				);
+			}
+			// Between sections, and before the "Tasks" tick that follows them.
+			next.addSeparator();
 		}
 
-		next.addSeparator();
 		next.addItem((item) =>
 			item
 				.setTitle("Tasks")

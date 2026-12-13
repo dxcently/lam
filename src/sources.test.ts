@@ -4,7 +4,7 @@ import {
 	caldavKey,
 	caldavKeyParts,
 	dedupeEvents,
-	filterEntries,
+	filterSections,
 	isCalDavKey,
 	newServerId,
 	nonVaultSettings,
@@ -171,7 +171,7 @@ describe("occursWithin", () => {
 	});
 });
 
-describe("filterEntries", () => {
+describe("filterSections", () => {
 	const folder = "Calendar";
 	const vaultPaths = [
 		"Calendar/Personal.ics",
@@ -195,8 +195,8 @@ describe("filterEntries", () => {
 		};
 	}
 
-	const build = (overrides: Partial<Parameters<typeof filterEntries>[0]> = {}) =>
-		filterEntries({
+	const build = (overrides: Partial<Parameters<typeof filterSections>[0]> = {}) =>
+		filterSections({
 			calendarFolder: folder,
 			extraFiles: ["Elsewhere/Holidays.ics"],
 			vaultPaths,
@@ -205,24 +205,33 @@ describe("filterEntries", () => {
 			...overrides,
 		});
 
-	it("lists every source in the order the settings page draws them", () => {
-		expect(build().map((entry) => entry.name)).toEqual([
-			// The folder's .ics files, in file order.
-			"Personal",
-			"Work",
-			// The additional files, in the order they were chosen.
-			"Holidays",
-			// The own calendar.
+	/** The same sections as one flat list, which is what the menu's rows are. */
+	const flat = (overrides: Partial<Parameters<typeof filterSections>[0]> = {}) =>
+		build(overrides).flatMap((section) => section.entries);
+
+	it("groups the calendars by source, in the order the settings page draws them", () => {
+		expect(build().map((section) => section.title)).toEqual([
+			// The folder's files and the additional ones are one section.
+			"Vault files",
+			// The own calendar is a section of its own.
 			"Lam",
-			// Then each server's calendars, by name — server 1 before server 2.
-			"Family",
-			"Work",
-			"Todo",
+			// Then one section per server, headed by the server's name.
+			"server-1",
+			"server-2",
+		]);
+		expect(build().map((section) => section.entries.map((entry) => entry.name))).toEqual([
+			// The folder's .ics files, in file order, then the additional files in
+			// the order they were chosen.
+			["Personal", "Work", "Holidays"],
+			["Lam"],
+			// Each server's calendars by name.
+			["Family", "Work"],
+			["Todo"],
 		]);
 	});
 
 	it("keys each row the way the settings toggle saves it", () => {
-		expect(build().map((entry) => entry.key)).toEqual([
+		expect(flat().map((entry) => entry.key)).toEqual([
 			"Calendar/Personal.ics",
 			"Calendar/Work.ics",
 			"Elsewhere/Holidays.ics",
@@ -234,8 +243,7 @@ describe("filterEntries", () => {
 	});
 
 	it("carries each calendar's colour and its saved show flag", () => {
-		const entries = build();
-		const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+		const byKey = new Map(flat().map((entry) => [entry.key, entry]));
 		expect(byKey.get("Calendar/Work.ics")).toEqual({
 			key: "Calendar/Work.ics",
 			name: "Work",
@@ -251,24 +259,51 @@ describe("filterEntries", () => {
 	});
 
 	it("invents the own calendar's row before it has any settings", () => {
-		const entries = build({ stored: {}, extraFiles: [], servers: [] });
-		expect(entries.map((entry) => entry.key)).toEqual(["Calendar/Personal.ics", "Calendar/Work.ics", OWN_KEY]);
-		expect(entries[2].show).toBe(true);
+		const sections = build({ stored: {}, extraFiles: [], servers: [] });
+		expect(sections.map((section) => section.title)).toEqual(["Vault files", "Lam"]);
+		const own = sections[1].entries[0];
+		expect(own.key).toBe(OWN_KEY);
+		expect(own.show).toBe(true);
+	});
+
+	it("keeps a `Lam` section even when the vault holds no .ics file at all", () => {
+		const sections = build({ vaultPaths: [], extraFiles: [] });
+		expect(sections.map((section) => section.title)).toEqual([
+			"Lam",
+			"server-1",
+			"server-2",
+		]);
 	});
 
 	it("names a server calendar after its collection when discovery stored no name", () => {
 		const withoutName = stored();
 		withoutName[caldavKey("server-2", "/khoa/todo/")] = { color: "#e0a93d", show: true };
-		const todo = build({ stored: withoutName, servers: [server("server-2")] }).find(
+		const todo = flat({ stored: withoutName, servers: [server("server-2")] }).find(
 			(entry) => entry.key === caldavKey("server-2", "/khoa/todo/"),
 		);
 		expect(todo?.name).toBe("todo");
 	});
 
-	it("leaves out a server that was removed and a calendar it never ticked", () => {
-		const names = build({ servers: [] }).map((entry) => entry.name);
+	it("heads a server's section with its host when the server has no name", () => {
+		const unnamed: CalDavServer = {
+			...server("server-1"),
+			name: "",
+			url: "https://radicale.example.com/caldav/",
+		};
+		expect(build({ servers: [unnamed] })[2].title).toBe("radicale.example.com");
+		// No URL yet either: the id is the only thing left.
+		expect(build({ servers: [{ ...unnamed, url: "" }] })[2].title).toBe("server-1");
+	});
+
+	it("leaves out a server that was removed, a calendar it never ticked, and any empty section", () => {
+		const names = flat({ servers: [] }).map((entry) => entry.name);
 		expect(names).not.toContain("Family");
 		expect(names).not.toContain("Todo");
+		// A server with nothing ticked is not drawn at all — no empty heading.
+		expect(build({ stored: {}, servers }).map((section) => section.title)).toEqual([
+			"Vault files",
+			"Lam",
+		]);
 	});
 });
 
@@ -310,13 +345,13 @@ describe("setCalendarShown", () => {
 });
 
 describe("setAllCalendarsShown", () => {
-	const entries = filterEntries({
+	const entries = filterSections({
 		calendarFolder: "Calendar",
 		extraFiles: [],
 		vaultPaths: ["Calendar/A.ics", "Calendar/B.ics"],
 		stored: { "Calendar/B.ics": { color: "#e0533d", show: false } },
 		servers: [],
-	});
+	}).flatMap((section) => section.entries);
 
 	it("hides every listed calendar at once", () => {
 		const next = setAllCalendarsShown({ "Calendar/A.ics": { color: "#4f7cff", show: true } }, entries, false);
