@@ -908,11 +908,12 @@
  * The "when" label, coloured by what it says (0.6.9) and only ever with the
  * theme's own colour variables:
  *
- *   N d. late   --color-red                    the one alarm in the row
- *   Due today   --color-orange, semibold       inside the warning window
- *   In N d.     --color-orange, semibold       inside the warning window
- *   Sched.      --text-muted, normal           placed here, nothing due
- *   Waiting     --color-yellow                 a custom STATUS, not a date
+ *   N d. late       --color-red                 the one alarm in the row
+ *   Due today       --color-orange, semibold    inside the warning window
+ *   In N d.         --color-orange, semibold    inside the warning window
+ *   Sched. N d. ago --color-orange              planned for a day now past (0.6.12)
+ *   Sched.          --text-muted, normal         placed here, nothing due
+ *   Waiting         --color-yellow               a custom STATUS, not a date
  *
  * Everything inside the warning window is orange and semibold — the same signal
  * a day heading's countdown gets — so "nearly due" reads the same everywhere and
@@ -926,6 +927,13 @@
 .lam-row-when.is-soon {
 	color: var(--color-orange);
 	font-weight: var(--font-semibold);
+}
+
+/* A ⏳ date that has passed is a slip, not a missed deadline (0.6.12): the
+   warning window's orange, never the red an overdue 📅 gets. */
+.lam-row-when.is-sched-late {
+	color: var(--color-orange);
+	font-weight: var(--font-normal);
 }
 
 .lam-row-when.is-sched {

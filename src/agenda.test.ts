@@ -67,6 +67,40 @@ describe("taskWhenLabel", () => {
 		expect(taskWhenLabel(task("- [ ] call 📅 2026-01-07"), TODAY, 3)).toEqual({ text: "3 d. late", kind: "late" });
 	});
 
+	/* 0.6.12: a ⏳ date in the past is said out loud, in the warning colour. */
+	it("says Sched. N d. ago for a scheduled date in the past", () => {
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07"), TODAY, 3)).toEqual({
+			text: "Sched. 3 d. ago",
+			kind: "sched-late",
+		});
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-09"), TODAY, 3)).toEqual({
+			text: "Sched. 1 d. ago",
+			kind: "sched-late",
+		});
+	});
+
+	it("says it when the 📅 date is still ahead", () => {
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07 📅 2026-02-20"), TODAY, 3)).toEqual({
+			text: "Sched. 3 d. ago",
+			kind: "sched-late",
+		});
+	});
+
+	it("lets an overdue 📅 win over a past ⏳ — the deadline, in red", () => {
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-07 📅 2026-01-08"), TODAY, 3)).toEqual({
+			text: "2 d. late",
+			kind: "late",
+		});
+	});
+
+	it("says nothing for a scheduled date still ahead", () => {
+		expect(taskWhenLabel(task("- [ ] call ⏳ 2026-01-20"), TODAY, 3)).toBeNull();
+	});
+
+	it("says nothing for a finished task, however late it is", () => {
+		expect(taskWhenLabel(task("- [x] call ⏳ 2026-01-01"), TODAY, 3)).toBeNull();
+	});
+
 	it("names a custom status when there is no date label", () => {
 		const statuses = normaliseStatuses({
 			customStatuses: [{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" }],
