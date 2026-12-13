@@ -251,11 +251,10 @@ export class LamPanelView extends LamViewBase {
 	private detailEl: HTMLElement | null = null;
 	/**
 	 * The temporary, view-level filter: only one calendar is drawn, and the header
-	 * shows a chip to clear it. It is set by opening an `.ics` file — that
-	 * calendar's events, and no tasks — or by "Show only" in the filter menu, which
-	 * is how TASKS can be shown alone (0.6.12: the Tasks calendar is a calendar, so
-	 * a filter can name it). Never written to settings, and cleared when the panel
-	 * closes.
+	 * shows a chip to clear it. Opening an `.ics` file is the ONE thing that sets
+	 * it (0.6.16 removed the "Show only …" rows the filter menu used to offer):
+	 * that calendar's events, and no tasks. Never written to settings, and cleared
+	 * when the panel closes.
 	 */
 	private filter: { key: string; name: string } | null = null;
 	/**

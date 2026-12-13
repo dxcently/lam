@@ -238,7 +238,6 @@ export class EventFormModal extends Modal {
 		// toggle on the right OF THAT ROW — not stranded on a line of its own.
 		new Setting(parent)
 			.setName("All day")
-			.setDesc("No times — the whole day, or several.")
 			.addToggle((toggle) => toggle.setValue(this.draft.allDay).onChange((value) => this.setAllDay(value)));
 
 		// A draft's start/end are a date, optionally followed by `T HH:mm`.
@@ -285,7 +284,7 @@ export class EventFormModal extends Modal {
 			text.setPlaceholder("Optional").setValue(this.draft.location);
 		});
 
-		this.field(parent, "Notes", "Free text, written as the event's description.").addTextArea((area) => {
+		this.field(parent, "Notes").addTextArea((area) => {
 			this.descriptionInput = area.inputEl;
 			this.input(area);
 			area.setPlaceholder("Optional").setValue(this.draft.description);
@@ -348,7 +347,7 @@ export class EventFormModal extends Modal {
 		// A wide row, like the fields above it: the name and its description, then
 		// the buttons and (below them) the list, all on the same left and right
 		// edges as the Notes textarea.
-		this.field(parent, "Linked notes", "Notes this event tracks. Stored in the event file, so any device sees them.")
+		this.field(parent, "Linked notes")
 			.addButton((button) =>
 				button.setButtonText("Add note").onClick(() => {
 					new NoteSuggest(this.app, (file) => {
