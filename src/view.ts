@@ -815,7 +815,9 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.openTask(task);
 	});
 
-	const when = taskWhenLabel(task, todayYmd(), host.settings.deadlineWarningDays);
+	// The label is the OCCURRENCE's (0.6.13): a projected 🔁 copy carries none, so
+	// the 6 January copy of a task due on the 10th no longer claims "In 3 d.".
+	const when = taskWhenLabel(instance, todayYmd(), host.settings.deadlineWarningDays);
 	// A custom status ("Waiting") is a state, so the row says so quietly: its
 	// label and its box take `--color-yellow` (0.6.9).
 	row.toggleClass("is-custom-status", when?.kind === "status");
