@@ -192,6 +192,11 @@ export function clampUpcomingRange(raw: unknown): number {
  * The next `limit` days after `day` that hold something, scanning at most
  * `span` days ahead. Pure so the sidebar's Upcoming list is directly testable:
  * an empty stretch is skipped rather than shown as blank rows.
+ *
+ * `keep` is the header filter's own question (0.6.16): a day it rejects holds
+ * nothing the LIST would draw — a done event while "Done" is off, a day outside
+ * the "When" window — so it is skipped exactly like an empty one. Without it the
+ * day index alone decides.
  */
 export function upcomingDays(
 	day: string,
@@ -199,11 +204,13 @@ export function upcomingDays(
 	events: EventIndex,
 	tasks: Map<string, TaskInstance[]>,
 	span: number = UPCOMING_SPAN_DAYS,
+	keep?: (day: string) => boolean,
 ): string[] {
 	const out: string[] = [];
 	for (let i = 1; i <= span && out.length < limit; i++) {
 		const candidate = addDays(day, i);
-		if (hasItems(candidate, events, tasks)) out.push(candidate);
+		if (keep ? !keep(candidate) : !hasItems(candidate, events, tasks)) continue;
+		out.push(candidate);
 	}
 	return out;
 }

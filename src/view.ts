@@ -65,7 +65,8 @@ import {
 	taskWhenLabel,
 	type WhenLabel,
 } from "./agenda";
-import { hideDoneEvents } from "./done";
+import { filterSlice, listFilter, overdueInstances, type ListFilter, type WhenFilter } from "./filter";
+import type { FilterMenuView } from "./filterMenu";
 import { MARK_SLOTS, dayMarkPlan } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
@@ -92,8 +93,14 @@ export interface LamHost {
 	getEventIndex(range: { from: string; to: string }): EventIndex;
 	/** The one task index (real lines, 🔁 projections, overdue pulls). */
 	getTaskIndex(): Map<string, TaskInstance[]>;
-	/** Re-read the calendar files — and any CalDAV server — now (the reload button). */
+	/** Re-read the calendar files — and any CalDAV server — now. */
 	refreshCalendars(): Promise<void>;
+	/**
+	 * Run a publish round now (0.6.16): the own calendar is still published
+	 * automatically, but the filter menu's "Refresh" is the manual nudge the old
+	 * "Publish now" settings row used to be.
+	 */
+	publishOwn(): Promise<void>;
 	/**
 	 * Tell the plugin which days are on screen, so optional server calendars are
 	 * fetched to cover them (and never fetched when no server is configured).
@@ -1073,38 +1080,60 @@ export function renderHighPrioritySection(
 }
 
 /**
- * A day's slice as a LIST surface draws it: a done event is left out while "Show
- * done items" is off (0.6.13). The grids — the month's dots, the Week/Day blocks
- * — never come through here, because a calendar with holes in it is not a
- * calendar: they draw a done event faded instead.
+ * A day's slice as a LIST surface draws it: narrowed by the header filter — the
+ * Status ticks ("Open", "Done") and, for "Overdue", to the overdue tasks — and
+ * emptied altogether when the "When" choice does not reach this day (0.6.16; the
+ * rules are the pure ones in `filter.ts`).
+ *
+ * The grids — the month's dots, the Week/Day blocks — never come through here,
+ * because a calendar with holes in it is not a calendar: they draw a done event
+ * faded and ignore "When" entirely. A caller that passes no filter gets All with
+ * the saved status flags, which is what the ```lam``` block and the High priority
+ * section ask for.
  */
 function listSlice(
 	host: LamHost,
 	day: string,
 	events: EventIndex,
 	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
 ): DaySlice {
-	const slice = daySlice(day, events, tasks);
-	if (host.settings.showDone) return slice;
-	const done = host.settings.doneEvents;
-	return {
-		day,
-		allDay: hideDoneEvents(slice.allDay, done, false),
-		timed: hideDoneEvents(slice.timed, done, false),
-		tasks: slice.tasks,
-	};
+	const applied = filter ?? defaultFilter(host);
+	return filterSlice(daySlice(day, events, tasks), applied, host.settings.doneEvents);
+}
+
+/** The filter a list surface uses when it has no header of its own. */
+export function defaultFilter(host: LamHost): ListFilter {
+	return listFilter(host.settings, "all", todayYmd());
 }
 
 /**
- * The event index a LIST surface should be handed, with the done events already
- * gone when "Show done items" is off. `renderDayRows` filters each day itself, so
- * this is only for the callers that have to know in advance whether a day holds
- * anything at all — Upcoming's `upcomingDays` scan and the Agenda view's list of
- * days — which would otherwise show a heading over an empty day.
+ * The task index a LIST surface reads. Every "When" choice keeps the day index
+ * except **Overdue**, which is not a day at all: it is the vault's overdue open
+ * tasks, placed on today so the list draws them as rows — whatever the "Overdue
+ * tasks on today" setting says, since asking for Overdue is asking for them.
  */
-export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
-	if (host.settings.showDone) return index;
-	return new EventIndex(hideDoneEvents(index.all(), host.settings.doneEvents, false));
+export function listTasks(
+	host: LamHost,
+	tasks: Map<string, TaskInstance[]>,
+	filter: ListFilter,
+): Map<string, TaskInstance[]> {
+	if (filter.when !== "overdue") return tasks;
+	return new Map([[filter.today, overdueInstances(host.getTasks(), filter.today)]]);
+}
+
+/**
+ * True when a day holds anything at all that the filter lets through — what the
+ * day-scanning lists (Upcoming, the Agenda) ask before drawing a heading.
+ */
+export function dayHasRows(
+	host: LamHost,
+	day: string,
+	events: EventIndex,
+	tasks: Map<string, TaskInstance[]>,
+	filter?: ListFilter,
+): boolean {
+	return sliceSize(listSlice(host, day, events, tasks, filter)) > 0;
 }
 
 /**
@@ -1116,8 +1145,9 @@ export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
  * `firstShownWeek` (0.6.14) says this day is the first one of its week that the
  * list has drawn, which is what earns the " · W50" note in its heading.
  *
- * Done events are filtered per day (`listSlice`, 0.6.13), so every list surface
- * obeys "Show done items" without each one having to remember to.
+ * The header filter's Status ticks and "When" choice are applied per day
+ * (`listSlice`, 0.6.16), so every list surface obeys them without each one having
+ * to remember to.
  */
 export function renderDayRows(
 	host: LamHost,
@@ -1129,8 +1159,9 @@ export function renderDayRows(
 	skip?: ReadonlySet<VaultTask>,
 	distance = false,
 	firstShownWeek = false,
+	filter?: ListFilter,
 ): void {
-	const slice = listSlice(host, day, events, tasks);
+	const slice = listSlice(host, day, events, tasks, filter);
 	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
@@ -1517,15 +1548,40 @@ function allDayLabel(event: CalendarEvent): string {
  * An ItemView that owns nothing but the pane: it measures the container,
  * empties it and hands it to the subclass, and redraws when the data changes.
  * The data itself lives in the plugin — see `LamHost`.
+ *
+ * It also owns the one filter the header menu cannot save (0.6.16): the "When"
+ * choice, which is view-level by design and is back on All every time the view
+ * opens.
  */
-export abstract class LamViewBase extends ItemView {
+export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
 	private resizeObserver: ResizeObserver | null = null;
+	/** The "When" choice on screen — never written to settings. */
+	private whenChoice: WhenFilter = "all";
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf);
 		this.host = host;
+	}
+
+	/** The header filter menu's "When" (see `FilterMenuView`). */
+	get when(): WhenFilter {
+		return this.whenChoice;
+	}
+
+	setWhen(when: WhenFilter): void {
+		if (this.whenChoice === when) return;
+		this.whenChoice = when;
+		this.redraw();
+	}
+
+	/**
+	 * The filter every LIST surface in this view draws with: the saved status
+	 * flags, today, the week start, and this view's "When".
+	 */
+	protected rowFilter(): ListFilter {
+		return listFilter(this.host.settings, this.whenChoice, todayYmd());
 	}
 
 	abstract getViewType(): string;
@@ -1536,6 +1592,8 @@ export abstract class LamViewBase extends ItemView {
 	protected abstract renderView(root: HTMLElement): void;
 
 	async onOpen(): Promise<void> {
+		// "When" is view-level: a freshly opened view starts on All.
+		this.whenChoice = "all";
 		this.contentEl.addClass("lam-root");
 		this.narrow = this.contentEl.clientWidth < NARROW_WIDTH;
 		this.contentEl.toggleClass("is-narrow", this.narrow);

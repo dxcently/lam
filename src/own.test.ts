@@ -54,9 +54,14 @@ describe("the own folder", () => {
 		expect(isOwnEventFile(`${folder}/notes.md`, folder)).toBe(false);
 	});
 
-	it("takes an explicit setting, and falls back to the default", () => {
-		expect(ownFolderFrom("Calendar", "")).toBe("Calendar/lam");
-		expect(ownFolderFrom("Calendar", " Calendar/Own/ ")).toBe("Calendar/Own");
+	it("takes an explicit setting, and falls back to the first source FOLDER (0.6.16)", () => {
+		expect(ownFolderFrom(["Calendar"], "")).toBe("Calendar/lam");
+		expect(ownFolderFrom(["Calendar"], " Calendar/Own/ ")).toBe("Calendar/Own");
+		// A file source is not a place to put a folder in: the first FOLDER decides.
+		expect(ownFolderFrom(["Elsewhere/Holidays.ics", "Other/Calendar"], "")).toBe("Other/Calendar/lam");
+		// No folder source at all: the own calendar still lands somewhere sensible.
+		expect(ownFolderFrom(["Elsewhere/Holidays.ics"], "")).toBe("Calendar/lam");
+		expect(ownFolderFrom([], "")).toBe("Calendar/lam");
 	});
 
 	it("names one file per event after its UID", () => {

@@ -1,0 +1,181 @@
+     1	/**
+     2	 * The calendar folder: every `.ics` file in it is one calendar — plus the
+     3	 * additional `.ics` files the user picks by hand from anywhere in the vault.
+     4	 *
+     5	 * Pure helpers only — which files count, what a calendar is called, whether a
+     6	 * file is already covered, and the default colour palette — so the folder rules
+     7	 * are testable without a vault. Reading, stat-polling and watching live in
+     8	 * `main.ts`, because they need `app.vault.adapter`.
+     9	 *
+    10	 * Only files sitting DIRECTLY in the folder count; a subfolder is ignored, so
+    11	 * two calendars can never end up with the same name. An additional file is named
+    12	 * after its own file name, exactly like one in the folder, and is read the same
+    13	 * way: read-only, watched, de-duplicated.
+    14	 */
+    15	
+    16	import type { CalendarSettings } from "./types";
+    17	
+    18	/** Where the exporter's files are looked for until the user says otherwise. */
+    19	export const DEFAULT_CALENDAR_FOLDER = "02 ◇ BALTHASAR/Calendar";
+    20	
+    21	/** How often the mtimes are polled, in milliseconds. */
+    22	export const CALENDAR_POLL_MS = 60_000;
+    23	
+    24	/** Default colours, handed out in order to files found without a colour yet. */
+    25	export const PALETTE = ["#4f7cff", "#e0533d", "#2f9e6f", "#b46bff", "#e0a93d", "#27a8b5", "#d95fa0"];
+    26	
+    27	const ICS_EXTENSION = ".ics";
+    28	
+    29	/** One calendar as it currently exists on disk, with its settings applied. */
+    30	export interface CalendarEntry {
+    31		/** Vault path of the `.ics` file — the key its settings are stored under. */
+    32		path: string;
+    33		/** The file name without `.ics`. */
+    34		name: string;
+    35		color: string;
+    36		show: boolean;
+    37	}
+    38	
+    39	/** `folder` with no leading or trailing slashes; `""` is the vault root. */
+    40	export function normalizeFolder(folder: string): string {
+    41		return folder.trim().replace(/^\/+|\/+$/g, "");
+    42	}
+    43	
+    44	/** True when `path` is a `.ics` file directly inside `folder`. */
+    45	export function isCalendarFile(path: string, folder: string): boolean {
+    46		if (!path.toLowerCase().endsWith(ICS_EXTENSION)) return false;
+    47		const dir = normalizeFolder(folder);
+    48		if (dir === "") return !path.includes("/");
+    49		const prefix = `${dir}/`;
+    50		if (!path.startsWith(prefix)) return false;
+    51		return !path.slice(prefix.length).includes("/");
+    52	}
+    53	
+    54	/** Every `.ics` file directly in `folder`, sorted by path, as vault paths. */
+    55	export function listIcsFiles(paths: readonly string[], folder: string): string[] {
+    56		return paths.filter((path) => isCalendarFile(path, folder)).sort((a, b) => a.localeCompare(b));
+    57	}
+    58	
+    59	/** A calendar's name: the file name without `.ics`. */
+    60	export function calendarName(path: string): string {
+    61		const base = path.split("/").pop() ?? path;
+    62		return base.replace(/\.ics$/i, "");
+    63	}
+    64	
+    65	/** The palette colour for the nth calendar, cycling back to the first. */
+    66	export function paletteColor(index: number): string {
+    67		const size = PALETTE.length;
+    68		return PALETTE[((index % size) + size) % size];
+    69	}
+    70	
+    71	/**
+    72	 * The calendars on disk right now, each with the settings already stored for
+    73	 * it. A file seen for the first time gets the next palette colour and starts
+    74	 * shown; the key order of `stored` never decides anything.
+    75	 */
+    76	export function calendarEntries(
+    77		paths: readonly string[],
+    78		folder: string,
+    79		stored: Record<string, CalendarSettings>,
+    80	): CalendarEntry[] {
+    81		const files = listIcsFiles(paths, folder);
+    82		return files.map((path, index) => {
+    83			const known = stored[path];
+    84			return {
+    85				path,
+    86				name: calendarName(path),
+    87				color: known?.color || paletteColor(index),
+    88				show: known?.show !== false,
+    89			};
+    90		});
+    91	}
+    92	
+    93	/**
+    94	 * True when Lam already reads `path`: it sits directly in the calendar folder,
+    95	 * or it is on the additional-files list. This is what the "add a calendar file"
+    96	 * suggestions leave out, so one file is never counted as two calendars.
+    97	 */
+    98	export function isCoveredCalendar(path: string, folder: string, extras: readonly string[]): boolean {
+    99		return isCalendarFile(path, folder) || extras.includes(path);
+   100	}
+   101	
+   102	/**
+   103	 * What adding ONE path to the additional-files list adds: the path itself when
+   104	 * it is an `.ics` file, or every `.ics` file directly inside it when it is a
+   105	 * folder (subfolders are not walked, exactly like the calendar folder). Anything
+   106	 * Lam already reads — a file in the calendar folder, or one already added — is
+   107	 * left out, so a folder can be added twice without making duplicates.
+   108	 */
+   109	export function filesForExtra(
+   110		path: string,
+   111		vaultPaths: readonly string[],
+   112		folder: string,
+   113		extras: readonly string[],
+   114	): string[] {
+   115		const isFile = path.toLowerCase().endsWith(ICS_EXTENSION);
+   116		// A typed path is taken only when the vault actually has it: a typo must not
+   117		// become a "(missing)" row that quietly reads nothing.
+   118		const candidates = isFile
+   119			? vaultPaths.includes(path)
+   120				? [path]
+   121				: []
+   122			: listIcsFiles(vaultPaths, path);
+   123		return candidates.filter((candidate) => !isCoveredCalendar(candidate, folder, extras));
+   124	}
+   125	
+   126	/**
+   127	 * The additional `.ics` files as calendar entries, in the order they were
+   128	 * chosen: the file name without `.ics`, and the colour and show/hide stored for
+   129	 * the path. `offset` continues the folder calendars' palette, so the two lists
+   130	 * never hand out the same colour for different calendars.
+   131	 *
+   132	 * A chosen path whose file is gone keeps its entry — and so its colour — rather
+   133	 * than silently losing it: its row says "(missing)" and nothing is read.
+   134	 */
+   135	export function extraEntries(
+   136		extras: readonly string[],
+   137		stored: Record<string, CalendarSettings>,
+   138		offset: number,
+   139	): CalendarEntry[] {
+   140		return extras.map((path, index) => {
+   141			const known = stored[path];
+   142			return {
+   143				path,
+   144				name: calendarName(path),
+   145				color: known?.color || paletteColor(offset + index),
+   146				show: known?.show !== false,
+   147			};
+   148		});
+   149	}
+   150	
+   151	/**
+   152	 * The settings record to persist for `entries` — new files added, files that
+   153	 * are gone dropped. `alsoKeep` holds the entries this function knows nothing
+   154	 * about (the CalDAV collections, keyed `caldav:…`) and is carried over
+   155	 * untouched, so a vault poll can never delete a server calendar. Returns `null`
+   156	 * when `stored` already matches, so a poll that changed nothing does not rewrite
+   157	 * data.json.
+   158	 */
+   159	export function reconcileCalendarSettings(
+   160		entries: readonly CalendarEntry[],
+   161		stored: Record<string, CalendarSettings>,
+   162		alsoKeep: Record<string, CalendarSettings> = {},
+   163	): Record<string, CalendarSettings> | null {
+   164		const next: Record<string, CalendarSettings> = { ...alsoKeep };
+   165		for (const entry of entries) next[entry.path] = { color: entry.color, show: entry.show };
+   166	
+   167		const before = Object.keys(stored);
+   168		if (before.length === Object.keys(next).length) {
+   169			let same = true;
+   170			for (const path of before) {
+   171				const a = stored[path];
+   172				const b = next[path];
+   173				if (!a || !b || a.color !== b.color || a.show !== b.show || a.name !== b.name) {
+   174					same = false;
+   175					break;
+   176				}
+   177			}
+   178			if (same) return null;
+   179		}
+   180		return next;
+   181	}

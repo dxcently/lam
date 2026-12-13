@@ -69,12 +69,22 @@ export function ownFolder(calendarFolder: string): string {
 }
 
 /**
- * The own folder as configured: `ownCalendarFolder` when it is set, else
- * `<calendar folder>/lam`.
+ * The parent folder the own calendar falls back to when no calendar source is a
+ * FOLDER — a source list of `.ics` files alone has no "beside it" to use.
  */
-export function ownFolderFrom(calendarFolder: string, ownCalendarFolder: string): string {
+export const DEFAULT_OWN_PARENT = "Calendar";
+
+/**
+ * The own folder as configured: `ownCalendarFolder` when it is set, else
+ * `<first source folder>/lam` (0.6.16 — the first FOLDER among the calendar
+ * sources, since that list may also hold single `.ics` files), else
+ * `Calendar/lam`.
+ */
+export function ownFolderFrom(sources: readonly string[], ownCalendarFolder: string): string {
 	const own = normalizePath(ownCalendarFolder);
-	return own !== "" ? own : ownFolder(calendarFolder);
+	if (own !== "") return own;
+	const folder = sources.map((source) => normalizePath(source)).find((source) => !source.toLowerCase().endsWith(".ics"));
+	return ownFolder(folder ?? DEFAULT_OWN_PARENT);
 }
 
 /** A path with no leading/trailing slashes and no doubled ones. */

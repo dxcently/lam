@@ -13,19 +13,22 @@
  * Every path a setting needs — a folder, or an `.ics` file — is answered through
  * the one `pathPicker` helper: a text field with Obsidian's fuzzy suggest over the
  * vault (whole-path matching, full paths shown) AND a "Browse" button that opens
- * Obsidian's own fuzzy picker (`suggest.ts`). So "Calendar folder", "Own calendar
- * folder", the additional calendar files and the excluded folders all take a path
- * the same way.
+ * Obsidian's own fuzzy picker (`suggest.ts`). So the calendar sources, the own
+ * calendar's folder and the excluded folders all take a path the same way.
  *
- * The groups are "Sources" (the vault folder, a row per .ics file in it, and the
- * additional `.ics` files chosen from elsewhere in the vault), "Own calendar"
- * (the one calendar Lam writes — its folder, its row in the list, and the
- * optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
- * stays the default source; servers are OPTIONAL and each is a group of its own,
- * and a collection whose privilege set does not grant write carries a faint
- * "read-only" tag), "Tasks" (how vault tasks are placed) and "Display" (0.6.14:
- * how the calendar looks — the marker style, the week's first day, week numbers
- * and day numbers). Long explanations live in the README, not under the rows.
+ * Five groups, plain headings, and short rows (0.6.16: most of the descriptions
+ * are gone, because the row names say what the rows do — the long explanations
+ * live in the README):
+ *
+ *   Sources        ONE "Calendar sources" list — each entry a vault FOLDER whose
+ *                  `.ics` files are read, or a single `.ics` file — the calendars
+ *                  it discovers with their colour and show toggle, and the Tasks
+ *                  calendar's colour
+ *   Lam calendar   the folder the own calendar is written to
+ *   Servers        each server's URL, account, password, owner and interval, its
+ *                  discovered calendars, and "Add server"
+ *   Lists          how the sidebar's Upcoming list and vault tasks behave
+ *   Appearance     the marker style, the week's first day, week/day numbers
  *
  * The password is the one thing that must never land in data.json: it lives in
  * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
@@ -40,6 +43,7 @@ import {
 	SecretComponent,
 	Setting,
 	SettingGroup,
+	setIcon,
 	type SecretStorage,
 	type TextComponent,
 } from "obsidian";
@@ -47,10 +51,10 @@ import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type Disco
 import {
 	calendarEntries,
 	DEFAULT_CALENDAR_FOLDER,
-	extraEntries,
-	filesForExtra,
+	isSourceFile,
 	normalizeFolder,
 	PALETTE,
+	sourceToAdd,
 	type CalendarEntry,
 } from "./icsFiles";
 import { weekdayName } from "./dates";
@@ -58,8 +62,15 @@ import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
-import { ownFolder } from "./own";
-import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY, TASKS_CALENDAR_NAME, TASKS_KEY } from "./sources";
+import { ownFolderFrom } from "./own";
+import {
+	caldavKey,
+	caldavKeyParts,
+	newServerId,
+	serverSectionTitle,
+	tasksColor,
+	TASKS_KEY,
+} from "./sources";
 import type { CalDavServer, CalendarSettings, LamData } from "./types";
 import { HOUR_HEIGHT_DEFAULT } from "./zoom";
 
@@ -80,7 +91,8 @@ function readWeekStartValue(value: string): number {
 }
 
 export const DEFAULT_SETTINGS: LamData = {
-	calendarFolder: DEFAULT_CALENDAR_FOLDER,
+	/** One folder to begin with; "Calendar sources" takes any number of them. */
+	sources: [DEFAULT_CALENDAR_FOLDER],
 	ownCalendarFolder: "",
 	calendars: {},
 	servers: [],
@@ -100,12 +112,14 @@ export const DEFAULT_SETTINGS: LamData = {
 	showWeekNumbers: false,
 	/** 0.6.14: off by default too — a heading says the date, not the day count. */
 	showDayNumbers: false,
+	/** The filter menu's saved ticks (0.6.16): both kinds and Open on, Done off. */
+	showEvents: true,
+	showOpen: true,
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
-	extraFiles: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */
@@ -168,18 +182,6 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderServers();
 		this.renderTasks();
 		this.renderDisplay();
-	}
-
-	/**
-	 * A group heading with a short description under it. `SettingGroup` takes a
-	 * fragment, so the title stays the heading text and the description is the
-	 * muted line Obsidian's own pages put under it.
-	 */
-	private headingWithDesc(title: string, desc?: string): DocumentFragment {
-		return createFragment((fragment) => {
-			fragment.appendText(title);
-			if (desc) fragment.createDiv({ cls: "setting-item-description", text: desc });
-		});
 	}
 
 	/* ---------------- path settings ---------------- */
@@ -274,34 +276,6 @@ export class LamSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * A settings row's description with a faint "(missing)" after it — how a
-	 * folder or file Lam was pointed at but the vault no longer has is shown. The
-	 * value is kept, never quietly swapped for something else: it is the user's to
-	 * correct, and the row is where they see it.
-	 */
-	private descWithMissing(text: string, missing: boolean): string | DocumentFragment {
-		if (!missing) return text;
-		return createFragment((fragment) => {
-			fragment.appendText(text);
-			fragment.createSpan({ cls: "lam-missing-note", text: " (missing)" });
-		});
-	}
-
-	/**
-	 * Point the calendar folder at a vault folder and re-read the vault. The value
-	 * is saved as it is typed (the page is rebuilt when the field is left, not on
-	 * every keystroke, so typing does not lose the caret), and an emptied field
-	 * falls back to the default folder.
-	 */
-	private async setCalendarFolder(value: string): Promise<void> {
-		const next = normalizeFolder(value) || DEFAULT_CALENDAR_FOLDER;
-		if (next === this.plugin.settings.calendarFolder) return;
-		this.plugin.settings.calendarFolder = next;
-		await this.plugin.saveSettings();
-		await this.plugin.refreshCalendars();
-	}
-
-	/**
 	 * Point the own calendar's folder somewhere, or back at its default: `""`
 	 * means "beside the calendar folder", i.e. `<Calendar folder>/lam`. The folder
 	 * does not have to exist — it is made when the first event is saved into it.
@@ -314,38 +288,39 @@ export class LamSettingTab extends PluginSettingTab {
 		await this.plugin.refreshCalendars();
 	}
 
-	/* ---------------- additional calendar files ---------------- */
+	/* ---------------- Calendar sources ---------------- */
 
 	/**
-	 * The `.ics` files Lam reads besides the calendar folder: read-only calendars
-	 * from anywhere in the vault, each a row with its colour and show toggle like
-	 * any other calendar, and an "×" to stop reading it.
+	 * THE sources list (0.6.16): one entry per vault FOLDER whose `.ics` files are
+	 * read as calendars, or per single `.ics` FILE from anywhere in the vault. It
+	 * replaced the old "Calendar folder" + "Additional calendar files" pair, and a
+	 * 0.6.15 data.json is migrated into it on load (`readSources`), so the folder
+	 * it named is the first row and its additional files follow.
 	 *
-	 * The row under the list adds one through `pathPicker` — typed or browsed. An
-	 * `.ics` file is added as it is; a FOLDER adds every `.ics` file directly
-	 * inside it. Files Lam already reads are skipped, so adding a folder twice, or
-	 * a file that also sits in the calendar folder, cannot make duplicates.
+	 * Each row is the path itself with a folder or file icon beside it, and an
+	 * "×" to stop reading it. A path the vault no longer has keeps its row — the
+	 * user's to correct — with a faint "(missing)" note and no events.
+	 *
+	 * The add row is the shared `pathPicker` in its `.ics` mode, which offers the
+	 * vault's FOLDERS and its `.ics` FILES alike: picking a folder adds the folder
+	 * itself (not its files one by one), so later files in it are picked up
+	 * without touching settings again.
 	 */
-	private renderExtraFiles(group: SettingGroup, folderEntryCount: number): void {
-		const extras = this.plugin.settings.extraFiles;
-		const present = new Set(this.plugin.vaultPaths());
+	private renderSources(): void {
+		const group = new SettingGroup(this.containerEl).setHeading("Sources");
+		const sources = this.plugin.settings.sources;
+		const vaultPaths = this.plugin.vaultPaths();
+		const folders = new Set(vaultFolders(this.app));
 
-		group.addSetting((setting) =>
-			setting
-				.setName("Additional calendar files")
-				.setDesc("Read-only .ics files from anywhere in the vault, on top of the calendar folder."),
-		);
-
-		for (const entry of extraEntries(extras, this.plugin.settings.calendars, folderEntryCount)) {
-			const missing = !present.has(entry.path);
+		for (const source of sources) {
+			const missing = isSourceFile(source) ? !vaultPaths.includes(source) : !folders.has(normalizeFolder(source));
 			group.addSetting((setting) => {
-				setting.setName(entry.name).setDesc(this.descWithMissing(entry.path, missing));
-				this.calendarControls(setting, entry);
+				setting.setName(this.sourceLabel(source, missing));
 				setting.addExtraButton((button) =>
 					button
 						.setIcon("x")
-						.setTooltip("Stop reading this file")
-						.onClick(() => void this.removeExtraFile(entry.path)),
+						.setTooltip("Stop reading this source")
+						.onClick(() => void this.removeSource(source)),
 				);
 			});
 		}
@@ -354,324 +329,87 @@ export class LamSettingTab extends PluginSettingTab {
 			setting.setClass("lam-setting-add");
 			this.pathPicker(setting, {
 				kind: "ics",
-				placeholder: "Add a calendar file or folder…",
+				placeholder: "Add a folder or .ics file…",
 				clearOnPick: true,
-				onPick: (path) => this.addExtraFiles(path),
-			});
-		});
-	}
-
-	/**
-	 * Add `path` to the additional files: the file itself, or every `.ics` file
-	 * directly inside it when it is a folder. Nothing to add means nothing happens
-	 * beyond a notice, so an already-covered file never looks like it worked.
-	 */
-	private async addExtraFiles(path: string): Promise<void> {
-		const extras = this.plugin.settings.extraFiles;
-		const adding = filesForExtra(path, this.plugin.vaultPaths(), this.plugin.settings.calendarFolder, extras);
-		if (adding.length === 0) {
-			new Notice(`Lam: no new .ics file to add from “${path}”.`);
-			return;
-		}
-		this.plugin.settings.extraFiles = [...extras, ...adding];
-		await this.plugin.saveSettings();
-		await this.plugin.refreshCalendars();
-		this.display();
-	}
-
-	private async removeExtraFile(path: string): Promise<void> {
-		this.plugin.settings.extraFiles = this.plugin.settings.extraFiles.filter((item) => item !== path);
-		await this.plugin.saveSettings();
-		await this.plugin.refreshCalendars();
-		this.display();
-	}
-
-	/* ---------------- Sources ---------------- */
-
-	/**
-	 * One card: the vault folder, a row per `.ics` file it holds, the additional
-	 * files chosen by hand, then Reset colours. Every row is a plain Setting, so
-	 * Obsidian lays the controls out itself — right on desktop, stacked on mobile.
-	 *
-	 * The folder is `pathPicker` (see it): typed with a fuzzy dropdown, or browsed,
-	 * and saved as it is typed. The page is rebuilt when the field is LEFT, not on
-	 * every keystroke, so typing does not lose the caret — and the calendar list
-	 * under it then follows the folder the user settled on.
-	 */
-	private renderSources(): void {
-		const group = new SettingGroup(this.containerEl).setHeading("Sources");
-		const folder = this.plugin.settings.calendarFolder;
-		const vaultPaths = this.plugin.vaultPaths();
-		const entries = calendarEntries(vaultPaths, folder, this.plugin.settings.calendars);
-		const missing = !hasFolder(vaultFolders(this.app), folder);
-
-		group.addSetting((setting) => {
-			setting.setName("Calendar folder").setDesc(
-				this.descWithMissing(
-					entries.length === 0
-						? "Vault folder holding the .ics files. It holds none yet."
-						: "Vault folder holding the .ics files.",
-					missing,
-				),
-			);
-			this.pathPicker(setting, {
-				kind: "folder",
-				value: folder,
-				placeholder: DEFAULT_CALENDAR_FOLDER,
-				onPick: (path) => this.setCalendarFolder(path),
-				commitOnLeave: true,
-				onLeave: () => this.display(),
+				onPick: (path) => this.addSource(path),
 			});
 		});
 
+		// The calendars those sources yield, with their colour and show toggle —
+		// the same rows, keyed the same way, as before.
+		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars);
 		for (const entry of entries) {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
 
-		this.renderExtraFiles(group, entries.length);
-
+		// The Tasks calendar's colour, and only its colour (0.6.16): whether the
+		// tasks are shown at all is the filter menu's "Show → Tasks".
 		group.addSetting((setting) =>
-			setting
-				.setName("Reset colours")
-				.setDesc("Hand the palette out again in file order.")
-				.addButton((button) =>
-					button.setButtonText("Reset").onClick(async () => {
-						// The additional files are calendars too, so they get the palette
-						// in the same pass.
-						const fresh = [
-							...calendarEntries(this.plugin.vaultPaths(), folder, {}),
-							...extraEntries(this.plugin.settings.extraFiles, {}, 0),
-						];
-						// Server calendars and the own one keep their own colours: only
-						// vault keys are reset.
-						const kept = nonVaultSettings(this.plugin.settings.calendars);
-						this.plugin.settings.calendars = { ...kept };
-						for (const entry of fresh) {
-							this.plugin.settings.calendars[entry.path] = { color: entry.color, show: true };
-						}
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-						new Notice(`Lam: ${fresh.length} calendar(s) recoloured from the palette.`);
-						this.display();
-					}),
-				),
-		);
-	}
-
-	/* ---------------- Own calendar ---------------- */
-
-	/**
-	 * The one calendar Lam writes — the only events it may create, edit or delete.
-	 * The folder, its row in the calendar list (colour + show/hide, like every
-	 * other calendar), and the optional one-way publish target, which is off until
-	 * a server and a collection are picked.
-	 */
-	private renderOwn(): void {
-		const group = new SettingGroup(this.containerEl).setHeading(
-			this.headingWithDesc(
-				"Own calendar",
-				"The one calendar Lam can write. One .ics file per event, kept in the vault.",
+			setting.setName("Tasks colour").addColorPicker((picker) =>
+				picker.setValue(tasksColor(this.plugin.settings.calendars)).onChange(async (value) => {
+					this.tasksCalendar().color = value;
+					await this.plugin.saveSettings();
+					this.plugin.renderViews();
+				}),
 			),
 		);
-
-		const fallback = ownFolder(this.plugin.settings.calendarFolder);
-		const chosen = this.plugin.settings.ownCalendarFolder;
-
-		group.addSetting((setting) => {
-			setting
-				.setName("Own calendar folder")
-				.setDesc(
-					`One file per event. Default: ${fallback}; created when the first event is saved there.`,
-				);
-			this.pathPicker(setting, {
-				kind: "folder",
-				value: chosen,
-				placeholder: fallback,
-				onPick: (path) => this.setOwnFolder(path),
-				commitOnLeave: true,
-			});
-			setting.addExtraButton((button) =>
-				button
-					.setIcon("rotate-ccw")
-					.setTooltip("Back to the default")
-					.setDisabled(chosen === "")
-					.onClick(() => void this.setOwnFolder("").then(() => this.display())),
-			);
-		});
-
-		const own = this.ownCalendar();
-		group.addSetting((setting) =>
-			setting
-				.setName("Lam")
-				.setDesc("The own calendar's colour and visibility, as in the list above.")
-				.addColorPicker((picker) =>
-					picker.setValue(own.color).onChange(async (value) => {
-						this.ownCalendar().color = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				)
-				.addToggle((toggle) =>
-					toggle
-						.setTooltip("Show this calendar")
-						.setValue(own.show)
-						.onChange(async (value) => {
-							this.ownCalendar().show = value;
-							await this.plugin.saveSettings();
-							this.plugin.renderViews();
-						}),
-				),
-		);
-
-		// The vault's tasks, listed with the own calendar since 0.6.12: same row,
-		// same colour picker, same show/hide toggle — and no file anywhere, so
-		// nothing here writes to the vault.
-		const tasks = this.tasksCalendar();
-		group.addSetting((setting) =>
-			setting
-				.setName(TASKS_CALENDAR_NAME)
-				.setDesc("The vault's tasks, as one calendar. Nothing is written for it — the tasks stay in their notes.")
-				.addColorPicker((picker) =>
-					picker.setValue(tasks.color).onChange(async (value) => {
-						this.tasksCalendar().color = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				)
-				.addToggle((toggle) =>
-					toggle
-						.setTooltip("Show this calendar")
-						.setValue(tasks.show)
-						.onChange(async (value) => {
-							this.tasksCalendar().show = value;
-							await this.plugin.saveSettings();
-							this.plugin.renderViews();
-						}),
-				),
-		);
-
-		this.renderPublish(group);
 	}
 
-	/** The own calendar's settings entry, created with a palette colour if missing. */
-	private ownCalendar(): CalendarSettings {
-		const existing = this.plugin.settings.calendars[OWN_KEY];
-		if (existing) return existing;
-		const created: CalendarSettings = { color: this.nextPaletteColor(), show: true };
-		this.plugin.settings.calendars[OWN_KEY] = created;
-		return created;
+	/** A source as its row shows it: a folder/file icon, then the path. */
+	private sourceLabel(source: string, missing: boolean): string | DocumentFragment {
+		const icon = isSourceFile(source) ? "file" : "folder";
+		if (!missing) {
+			return createFragment((fragment) => {
+				const span = fragment.createSpan({ cls: "lam-source-icon" });
+				setIcon(span, icon);
+				fragment.appendText(source);
+			});
+		}
+		return createFragment((fragment) => {
+			const span = fragment.createSpan({ cls: "lam-source-icon" });
+			setIcon(span, icon);
+			fragment.appendText(source);
+			fragment.createSpan({ cls: "lam-missing-note", text: " (missing)" });
+		});
 	}
 
 	/**
-	 * The Tasks calendar's settings entry — the vault's tasks, listed under `Lam`
-	 * with the own calendar since 0.6.12. Its colour and show flag are all it
-	 * holds: nothing is ever written for it, and the tasks stay in the notes.
+	 * Add one path to the sources: the `.ics` file itself, or the FOLDER (its
+	 * files are read through it, so a file added to it later needs nothing more).
+	 * Only something the vault has is taken — a typo must not become a
+	 * "(missing)" row — and a path already listed is left as the row it is.
 	 */
+	private async addSource(path: string): Promise<void> {
+		const sources = this.plugin.settings.sources;
+		const source = sourceToAdd(path, this.plugin.vaultPaths(), vaultFolders(this.app));
+		if (source === null) {
+			new Notice(`Lam: there is no folder or .ics file at “${path}”.`);
+			return;
+		}
+		if (sources.includes(source)) return;
+		this.plugin.settings.sources = [...sources, source];
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+		this.display();
+	}
+
+	private async removeSource(source: string): Promise<void> {
+		this.plugin.settings.sources = this.plugin.settings.sources.filter((item) => item !== source);
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+		this.display();
+	}
+
+	/** The Tasks calendar's settings entry, created with a palette colour if missing. */
 	private tasksCalendar(): CalendarSettings {
 		const existing = this.plugin.settings.calendars[TASKS_KEY];
 		if (existing && existing.color !== "") return existing;
-		const created: CalendarSettings = { color: existing?.color || this.nextPaletteColor(), show: existing?.show !== false };
+		const created: CalendarSettings = {
+			color: existing?.color || this.nextPaletteColor(),
+			show: existing?.show !== false,
+		};
 		this.plugin.settings.calendars[TASKS_KEY] = created;
 		return created;
-	}
-
-	/**
-	 * The optional one-way mirror. "Publish to" picks a server, "Calendar" the
-	 * collection on it; both empty (the default) means the own calendar never
-	 * leaves the vault. Changing either forgets what was published — the record
-	 * belongs to the collection it was written to, and Lam does not delete
-	 * anything it cannot vouch for.
-	 *
-	 * Since 0.6.12 the same mirror carries the vault's dated open TASKS, one
-	 * all-day event each, and "Include tasks" (on by default) is the switch that
-	 * adds them. It is one-way too: a tick happens in Obsidian, never in the
-	 * calendar app, and nothing is ever read back.
-	 */
-	private renderPublish(group: SettingGroup): void {
-		const servers = this.plugin.settings.servers;
-		const current = servers.some((server) => server.id === this.plugin.settings.publishServer)
-			? this.plugin.settings.publishServer
-			: "";
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Publish to")
-				.setDesc("One-way mirror of the own calendar to one CalDAV collection. None: nothing is sent.")
-				.addDropdown((dropdown) => {
-					dropdown.addOption("", "None");
-					for (const server of servers) {
-						dropdown.addOption(server.id, server.name || server.url || server.id);
-					}
-					dropdown.setValue(current);
-					dropdown.onChange(async (value) => {
-						if (value === this.plugin.settings.publishServer) return;
-						this.plugin.settings.publishServer = value;
-						this.plugin.settings.publishPath = "";
-						this.plugin.settings.published = {};
-						this.forgetPublishSource();
-						await this.plugin.saveSettings();
-						this.display();
-					});
-				}),
-		);
-
-		if (current === "") return;
-
-		const server = servers.find((item) => item.id === current);
-		if (!server) return;
-		const rows = this.calendarRows(server, this.discovered.get(server.id) ?? []);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Calendar")
-				.setDesc(
-					rows.length === 0
-						? "Nothing found on that server yet — run Discover calendars first."
-						: "The collection Lam publishes into. A collection of its own, e.g. one named “Lam”, is the safe choice.",
-				)
-				.addDropdown((dropdown) => {
-					dropdown.addOption("", "—");
-					for (const row of rows) dropdown.addOption(row.path, row.name);
-					dropdown.setValue(this.plugin.settings.publishPath);
-					dropdown.onChange(async (value) => {
-						if (value === this.plugin.settings.publishPath) return;
-						this.plugin.settings.publishPath = value;
-						this.plugin.settings.published = {};
-						this.forgetPublishSource();
-						await this.plugin.saveSettings();
-						this.display();
-					});
-				}),
-		);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Include tasks")
-				.setDesc(
-					"Also publish the vault's dated open tasks, one all-day event each, so a " +
-						"calendar app subscribed to Lam sees them. One-way: tick a task in Obsidian.",
-				)
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
-						this.plugin.settings.publishTasks = value;
-						await this.plugin.saveSettings();
-						// Turning it off removes what was published, so publish at once.
-						await this.plugin.publishOwn();
-					}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Publish now")
-				.setDesc("Also happens after every change, on load, and on the server's refresh interval.")
-				.addButton((button) =>
-					button.setButtonText("Publish").onClick(async () => {
-						await this.plugin.publishOwn();
-						new Notice("Lam: publish round finished.");
-					}),
-				),
-		);
 	}
 
 	/** One vault .ics file: its colour and its show/hide toggle on one row. */
@@ -706,31 +444,145 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
+	/* ---------------- Lam calendar ---------------- */
+
+	/**
+	 * The one calendar Lam writes — the only events it may create, edit or delete
+	 * — and the folder it writes them into, one `.ics` file per event.
+	 *
+	 * Its colour and show/hide flag live where every calendar's do: in the filter
+	 * menu. (0.6.16 removed the two rows that repeated them here, and the second
+	 * "Tasks" row with them — the Tasks calendar keeps its colour picker, beside
+	 * the calendar list, and nothing else.)
+	 */
+	private renderOwn(): void {
+		const group = new SettingGroup(this.containerEl).setHeading("Lam calendar");
+
+		const fallback = ownFolderFrom(this.plugin.settings.sources, "");
+		const chosen = this.plugin.settings.ownCalendarFolder;
+
+		group.addSetting((setting) => {
+			setting.setName("Own calendar folder").setDesc("Where Lam saves its own events.");
+			this.pathPicker(setting, {
+				kind: "folder",
+				value: chosen,
+				placeholder: fallback,
+				onPick: (path) => this.setOwnFolder(path),
+				commitOnLeave: true,
+			});
+			setting.addExtraButton((button) =>
+				button
+					.setIcon("rotate-ccw")
+					.setTooltip("Back to the default")
+					.setDisabled(chosen === "")
+					.onClick(() => void this.setOwnFolder("").then(() => this.display())),
+			);
+		});
+
+		this.renderPublish(group);
+	}
+
+	/**
+	 * The optional one-way copy of the own calendar into one CalDAV collection.
+	 * "Publish to" picks a server, "Calendar" the collection on it; both empty
+	 * (the default) means the own calendar never leaves the vault. Changing
+	 * either forgets what was published — the record belongs to the collection it
+	 * was written to, and Lam does not delete anything it cannot vouch for.
+	 *
+	 * Since 0.6.12 the same copy carries the vault's dated open TASKS, one
+	 * all-day event each, and "Include tasks" (on by default) is the switch that
+	 * adds them. It is one-way too: a tick happens in Obsidian, never in the
+	 * calendar app, and nothing is ever read back.
+	 *
+	 * There is no "Publish now" row any more (0.6.16): publishing stays automatic
+	 * — after every change, on load, and on the server's refresh interval — and
+	 * the filter menu's "Refresh" runs a round by hand.
+	 */
+	private renderPublish(group: SettingGroup): void {
+		const servers = this.plugin.settings.servers;
+		const current = servers.some((server) => server.id === this.plugin.settings.publishServer)
+			? this.plugin.settings.publishServer
+			: "";
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Publish to")
+				.setDesc("One-way copy to a server calendar.")
+				.addDropdown((dropdown) => {
+					dropdown.addOption("", "None");
+					for (const server of servers) {
+						dropdown.addOption(server.id, serverSectionTitle(server));
+					}
+					dropdown.setValue(current);
+					dropdown.onChange(async (value) => {
+						if (value === this.plugin.settings.publishServer) return;
+						this.plugin.settings.publishServer = value;
+						this.plugin.settings.publishPath = "";
+						this.plugin.settings.published = {};
+						this.forgetPublishSource();
+						await this.plugin.saveSettings();
+						this.display();
+					});
+				}),
+		);
+
+		if (current === "") return;
+
+		const server = servers.find((item) => item.id === current);
+		if (!server) return;
+		const rows = this.calendarRows(server, this.discovered.get(server.id) ?? []);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Calendar")
+				.addDropdown((dropdown) => {
+					dropdown.addOption("", "—");
+					for (const row of rows) dropdown.addOption(row.path, row.name);
+					dropdown.setValue(this.plugin.settings.publishPath);
+					dropdown.onChange(async (value) => {
+						if (value === this.plugin.settings.publishPath) return;
+						this.plugin.settings.publishPath = value;
+						this.plugin.settings.published = {};
+						this.forgetPublishSource();
+						await this.plugin.saveSettings();
+						this.display();
+					});
+				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Include tasks")
+				.setDesc("Dated open tasks, as all-day entries.")
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
+						this.plugin.settings.publishTasks = value;
+						await this.plugin.saveSettings();
+						// Turning it off removes what was published, so publish at once.
+						await this.plugin.publishOwn();
+					}),
+				),
+		);
+	}
+
 	/* ---------------- CalDAV servers ---------------- */
 
 	/**
-	 * The optional second source. The section heading carries the description;
-	 * each server is a group of its own, and "Add server" closes the section.
-	 * With no server configured Lam makes no network requests at all.
+	 * The optional second source. Each server is a group of its own, headed by
+	 * its host (0.6.16 dropped the user-set "Name" field), and "Add server"
+	 * closes the section. With no server configured Lam makes no network
+	 * requests at all.
 	 */
 	private renderServers(): void {
 		const servers = this.plugin.settings.servers;
 
-		new SettingGroup(this.containerEl).setHeading(
-			this.headingWithDesc(
-				"CalDAV servers",
-				servers.length === 0
-					? "Optional. No server added, so Lam makes no network requests."
-					: "Optional. Read calendars from a CalDAV server as well as the vault folder.",
-			),
-		);
+		new SettingGroup(this.containerEl).setHeading("Servers");
 
 		for (const server of servers) this.renderServer(server);
 
 		new SettingGroup(this.containerEl).addSetting((setting) =>
 			setting
 				.setName("Add server")
-				.setDesc("Add an empty server, then fill in its URL, account and password.")
 				.addButton((button) =>
 					button
 						.setButtonText("Add server")
@@ -739,7 +591,6 @@ export class LamSettingTab extends PluginSettingTab {
 							const id = newServerId(this.plugin.settings.servers);
 							this.plugin.settings.servers.push({
 								id,
-								name: `Server ${this.plugin.settings.servers.length + 1}`,
 								url: "",
 								username: "",
 								owner: "",
@@ -755,29 +606,13 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/** One server: a connection (URL, account, password, owner, interval) plus its calendars. */
 	private renderServer(server: CalDavServer): void {
-		const group = new SettingGroup(this.containerEl).setHeading(server.name || server.url);
-
-		group.addSetting((setting) =>
-			setting
-				.setName("Name")
-				.setDesc("Your own label for this server.")
-				.addText((text) =>
-					text.setValue(server.name).onChange(async (value) => {
-						const next = value.trim();
-						if (next === server.name) return;
-						server.name = next;
-						await this.plugin.saveSettings();
-					}),
-				),
-		);
+		// Headed by its host: there is no user-set name any more (0.6.16), and a
+		// server that is still being filled in says its URL for now.
+		const group = new SettingGroup(this.containerEl).setHeading(serverSectionTitle(server));
 
 		group.addSetting((setting) =>
 			setting
 				.setName("Base URL")
-				.setDesc(
-					"e.g. https://radicale.example.com. The owner's path is appended to it; a web " +
-						"calendar address ending in /.web is accepted and reduced to the server root.",
-				)
 				.addText((text) => {
 					noTextAssist(text.inputEl);
 					text
@@ -800,7 +635,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Username")
-				.setDesc("The account used to log in.")
 				.addText((text) => {
 					noTextAssist(text.inputEl);
 					text.setValue(server.username).onChange(async (value) => {
@@ -817,10 +651,7 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Calendar owner")
-				.setDesc(
-					"Optional. Whose calendars to list, when that is not the login account. " +
-						"Paths are case-sensitive, so the capitals must match the server's.",
-				)
+				.setDesc("Whose calendars to list, if not yours.")
 				.addText((text) => {
 					noTextAssist(text.inputEl);
 					text
@@ -839,7 +670,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Refresh interval")
-				.setDesc("How often this server is re-fetched, in minutes.")
 				.addSlider((slider) =>
 					slider
 						.setLimits(1, 120, 1)
@@ -857,7 +687,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Remove server")
-				.setDesc("Drops this server and its calendars.")
 				.addButton((button) =>
 					button
 						.setButtonText("Remove")
@@ -900,7 +729,7 @@ export class LamSettingTab extends PluginSettingTab {
 				return;
 			}
 
-			setting.setDesc("Kept in Obsidian's secret storage, never in data.json.");
+			setting.setDesc("Stored in Obsidian's secret storage.");
 			setting.addComponent((el) => {
 				const component = new SecretComponent(this.app, el);
 				component.setValue(server.secretId);
@@ -928,11 +757,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Calendars")
-				.setDesc(
-					rows.length === 0
-						? "No calendars yet — run Discover calendars."
-						: "Tick the calendars to show.",
-				)
 				.addButton((button) =>
 					button
 						.setButtonText("Discover calendars")
@@ -1041,31 +865,22 @@ export class LamSettingTab extends PluginSettingTab {
 		}
 	}
 
-	/* ---------------- Tasks ---------------- */
+	/* ---------------- Lists ---------------- */
 
 	/**
-	 * One card for how vault tasks are read and placed.
+	 * One card for what the LISTS do: how far the sidebar's Upcoming looks, and
+	 * how vault tasks are placed on days.
 	 *
-	 * There is no "Show tasks" row any more (0.6.12): vault tasks ARE a calendar —
-	 * `Tasks`, listed and coloured beside the own one — so its show/hide toggle
-	 * sits with every other calendar's, in the Own calendar card above.
+	 * There is no "Show tasks" row (0.6.12) and no "Show done items" row (0.6.16):
+	 * the first is the filter menu's "Show → Tasks", the second its "Status →
+	 * Done".
 	 */
 	private renderTasks(): void {
-		const group = new SettingGroup(this.containerEl).setHeading(
-			this.headingWithDesc(
-				"Tasks",
-				"Vault tasks are the “Tasks” calendar: its colour and show/hide toggle are in the Own calendar card above.",
-			),
-		);
+		const group = new SettingGroup(this.containerEl).setHeading("Lists");
 
 		group.addSetting((setting) =>
 			setting
 				.setName("Upcoming range (days)")
-				.setDesc(
-					"How many days ahead the sidebar's Upcoming list looks. It lists only " +
-						"the days in that range that hold something, so a longer range finds " +
-						"the first quiet week's item.",
-				)
 				.addSlider((slider) =>
 					slider
 						.setLimits(UPCOMING_RANGE_MIN, UPCOMING_RANGE_MAX, 1)
@@ -1081,27 +896,7 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Show done items")
-				.setDesc(
-					"Also show finished work in the lists: a task in a DONE or CANCELLED " +
-						"status, as the Obsidian Tasks plugin defines them, and an event " +
-						"marked done here. The month dots and the Week/Day grid always show " +
-						"a done event, faded, so the calendar keeps no holes. (The stored " +
-						"key is still `showDone`.)",
-				)
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.showDone).onChange(async (value) => {
-						this.plugin.settings.showDone = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
 				.setName("Overdue tasks on today")
-				.setDesc("Show unfinished tasks from past days on today, marked overdue.")
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.overdueOnToday).onChange(async (value) => {
 						this.plugin.settings.overdueOnToday = value;
@@ -1114,10 +909,7 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Warning days")
-				.setDesc(
-					"Tasks and days this close to today are highlighted, and due tasks " +
-						"start showing on today. 0 turns the warning off.",
-				)
+				.setDesc("Highlight and pull forward items this close.")
 				.addSlider((slider) =>
 					slider
 						.setLimits(0, 14, 1)
@@ -1134,30 +926,22 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderExcludedFolders(group);
 	}
 
-	/* ---------------- Display ---------------- */
+	/* ---------------- Appearance ---------------- */
 
 	/**
 	 * How the calendar LOOKS, as opposed to what it reads. Every row here ends up
 	 * as a class or a value on the views, so the difference is drawn by CSS and
 	 * the data layer never learns about it.
 	 *
-	 * "Marker style" (0.6.14) is the first of these: the shape of the marks under
-	 * a day number, which Month, Year and the sidebar mini-month all draw through
-	 * the one `renderDayMarks`.
+	 * "Marker style" (0.6.14): the shape of the marks under a day number, which
+	 * Month, Year and the sidebar mini-month all draw through `renderDayMarks`.
 	 */
 	private renderDisplay(): void {
-		const group = new SettingGroup(this.containerEl).setHeading(
-			this.headingWithDesc("Display", "How the calendar looks. Nothing here changes what is read."),
-		);
+		const group = new SettingGroup(this.containerEl).setHeading("Appearance");
 
 		group.addSetting((setting) =>
 			setting
 				.setName("Marker style")
-				.setDesc(
-					"The marks under a day number in Month, Year and the sidebar: 5px dots " +
-						"for events and 5px rings for tasks, or the same two as squares and " +
-						"square outlines.",
-				)
 				.addDropdown((dropdown) =>
 					dropdown
 						.addOption("dots", "Dots")
@@ -1174,11 +958,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Week starts on")
-				.setDesc(
-					"Which day a week begins on. Every week-shaped surface follows it: " +
-						"the weekday headers, the month grids, the Week view's range and " +
-						"label, and the week numbers.",
-				)
 				.addDropdown((dropdown) => {
 					for (const index of WEEK_START_ORDER) {
 						dropdown.addOption(String(index), weekdayName(index));
@@ -1194,13 +973,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Show week numbers")
-				.setDesc(
-					"A narrow leading column in Month and the sidebar, each row's week " +
-						"number; the Week view's label and the first day heading of each week " +
-						"in a list say it too. ISO-8601 numbers when the week starts on " +
-						"Monday, otherwise week 1 is the week containing 1 January. The Year " +
-						"grid is left alone.",
-				)
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.showWeekNumbers).onChange(async (value) => {
 						this.plugin.settings.showWeekNumbers = value;
@@ -1213,11 +985,6 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Show day numbers")
-				.setDesc(
-					"The day of the year (1–366) after the date: in the day headings of " +
-						"the lists and in the Day view's own label. The events and tasks " +
-						"under it are unchanged.",
-				)
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.showDayNumbers).onChange(async (value) => {
 						this.plugin.settings.showDayNumbers = value;
@@ -1241,15 +1008,7 @@ export class LamSettingTab extends PluginSettingTab {
 	private renderExcludedFolders(group: SettingGroup): void {
 		const excluded = this.plugin.settings.excludedFolders;
 
-		group.addSetting((setting) =>
-			setting
-				.setName("Excluded folders")
-				.setDesc(
-					excluded.length === 0
-						? "Tasks in these folders are ignored. None excluded yet."
-						: "Tasks in these folders are ignored.",
-				),
-		);
+		group.addSetting((setting) => setting.setName("Excluded folders"));
 
 		for (const folder of excluded) {
 			group.addSetting((setting) =>

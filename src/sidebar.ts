@@ -55,12 +55,13 @@ import {
 	LamViewBase,
 	clickable,
 	compactDayLabel,
+	dayHasRows,
 	dayHeadingNotes,
 	distanceSuffix,
 	el,
 	headerRow,
 	iconButton,
-	listEventIndex,
+	listTasks,
 	renderDayMarks,
 	renderDayRows,
 	renderHighPrioritySection,
@@ -127,16 +128,21 @@ export class LamSidebarView extends LamViewBase {
 	 * from the month's dots exactly as it hides it from the agenda.
 	 */
 	private renderBody(root: HTMLElement): void {
+		const filter = this.rowFilter();
 		const events = filterEvents(
 			this.host.getEventIndex(this.visibleRange()),
 			this.search.query,
 			(event) => this.host.isEventDone(event),
 		);
-		const tasks = filterTasks(this.host.getTaskIndex(), this.search.query);
+		const tasks = listTasks(
+			this.host,
+			filterTasks(this.host.getTaskIndex(), this.search.query),
+			filter,
+		);
 		// The mini-month keeps every event, done ones included (a grid is not a list);
-		// the two lists below it obey "Show done items", and Upcoming's scan must see
-		// the same events they will draw or it would show a heading over nothing.
-		const listed = listEventIndex(this.host, events);
+		// the two lists below it obey the header filter, and Upcoming's scan asks the
+		// same rows the lists will draw (so it never shows a heading over nothing).
+		const keep = (day: string): boolean => dayHasRows(this.host, day, events, tasks, filter);
 
 		const month = el(root, "div", "lam-sidebar-month");
 		this.renderCompactMonth(month, events, tasks);
@@ -145,11 +151,14 @@ export class LamSidebarView extends LamViewBase {
 		const agenda = el(scroll, "div", "lam-sidebar-agenda");
 		// The High priority section sits at the top of the day agenda, and only
 		// when that agenda starts at today — an agenda for a day next week has no
-		// business claiming what is urgent now.
+		// business claiming what is urgent now. It is never drawn for "Overdue",
+		// which is a list of overdue tasks and nothing else.
 		const skip =
-			this.selectedDay === todayYmd() ? renderHighPrioritySection(this.host, agenda, this.search.query) : undefined;
+			this.selectedDay === todayYmd() && filter.when !== "overdue"
+				? renderHighPrioritySection(this.host, agenda, this.search.query)
+				: undefined;
 		// The agenda is one day, so that day always opens its week (0.6.14).
-		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true, skip, false, true);
+		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true, skip, false, true, filter);
 
 		// Upcoming is the same list, day after day — the same rows, not chips.
 		const upcoming = el(scroll, "div", "lam-upcoming");
@@ -157,7 +166,7 @@ export class LamSidebarView extends LamViewBase {
 		// The range is a setting (0.6.9): a quiet week is skipped, so how far ahead
 		// to keep looking is the user's call.
 		const range = this.host.settings.upcomingRangeDays;
-		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, listed, tasks, range);
+		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, events, tasks, range, keep);
 		if (days.length === 0) {
 			el(upcoming, "div", "lam-empty", `Nothing in the next ${range} days.`);
 		}
@@ -180,7 +189,7 @@ export class LamSidebarView extends LamViewBase {
 			// How far off the day is, after its date (0.6.9): "Wed 16 Dec · in 3 d." —
 			// faint, or orange inside the warning window.
 			distanceSuffix(label, day, this.host.settings.deadlineWarningDays, " ");
-			renderDayRows(this.host, group, day, listed, tasks, false);
+			renderDayRows(this.host, group, day, events, tasks, false, undefined, false, false, filter);
 		}
 	}
 
@@ -206,10 +215,10 @@ export class LamSidebarView extends LamViewBase {
 	 * a `nav-header` into the mobile navbar, which strands the icon buttons at the
 	 * bottom of the pane, far from the month they act on.
 	 *
-	 * The filter icon (`filterMenu.ts`) sits beside the reload button: it lists
-	 * every calendar with a tick for its saved show/hide flag, so hiding one does
-	 * not mean opening settings. The sidebar has no temporary one-calendar filter
-	 * (that is the full panel's), so its menu never shows the "Showing only" line.
+	 * The filter icon (`filterMenu.ts`) is the whole filter (0.6.16): kinds, the
+	 * list-only "When" choice, the status ticks and every calendar's saved
+	 * show/hide flag — plus Refresh and Reset filters. The reload icon that used
+	 * to sit beside it is gone.
 	 *
 	 * Since 0.6.5 the month label is a control — "Go to date", which jumps the
 	 * mini-month to the day chosen and selects it — and the search icon sits
@@ -226,11 +235,8 @@ export class LamSidebarView extends LamViewBase {
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent({ day: this.selectedDay, allDay: false }));
 		iconButton(actions, todayIcon(), "Today", () => this.select(todayYmd()));
-		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
-			void this.host.refreshCalendars();
-		});
 		this.search.button(actions);
-		calendarFilterButton(actions, this.host, () => null);
+		calendarFilterButton(actions, this.host, this);
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});
