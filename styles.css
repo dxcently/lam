@@ -853,19 +853,6 @@
 	white-space: nowrap;
 }
 
-/* An event's calendar colour: one 6px dot immediately before the source name
-   (0.6.9), not a bar down the row. Its colour is set per row from the calendar,
-   and it travels with the source onto the second line of a narrow row. */
-.lam-row-dot {
-	flex: 0 0 auto;
-	align-self: center;
-	width: 6px;
-	height: 6px;
-	margin-right: var(--size-4-1);
-	border-radius: 50%;
-	background-color: var(--text-faint);
-}
-
 /* Up to 12 characters of source, then an ellipsis: a name that does not fit is
    shortened in a readable way, and only beyond that. A task's source (its note's
    name) is faint; an EVENT's source is the calendar's own colour, set inline per

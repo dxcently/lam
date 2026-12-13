@@ -553,14 +553,13 @@ function eventTimeLabel(event: CalendarEvent): string {
  *
  * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *   14:00–15:00  Stand-up …………………………………………………… ● Personal
- *   [✓]          [A] Call the plumber ……………………………… Notes · Due today
- *    │            │    │                                  │        └ "when"
- *    │            │    │                                  └ source (an event's
- *    │            │    │                                    calendar dot leads it)
- *    │            │    └ title (ellipsis)
- *    │            └ priority letter, tasks only
- *    └ leading cell: the time (events) or the checkbox (tasks)
+ *  14:00–15:00  Stand-up …………………………………………………… Personal
+ *  [✓]          [A] Call the plumber ……………………………… Notes · Due today
+ *   │            │    │                                  │        └ "when"
+ *   │            │    │                                  └ source
+ *   │            │    └ title (ellipsis)
+ *   │            └ priority letter, tasks only
+ *   └ leading cell: the time (events) or the checkbox (tasks)
  *
  * Tightening the leading cell is what 0.6.9 is (styles.css): 0.6.8 reserved an
  * empty checkbox column for events and then a wide fixed time column, so
@@ -569,10 +568,12 @@ function eventTimeLabel(event: CalendarEvent): string {
  * one `max-content` column — a task's box, an event's time, at least `11ch` so
  * titles line up — and the source keeps `max-width: 12ch` of its own.
  *
- * The calendar colour is one small DOT before an event's source (0.6.9: not a
- * bar down the row) — it says which calendar without turning a list of rows into
- * a second calendar. Task rows carry no dot: a task belongs to a note, not a
- * calendar. Everything else about a row's colour is a status (see styles.css).
+ * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
+ * before an event's source): what a row IS shows in its TEXT — the calendar's
+ * name in the calendar's own colour, and the status colours the labels and the
+ * task box already use (see styles.css). A list of rows stays a list of rows; the
+ * only colour BARS in Lam are inside the Week/Day grid, where a block's extent
+ * is the event itself.
  */
 
 /** A task's marker: the real Obsidian checkbox, inside the leading cell. */
@@ -596,19 +597,15 @@ function rowTime(parent: HTMLElement, text: string): void {
  * letter. In a narrow list (under ~300px) a container query drops this whole
  * cell to a second line under the title instead (styles.css).
  *
- * An event's calendar colour is one small DOT before the source (0.6.9), not a
- * bar down the row: it says which calendar without turning the list into a
- * second calendar, and it stays with the source on the second line.
+ * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
+ * is no dot in front of it any more (0.6.10), so nothing is reserved before the
+ * source and every row is exactly as wide as its text.
  */
 function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null, color?: string): void {
 	const right = el(parent, "span", "lam-row-right");
-	if (color) {
-		const dot = el(right, "span", "lam-row-dot");
-		dot.style.backgroundColor = color;
-	}
 	if (source !== "") {
 		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
-		// which the month grid and the dot already use — no second colour scheme.
+		// which the month grid's marks already use — no second colour scheme.
 		const name = el(right, "span", "lam-row-source", source);
 		if (color) name.style.color = color;
 	}
@@ -788,6 +785,10 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
  * event's time), then the title, then the calendar's name. A cancelled event is
  * struck through and says so; a tentative one just says so. No checkbox — Lam
  * does not tick an event.
+ *
+ * The calendar's colour stays in the row's TEXT (its source name is drawn in it,
+ * 0.6.9); 0.6.10 removed the small dot that used to lead the source, because on a
+ * list row the name in colour already says which calendar it is.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
