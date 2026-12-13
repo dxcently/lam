@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	published: {},
 	weekStartsMonday: true,
 	showDone: false,
+	showTasks: true,
 	overdueOnToday: true,
 	excludedFolders: [],
 	extraFiles: [],
@@ -961,6 +962,22 @@ export class LamSettingTab extends PluginSettingTab {
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.weekStartsMonday).onChange(async (value) => {
 						this.plugin.settings.weekStartsMonday = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Show tasks")
+				.setDesc(
+					"Off: vault tasks are left out of both views and every lam block. " +
+						"The header's filter menu ticks the same setting.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.showTasks !== false).onChange(async (value) => {
+						this.plugin.settings.showTasks = value;
 						await this.plugin.saveSettings();
 						this.plugin.renderViews();
 					}),

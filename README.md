@@ -91,6 +91,7 @@ Settings is four groups, each one card with a row per setting:
 | Publish to / Calendar | Optional one-way mirror of the own calendar to one CalDAV collection. **None** (the default) means nothing is ever sent. |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
+| Show tasks | On by default: off hides every vault task in both views and in `lam` blocks, leaving the calendars alone. The header's filter menu ticks the same setting. |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
 | Excluded folders | Tasks in these folders are ignored. One row per folder — its path, with **×** to drop it — and a field under the list that takes an existing folder (typed with the same fuzzy dropdown, or **Browse**); it clears after adding. |
@@ -331,7 +332,8 @@ continuous scroll), then the selected day's agenda and an **Upcoming** list.
 The header is one row we draw ourselves — deliberately **not** Obsidian's native
 `nav-header`, because on mobile Obsidian relocates those buttons into the mobile
 navbar and strands them at the bottom of the pane. It reads `‹ Month YYYY ›` on
-the left, with the Today, reload and **open full calendar** icons on the right.
+the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) and
+**open full calendar** icons on the right.
 
 - `‹ ›` step one month at a time; the calendar icon jumps back to today.
 - A day shows at most three small marks under its number: a coloured dot per
@@ -386,8 +388,10 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped.
 - `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
-  days), the calendar icon returns to today, and the reload button re-reads the
-  files. The view switcher is a compact segmented control in the same header.
+  days), the calendar icon returns to today, the reload button re-reads the
+  files and the [calendar filter](#the-calendar-filter-064) icon beside it shows
+  or hides any calendar. The view switcher is a compact segmented control in the
+  same header.
 
 The two views carry almost no chrome of their own, so they look native in light
 and dark themes alike: the pane's background is inherited (never painted), and
@@ -408,6 +412,24 @@ On mobile the views clear Obsidian's floating toolbar at the bottom:
 `env(safe-area-inset-bottom)`, applied to the pane, the sidebar and the
 Agenda / Week / Day views alike, so the toolbar never covers the last week, the
 last hour or the end of a list.
+
+### The calendar filter (0.6.4)
+
+Both headers carry a **filter** icon next to the reload button. It opens one
+menu — a popover on desktop, a sheet on mobile — listing **every** calendar Lam
+reads, in the same order Settings draws them: the calendar folder's `.ics` files,
+the additional calendar files, the own **Lam** calendar, then each server's
+calendars. Each row has its calendar's colour as a `●` and a tick for its saved
+show/hide flag; tapping one flips that flag (the very same one the settings
+toggle writes, so the menu and settings always agree), and both open views
+redraw at once. The menu reopens where it was after each tap, so several
+calendars can be ticked in a row. Under the list: a **Tasks** tick (the same
+`showTasks` setting as Settings → Tasks' *Show tasks*), then **Show all** /
+**Hide all**. While any calendar is hidden the button itself turns accent
+coloured, so a filter that is on is visible without opening anything. The
+temporary one-calendar filter from [opening an `.ics`
+file](#opening-an-ics-file-061) still wins while it is on: the menu's first line
+then reads `Showing only: <name>` with a **Clear** action.
 
 ### Opening an `.ics` file (0.6.1)
 

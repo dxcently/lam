@@ -29,8 +29,10 @@
  *
  * The header is ours, not a native `nav-header` (Obsidian moves one of those
  * into the mobile navbar): arrows and the range on the left, the view switcher
- * as a compact segmented control and the Today/reload icons on the right — and
- * every grid is flat: hairlines between days, no fills.
+ * as a compact segmented control and the Today/reload/filter icons on the right
+ * — and every grid is flat: hairlines between days, no fills. Since 0.6.4 the
+ * filter icon opens the calendar show/hide menu (`filterMenu.ts`), the same one
+ * the sidebar has.
  *
  * Since 0.6.1 the `ics` extension is registered to this view, so opening a
  * calendar file — from the file explorer, the quick switcher or a link — opens
@@ -60,6 +62,7 @@ import {
 	todayYmd,
 	weekdayHeaders,
 } from "./dates";
+import { calendarFilterButton } from "./filterMenu";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
 import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
@@ -335,6 +338,11 @@ export class LamPanelView extends LamViewBase {
 	 * here empty and the actions somewhere else. `‹ range ›` on the left, the
 	 * mode switcher and the icons on the right (the switcher wraps to a second
 	 * line on a narrow pane).
+	 *
+	 * The filter icon (`filterMenu.ts`) sits beside the reload button and lists
+	 * every calendar with a tick for its saved show/hide flag. While the
+	 * temporary one-calendar filter is on it says `Showing only: <name>` first
+	 * and offers **Clear** — that filter decides what is drawn, not the flags.
 	 */
 	private renderHeader(root: HTMLElement): void {
 		const { header, start, actions } = headerRow(root);
@@ -356,6 +364,11 @@ export class LamPanelView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+		// While the temporary file filter is on it decides what is drawn, so the
+		// menu says so first and offers Clear instead.
+		calendarFilterButton(actions, this.host, () =>
+			this.filter ? { name: this.filter.name, clear: () => this.clearFilter() } : null,
+		);
 	}
 
 	/**

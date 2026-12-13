@@ -13,10 +13,17 @@
  *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
  *  - the own calendar is the single key `own`.
  *
+ * That is why the header's calendar filter (`filterEntries`) can list all three
+ * sources as one flat, settings-ordered list, and why ticking a row there writes
+ * exactly the `show` flag a settings toggle writes — one source of truth, so the
+ * menu and the settings page can never disagree.
+ *
  * Pure: no Obsidian, no network, nothing async — so the key format and the
  * cross-source de-duplication are directly testable.
  */
 
+import { calendarEntries, extraEntries, paletteColor } from "./icsFiles";
+import { OWN_CALENDAR_NAME } from "./own";
 import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } from "./types";
 
 /** Marks a `data.json` key as belonging to a CalDAV collection. */
@@ -104,6 +111,124 @@ export function ownSettings(stored: Record<string, CalendarSettings>): Record<st
 /** Every `calendars` entry that is NOT a `.ics` file: server calendars and the own one. */
 export function nonVaultSettings(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
 	return { ...caldavSettings(stored), ...ownSettings(stored) };
+}
+
+/* ------------------------------------------------------------------ */
+/* The header's filter list                                            */
+/* ------------------------------------------------------------------ */
+
+/** One row of the header's calendar filter: a calendar, its colour, its saved flag. */
+export interface FilterEntry {
+	/** The `data.json` key — exactly what the settings row writes. */
+	key: string;
+	/** What the row says: the file name, the own calendar's name, the collection's. */
+	name: string;
+	/** CSS colour of the dot beside the name. */
+	color: string;
+	/** The saved show/hide flag: `false` hides the calendar's events. */
+	show: boolean;
+}
+
+/**
+ * Every calendar the filter menu lists, in the SAME order the settings page
+ * draws them: the `.ics` files in the calendar folder (file order), the
+ * additional calendar files (the order they were chosen), Lam's own calendar,
+ * then each CalDAV server's calendars (servers in the order they were added,
+ * each server's calendars by name — `calendarRows` sorts them that way).
+ *
+ * Only the server calendars Lam already has a `calendars` entry for are listed:
+ * a collection becomes one by being ticked in settings, and the filter menu is
+ * about the calendars Lam is already reading. Nothing here writes anything — it
+ * is a projection of the same `stored` record the settings toggles edit, which
+ * is what keeps the two agreeing.
+ */
+export function filterEntries(input: {
+	/** The calendar folder, holding the vault's own `.ics` files. */
+	calendarFolder: string;
+	/** Additional `.ics` files, in the order they were chosen. */
+	extraFiles: readonly string[];
+	/** Every path in the vault, to find the folder's `.ics` files. */
+	vaultPaths: readonly string[];
+	/** The `calendars` record: the one source of truth for colours and show/hide. */
+	stored: Record<string, CalendarSettings>;
+	/** The configured servers, in the order they were added. */
+	servers: readonly CalDavServer[];
+}): FilterEntry[] {
+	const folderEntries = calendarEntries(input.vaultPaths, input.calendarFolder, input.stored);
+	const extraEntriesList = extraEntries(input.extraFiles, input.stored, folderEntries.length);
+	const out: FilterEntry[] = [];
+
+	for (const entry of folderEntries) {
+		out.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
+	}
+	for (const entry of extraEntriesList) {
+		out.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
+	}
+
+	// The own calendar is always listed: it is the one Lam writes, and settings
+	// offers it before it has a single event in it.
+	const own = input.stored[OWN_KEY];
+	out.push({
+		key: OWN_KEY,
+		name: OWN_CALENDAR_NAME,
+		color: own?.color || paletteColor(folderEntries.length + extraEntriesList.length),
+		show: own?.show !== false,
+	});
+
+	for (const server of input.servers) {
+		const rows: FilterEntry[] = [];
+		for (const [key, value] of Object.entries(input.stored)) {
+			const parts = caldavKeyParts(key);
+			if (!parts || parts.serverId !== server.id) continue;
+			rows.push({
+				key,
+				name: value.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path,
+				color: value.color,
+				show: value.show !== false,
+			});
+		}
+		rows.sort((a, b) => a.name.localeCompare(b.name));
+		out.push(...rows);
+	}
+
+	return out;
+}
+
+/**
+ * True when at least one calendar is saved as hidden — what puts the header's
+ * filter button into its accent "a filter is on" state. Read from the `show`
+ * flags alone, so it agrees with the settings toggles by construction.
+ */
+export function anyCalendarHidden(stored: Record<string, CalendarSettings>): boolean {
+	return Object.values(stored).some((calendar) => calendar.show === false);
+}
+
+/**
+ * `stored` with ONE calendar's show flag set, creating its entry when it had
+ * none (a calendar shown for the first time). Returns a new record; the caller
+ * saves it, which is the same write a settings toggle does.
+ */
+export function setCalendarShown(
+	stored: Record<string, CalendarSettings>,
+	entry: Pick<FilterEntry, "key" | "color">,
+	show: boolean,
+): Record<string, CalendarSettings> {
+	const existing = stored[entry.key];
+	return {
+		...stored,
+		[entry.key]: { ...(existing ?? { color: entry.color, show }), show },
+	};
+}
+
+/** `stored` with EVERY listed calendar shown, or every one hidden — "Show all" / "Hide all". */
+export function setAllCalendarsShown(
+	stored: Record<string, CalendarSettings>,
+	entries: readonly FilterEntry[],
+	show: boolean,
+): Record<string, CalendarSettings> {
+	let next: Record<string, CalendarSettings> = { ...stored };
+	for (const entry of entries) next = setCalendarShown(next, entry, show);
+	return next;
 }
 
 /** The fields of an expanded occurrence that decide whether two are the same. */

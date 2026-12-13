@@ -13,10 +13,13 @@
  * its number plus at most three small dots.
  *
  * Events and tasks come from the plugin's single data layer (`LamHost`), so
- * this view and the panel show the same thing for the same day.
+ * this view and the panel show the same thing for the same day. Since 0.6.4 the
+ * header also carries the calendar filter icon: one menu that ticks the saved
+ * show/hide flag of any calendar, without opening settings (`filterMenu.ts`).
  */
 
 import { addDays, addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayHeaders } from "./dates";
+import { calendarFilterButton } from "./filterMenu";
 import { daySlice, upcomingDays, type EventIndex } from "./model";
 import {
 	VIEW_TYPE_LAM,
@@ -99,6 +102,11 @@ export class LamSidebarView extends LamViewBase {
 	 * right. Deliberately not a native `nav-header` — on mobile Obsidian relocates
 	 * a `nav-header` into the mobile navbar, which strands the icon buttons at the
 	 * bottom of the pane, far from the month they act on.
+	 *
+	 * The filter icon (`filterMenu.ts`) sits beside the reload button: it lists
+	 * every calendar with a tick for its saved show/hide flag, so hiding one does
+	 * not mean opening settings. The sidebar has no temporary one-calendar filter
+	 * (that is the full panel's), so its menu never shows the "Showing only" line.
 	 */
 	private renderHeader(root: HTMLElement): void {
 		const { header, start, actions } = headerRow(root);
@@ -112,6 +120,7 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+		calendarFilterButton(actions, this.host, () => null);
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});

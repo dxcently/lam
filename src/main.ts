@@ -153,6 +153,13 @@ import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type L
 /** How far either side of today's month the one task index reaches. */
 const TASK_INDEX_MONTHS = 24;
 
+/**
+ * What `getTaskIndex` answers while tasks are switched off ("Show tasks" in
+ * Settings → Tasks, or the header menu's "Tasks" tick): one shared empty map, so
+ * every view agrees and nothing is built per call.
+ */
+const NO_TASKS: Map<string, TaskInstance[]> = new Map();
+
 /** Debounce for a burst of vault events (an exporter writing a file at once). */
 const CALENDAR_SYNC_DELAY = 200;
 
@@ -416,6 +423,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			published: readPublished(stored.published),
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
+			showTasks: stored.showTasks !== false,
 			overdueOnToday: stored.overdueOnToday !== false,
 			excludedFolders: Array.isArray(stored.excludedFolders)
 				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
@@ -472,8 +480,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 * The horizon is a fixed window around today (`TASK_INDEX_MONTHS` either
 	 * side): recurrence projection is bounded, but wide enough for the Year view
 	 * and the sidebar's Upcoming list.
+	 *
+	 * `settings.showTasks === false` (the header menu's "Tasks" tick, and
+	 * Settings → Tasks' "Show tasks") answers with nothing at all, so every
+	 * consumer — both views and every ```lam``` block — hides tasks together and
+	 * the index itself keeps being built and cached as usual.
 	 */
 	getTaskIndex(): Map<string, TaskInstance[]> {
+		if (this.settings.showTasks === false) return NO_TASKS;
 		const today = todayYmd();
 		if (!this.taskIndexCache || this.taskIndexDay !== today) {
 			const month = monthKey(today);

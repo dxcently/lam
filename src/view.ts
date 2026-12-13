@@ -79,6 +79,15 @@ export interface LamHost {
 	editEvent(event: CalendarEvent): void;
 	/** Delete one own event file, or one server resource (a whole series). */
 	deleteEvent(event: CalendarEvent): Promise<void>;
+	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
+	vaultPaths(): string[];
+	/**
+	 * Persist `data.json` after a setting changed (this also drops the derived
+	 * caches, so the next render sees the new value).
+	 */
+	saveSettings(): Promise<void>;
+	/** Redraw every open view — and every ```lam``` block — in place. */
+	renderViews(): void;
 }
 
 /* ------------------------------------------------------------------ */
