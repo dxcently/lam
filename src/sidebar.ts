@@ -16,12 +16,22 @@
  * this view and the panel show the same thing for the same day. Since 0.6.4 the
  * header also carries the calendar filter icon: one menu that ticks the saved
  * show/hide flag of any calendar, without opening settings (`filterMenu.ts`).
+ *
+ * Since 0.6.5 the header carries two more things: a **search** icon that opens
+ * one field under the header and, while it has text, narrows the month's dots,
+ * the agenda and Upcoming to what matches (`search.ts` — the panel has the same
+ * field, with its own query), and a month label that opens "Go to date", which
+ * jumps the mini-month and selects the day chosen.
  */
 
+import type { WorkspaceLeaf } from "obsidian";
 import { addDays, addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayHeaders } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
 import { daySlice, upcomingDays, type EventIndex } from "./model";
+import { filterEvents, filterTasks } from "./search";
 import {
+	GoToDateModal,
+	HeaderSearch,
 	VIEW_TYPE_LAM,
 	LamViewBase,
 	clickable,
@@ -34,6 +44,7 @@ import {
 	renderDayRows,
 	renderSyncNote,
 	watchLongPress,
+	type LamHost,
 } from "./view";
 import type { TaskInstance } from "./types";
 
@@ -47,6 +58,18 @@ export class LamSidebarView extends LamViewBase {
 	private month: string = monthKey(todayYmd());
 	/** The day whose agenda is shown; today until the user taps another. */
 	private selectedDay: string = todayYmd();
+	/** The search icon and, while it is open, the field under the header. */
+	private readonly search: HeaderSearch;
+	/** The box under the header, so a search keystroke re-draws only that. */
+	private bodyEl: HTMLElement | null = null;
+
+	constructor(leaf: WorkspaceLeaf, host: LamHost) {
+		super(leaf, host);
+		this.search = new HeaderSearch(
+			() => this.redraw(),
+			() => this.refreshBody(),
+		);
+	}
 
 	getViewType(): string {
 		return VIEW_TYPE_LAM;
@@ -70,8 +93,21 @@ export class LamSidebarView extends LamViewBase {
 
 	protected renderView(root: HTMLElement): void {
 		this.renderHeader(root);
-		const events = this.host.getEventIndex(this.visibleRange());
-		const tasks = this.host.getTaskIndex();
+		// The search field sits in a row of its own, under the header (0.6.5).
+		this.search.row(root);
+		const body = el(root, "div", "lam-sidebar-body");
+		this.bodyEl = body;
+		this.renderBody(body);
+	}
+
+	/**
+	 * What is under the header: the mini-month, the selected day's agenda and
+	 * Upcoming — all three narrowed to the search query, so a query hides a day
+	 * from the month's dots exactly as it hides it from the agenda.
+	 */
+	private renderBody(root: HTMLElement): void {
+		const events = filterEvents(this.host.getEventIndex(this.visibleRange()), this.search.query);
+		const tasks = filterTasks(this.host.getTaskIndex(), this.search.query);
 
 		const month = el(root, "div", "lam-sidebar-month");
 		this.renderCompactMonth(month, events, tasks);
@@ -93,6 +129,20 @@ export class LamSidebarView extends LamViewBase {
 			const list = el(group, "div", "lam-upcoming-items");
 			renderDayChips(this.host, list, daySlice(day, events, tasks), Number.POSITIVE_INFINITY);
 		}
+	}
+
+	/**
+	 * Re-draw only what is under the header. A search keystroke goes through
+	 * here: the field is not touched, so focus and the caret stay where they are.
+	 */
+	private refreshBody(): void {
+		const body = this.bodyEl;
+		if (!body || !body.isConnected) {
+			this.redraw();
+			return;
+		}
+		body.empty();
+		this.renderBody(body);
 	}
 
 	/* ---------------- header ---------------- */
@@ -120,10 +170,22 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+		this.search.button(actions);
 		calendarFilterButton(actions, this.host, () => null);
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});
+	}
+
+	/** The month label: "Go to date", jumping the mini-month and selecting the day. */
+	private goToDate(): void {
+		new GoToDateModal(this.app, this.selectedDay, (day) => this.select(day)).open();
+	}
+
+	/** Closing the sidebar drops its search query: it is never persisted. */
+	async onClose(): Promise<void> {
+		this.search.reset();
+		await super.onClose();
 	}
 
 	private step(delta: number): void {

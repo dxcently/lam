@@ -34,6 +34,17 @@
  * filter icon opens the calendar show/hide menu (`filterMenu.ts`), the same one
  * the sidebar has.
  *
+ * Since 0.6.5 the panel holds ONE focus date (`focus`, the day last selected or
+ * navigated to) across all five modes: switching Year → Month → Week → Day no
+ * longer falls back to today, `‹ ›` step that date by the view's unit, and the
+ * view plus the date are saved in the leaf's state, so a reload restores both
+ * while a freshly opened panel still starts on today (`focus.ts` decides what
+ * each mode shows around it). Two more things live in the header: a **search**
+ * icon beside the filter, which opens one text field under the header and
+ * narrows every mode to what matches (`search.ts`), and a **range label** that
+ * opens "Go to date" (`GoToDateModal`) — see item 3 of the 0.6.5 notes in the
+ * README.
+ *
  * Since 0.6.1 the `ics` extension is registered to this view, so opening a
  * calendar file — from the file explorer, the quick switcher or a link — opens
  * this panel. It reads the file itself (`openFile.ts` decides what the path
@@ -62,15 +73,19 @@ import {
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
+import { focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
 import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { ownFolderFrom, parseOwnEvent } from "./own";
+import { filterEvents, filterTasks } from "./search";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
+	GoToDateModal,
 	HOUR_HEIGHT,
+	HeaderSearch,
 	LamViewBase,
 	MAX_DAY_MARKS,
 	VIEW_TYPE_LAM_PANEL,
@@ -117,8 +132,16 @@ const EMPTY_TASKS: Map<string, TaskInstance[]> = new Map();
 
 export class LamPanelView extends LamViewBase {
 	mode: ViewMode = "month";
-	anchor: string = todayYmd();
-	private selectedDay: string | null = null;
+	/**
+	 * THE day this panel is looking at — the one `‹ ›`, a tapped day, the Year
+	 * grid and "Go to date" all move. Every mode is drawn around it (`focus.ts`),
+	 * and only the Today button puts it back on today.
+	 */
+	focus: string = todayYmd();
+	/** The search icon and, while it is open, the field under the header. */
+	private readonly search: HeaderSearch;
+	/** The box under the header, so a search keystroke re-draws only that. */
+	private bodyEl: HTMLElement | null = null;
 	private detailEl: HTMLElement | null = null;
 	/**
 	 * The temporary, view-level filter set by opening an `.ics` file: only this
@@ -137,6 +160,10 @@ export class LamPanelView extends LamViewBase {
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
+		this.search = new HeaderSearch(
+			() => this.redraw(),
+			() => this.refreshBody(),
+		);
 	}
 
 	getViewType(): string {
@@ -301,21 +328,33 @@ export class LamPanelView extends LamViewBase {
 		return source === null ? null : IcsCalendar.parse(source);
 	}
 
-	/** Closing the panel ends the temporary filter: it is never persisted. */
+	/**
+	 * Closing the panel ends the temporary filter and the search: neither is ever
+	 * persisted, so the next opening starts clean.
+	 */
 	async onClose(): Promise<void> {
 		this.filter = null;
 		this.session = null;
 		this.filterCache = null;
+		this.search.reset();
 		await super.onClose();
 	}
 
 	/* ---------------- shell ---------------- */
 
 	protected renderView(root: HTMLElement): void {
-		this.detailEl = null;
 		this.renderHeader(root);
+		// The search field sits in a row of its own, under the header (0.6.5).
+		this.search.row(root);
 
 		const body = el(root, "div", "lam-body");
+		this.bodyEl = body;
+		this.renderBody(body);
+	}
+
+	/** What is under the header: the mode on screen, drawn around the focus date. */
+	private renderBody(body: HTMLElement): void {
+		this.detailEl = null;
 		switch (this.mode) {
 			case "year":
 				this.renderYear(body);
@@ -388,6 +427,7 @@ export class LamPanelView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+		this.search.button(actions);
 		// While the temporary file filter is on it decides what is drawn, so the
 		// menu says so first and offers Clear instead.
 		calendarFilterButton(actions, this.host, () =>
@@ -496,37 +536,50 @@ export class LamPanelView extends LamViewBase {
 	 * file as it changes — and from the session-parsed copy when it does not,
 	 * which is what keeps a calendar hidden in settings (or one outside the
 	 * calendar folder) visible. No setting is touched either way.
+	 *
+	 * The header search then narrows what is left (`search.ts`), so every mode
+	 * draws only the events that match. Both narrowings are cached on the index
+	 * they were derived from, which is rebuilt only when the window or the data
+	 * changes — so a keystroke re-filters, and a re-render does not.
 	 */
 	private eventIndex(): EventIndex {
 		const range = this.visibleRange();
 		const base = this.host.getEventIndex(range);
 		const filter = this.filter;
-		if (!filter) return base;
-		const cached = this.filterCache;
-		if (cached && cached.base === base && cached.path === filter.path) return cached.index;
-
-		const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
-		const events =
-			fromHost.length > 0 || !this.session ? fromHost : sessionEvents(this.session, range.from, range.to);
-		const index = new EventIndex(events);
-		this.filterCache = { base, path: filter.path, index };
-		return index;
+		let index: EventIndex;
+		if (!filter) {
+			index = base;
+		} else {
+			const cached = this.filterCache;
+			if (cached && cached.base === base && cached.path === filter.path) {
+				index = cached.index;
+			} else {
+				const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
+				const events =
+					fromHost.length > 0 || !this.session
+						? fromHost
+						: sessionEvents(this.session, range.from, range.to);
+				index = new EventIndex(events);
+				this.filterCache = { base, path: filter.path, index };
+			}
+		}
+		return filterEvents(index, this.search.query);
 	}
 
 	/**
 	 * The task index — or nothing at all while a file filter is on: a calendar
 	 * file holds events, so a filtered panel shows that calendar alone and no
-	 * vault tasks beside it.
+	 * vault tasks beside it. The header search narrows it like the events.
 	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
 		if (this.filter) return EMPTY_TASKS;
-		return this.host.getTaskIndex();
+		return filterTasks(this.host.getTaskIndex(), this.search.query);
 	}
 
 	/* ---------------- month: one month at a time ---------------- */
 
 	private renderMonth(body: HTMLElement): void {
-		const month = monthKey(this.anchor);
+		const month = monthKey(this.focus);
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
 

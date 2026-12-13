@@ -94,6 +94,7 @@ export function sessionEvents(session: SessionCalendar, from: string, to: string
 		end: occurrence.end,
 		location: occurrence.location,
 		description: occurrence.description,
+		categories: occurrence.categories ?? [],
 		calendarPath: session.path,
 		calendarName: session.name,
 		color: session.color,

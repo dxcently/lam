@@ -155,6 +155,33 @@
 	font-size: var(--font-ui-smaller);
 }
 
+/* ---------------- header search (0.6.5) ---------------- */
+
+/* The field's own row, under the header: one input and its clear button. It is
+   Lam's shared input (`lam-input`) rather than a native `search-input-container`
+   so the field is the same control as the event form's, in every theme — and it
+   is never themed twice (no rule elsewhere styles a search field). */
+.lam-search {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-search-input {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* The clear `✕`: Obsidian's own icon button, only as wide as its glyph, so the
+   field keeps the rest of the row. */
+.lam-search .clickable-icon.lam-search-clear {
+	flex: 0 0 auto;
+	padding: var(--size-2-1);
+}
+
 /* The compact segmented view switcher: no track, no fill anywhere. The active
    segment is accent text over an accent underline. */
 .lam-modes {
@@ -1069,6 +1096,17 @@
 }
 
 /* ---------------- sidebar: one compact month + agenda ---------------- */
+
+/* Everything under the header and the search row (0.6.5 put them in a box of
+   their own, so a search keystroke can redraw it without touching the field):
+   the mini-month, then the agenda and Upcoming, which scroll. It takes the rest
+   of the pane exactly as `.lam-body` does in the panel. */
+.lam-sidebar-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
 
 .lam-sidebar-month {
 	flex: 0 0 auto;

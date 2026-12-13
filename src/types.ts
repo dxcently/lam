@@ -136,6 +136,11 @@ export interface CalendarEvent {
 	end: string;
 	location: string;
 	description: string;
+	/**
+	 * The event's `CATEGORIES`, when it has any. The header search matches them
+	 * as `#tags` (`#sch` finds `#school`); nothing else reads them.
+	 */
+	categories?: string[];
 	/** Vault path of the `.ics` file, or the server calendar's key. */
 	calendarPath: string;
 	/** The file name without `.ics`, or the collection's display name. */
