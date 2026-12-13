@@ -1532,11 +1532,19 @@ class EventModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 		lamModalShell(this);
+		// The popup's colour EDGE (0.6.20): a 4px strip down its whole left side, in
+		// the calendar's own colour, is what says which calendar this event is from —
+		// the box wears the class and the colour, `styles.css` draws the strip. Since
+		// 0.6.20 that is the popup's ONLY use of the colour: the 10px title-bar marker
+		// is gone, and "Marker style" no longer reaches this modal at all.
+		this.modalEl.addClass("lam-modal-detail");
+		const color = markerColor(this.event.color);
+		if (color !== "") this.modalEl.style.setProperty("--lam-edge-color", color);
 
-		// The title goes through Obsidian's own `setTitle` first, and the marker and
-		// the status word are drawn into the element AFTER it: on mobile a modal's
-		// title element is rebuilt when the modal opens, so anything written into
-		// `titleEl` before that is thrown away.
+		// The title goes through Obsidian's own `setTitle` first, and the title bar is
+		// drawn into the element AFTER it: on mobile a modal's title element is
+		// rebuilt when the modal opens, so anything written into `titleEl` before that
+		// is thrown away.
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
 
@@ -1545,11 +1553,15 @@ class EventModal extends Modal {
 		// (0.6.19) — a label column as wide as the widest label, a value column that
 		// wraps inside itself — and the description and the notes are its items too,
 		// so every row shares one label width.
+		//
+		// 0.6.20 took the "Calendar" row out of here: the box's coloured edge says
+		// which calendar at a glance, and the row itself — the calendar's NAME, which
+		// file or server it comes from — is under "Show more" with the rest of the
+		// details (`renderSource`).
 		const rows = el(contentEl, "div", "lam-modal-rows");
 		const facts: [string, string][] = [];
 		facts.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
 		if (this.event.location) facts.push(["Where", this.event.location]);
-		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
 		if (this.event.description.trim() !== "") this.renderDescription(rows);
@@ -1578,32 +1590,14 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * The event's calendar COLOUR and its title, in the modal's OWN title bar (0.6.15)
-	 * — the line the close `×` sits on. Since 0.6.16 the colour is a 10px marker at
-	 * the very start of that bar, in the calendar's own colour, and the title wraps
-	 * beside it rather than pushing it away (`styles.css`: the bar is a flex run with
-	 * a non-shrinking marker).
+	 * The event's TITLE, in the modal's OWN title bar (0.6.15) — the line the close
+	 * `×` sits on — wrapping to at most two lines and never under the `×`.
 	 *
-	 * 0.6.19 fixes why that marker did not always appear. Three things were wrong,
-	 * and each is now the same rule the grids use, asked through `marks.ts`:
-	 *
-	 *  - The marker had NO BOX of its own. `.lam-modal-dot` gave it a width, a height
-	 *    and a radius but never a `display`, and a `<span>` is inline: width and
-	 *    height do not apply to a non-replaced inline box, so it only ever had a size
-	 *    while the flex run it sat in gave it one. The title element is Obsidian's,
-	 *    and a mobile `.is-phone` / `.is-mobile` rule restyles it, so outside that
-	 *    flex context the span collapsed to 0×0 — in the DOM, nothing on screen.
-	 *    styles.css gives it `display: block` and its own 10px box.
-	 *  - Its colour arrived only as an inline background from `event.color`, and the
-	 *    CSS fallback was `--text-faint`: fainter than a month cell's dot, which falls
-	 *    back to `--text-muted`. A calendar whose stored colour is empty (a read-only
-	 *    vault `.ics` calendar whose entry has `color: ""`) therefore drew a marker
-	 *    the eye could not find. The colour goes through `markerColor()` now, onto
-	 *    `--lam-marker-color`, and the CSS falls back to `--text-muted` — the same
-	 *    colour a month cell's dot gives that calendar.
-	 *  - "Marker style: Squares" never reached the popup at all: it is ONE class on
-	 *    the VIEW root, and a modal is drawn outside `.lam-root`, so a Squares user
-	 *    still got a round marker. The bar carries the same class now.
+	 * Since 0.6.20 the bar holds the title and nothing else. The calendar's colour
+	 * is the box's left EDGE now (see `onOpen`), a 4px strip down the whole side,
+	 * which is a better answer than a 10px mark beside the title: it says the same
+	 * thing at a glance and costs the title no room. The "Marker style" setting no
+	 * longer reaches this popup — a coloured edge has no round or square form.
 	 *
 	 * The element is read fresh from the modal each time instead of trusting the
 	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
@@ -1612,13 +1606,6 @@ class EventModal extends Modal {
 		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
-		// Round for Dots, square for Squares — the same one class a view root wears,
-		// on the element that wraps the marker (0.6.19).
-		titleEl.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
-		const marker = el(titleEl, "span", "lam-modal-marker");
-		const color = markerColor(this.event.color);
-		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
-		marker.setAttribute("aria-hidden", "true");
 		el(titleEl, "span", "lam-modal-title", this.event.title);
 		const status = this.event.status ?? "confirmed";
 		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
