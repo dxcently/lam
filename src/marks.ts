@@ -6,6 +6,13 @@ export const MARK_SLOTS = 6;
 
 export const SMALL_MARK_SLOTS = 3;
 
+/** The "Markers per day" setting: its default and the range it allows. */
+export const MARKERS_PER_DAY_DEFAULT = MARK_SLOTS;
+
+export const MARKERS_PER_DAY_MIN = 3;
+
+export const MARKERS_PER_DAY_MAX = 10;
+
 /** One mark's own size, in px — the same for a dot and for a ring. */
 export const MARK_SIZE = 5;
 
@@ -52,6 +59,15 @@ export function markerStyleClass(style: MarkerStyle | undefined): string {
  *  (or one that is missing) is dots. */
 export function readMarkerStyle(raw: unknown): MarkerStyle {
 	return raw === "squares" || raw === "squircles" ? raw : "dots";
+}
+
+/** A stored "Markers per day" as a usable count: a whole number in range, and
+ *  the default for anything that is not one. */
+export function clampMarkersPerDay(raw: unknown): number {
+	const value = typeof raw === "number" ? raw : NaN;
+	if (!Number.isFinite(value)) return MARKERS_PER_DAY_DEFAULT;
+	const whole = Math.round(value);
+	return Math.min(MARKERS_PER_DAY_MAX, Math.max(MARKERS_PER_DAY_MIN, whole));
 }
 
 export function markerColor(color: string | null | undefined): string {

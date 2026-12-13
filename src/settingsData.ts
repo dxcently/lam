@@ -4,7 +4,7 @@ import { normalizeServerUrl } from "./caldav";
 import { todayYmd } from "./dates";
 import { pruneDoneEvents, readDoneEvents } from "./done";
 import { paletteColor, readSources } from "./icsFiles";
-import { readMarkerStyle } from "./marks";
+import { clampMarkersPerDay, readMarkerStyle } from "./marks";
 import { clampUpcomingRange } from "./model";
 import { newServerId, withTasksCalendar } from "./sources";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
@@ -56,6 +56,7 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 		doneEvents: pruneDoneEvents(readDoneEvents(stored.doneEvents), todayYmd()),
 		weekStart: readWeekStart(stored.weekStart, stored.weekStartsMonday),
 		markerStyle: readMarkerStyle(stored.markerStyle),
+		markersPerDay: clampMarkersPerDay(stored.markersPerDay),
 		hourHeight: clampHourHeight(stored.hourHeight),
 		showWeekNumbers: stored.showWeekNumbers === true,
 		showDayNumbers: stored.showDayNumbers === true,

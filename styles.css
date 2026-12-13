@@ -539,13 +539,19 @@
 	outline-offset: -2px;
 }
 
+/* A day's marks: one line when they fit, a second centred row when they do not —
+   two rows at most, never a third and never a shrunken mark. What the cap leaves
+   out, and what the two rows cannot hold, is the `+` (see `renderDayMarks`). */
 .lam-dots {
 	display: flex;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: center;
 	align-content: flex-start;
 	gap: 2px;
+	max-height: 12px;
 	min-height: 5px;
+	overflow: hidden;
 }
 
 .lam-cell {

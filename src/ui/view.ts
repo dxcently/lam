@@ -1044,15 +1044,17 @@ function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): vo
 	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
 }
 
+/** A day's marks in a cell: `cap` of them ("Markers per day"), and a `+` when the
+ *  day holds more. The cell wraps them onto a second row rather than shrinking. */
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 	tasksColor: string,
 	done?: (event: CalendarEvent) => boolean,
-	slots: number = MARK_SLOTS,
+	cap: number = MARK_SLOTS,
 ): void {
-	const plan = dayMarkPlan(events.length, tasks.length, slots);
+	const plan = dayMarkPlan(events.length, tasks.length, cap);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	for (const event of events.slice(0, plan.events)) {

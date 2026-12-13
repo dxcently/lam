@@ -60,6 +60,8 @@ export interface LamData {
 	doneEvents: Record<string, string>;
 	weekStart: number;
 	markerStyle: MarkerStyle;
+	/** How many marks a day cell draws before it summarises the rest with `+`. */
+	markersPerDay: number;
 	hourHeight: number;
 	showWeekNumbers: boolean;
 	showDayNumbers: boolean;

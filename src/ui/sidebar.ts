@@ -13,7 +13,6 @@ import {
 	compactDayLabel,
 } from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { MARK_SLOTS } from "../marks";
 import { daySlice, upcomingDays, type EventIndex } from "../model";
 import { filterEvents, filterTasks } from "../search";
 import { tasksColor } from "../sources";
@@ -236,7 +235,7 @@ export class LamSidebarView extends LamViewBase {
 				slice.tasks,
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
-				MARK_SLOTS,
+				this.host.settings.markersPerDay,
 			);
 
 			// Tapping a day ONLY changes the agenda below it.

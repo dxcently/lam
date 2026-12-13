@@ -38,6 +38,7 @@ function defaults(): LamData {
 		doneEvents: {},
 		weekStart: 1,
 		markerStyle: "dots",
+		markersPerDay: 6,
 		hourHeight: 44,
 		showWeekNumbers: false,
 		showDayNumbers: false,

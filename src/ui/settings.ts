@@ -22,7 +22,7 @@ import {
 } from "../icsFiles";
 import { weekdayName } from "../dates";
 import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "../model";
-import { readMarkerStyle } from "../marks";
+import { clampMarkersPerDay, MARKERS_PER_DAY_DEFAULT, MARKERS_PER_DAY_MAX, MARKERS_PER_DAY_MIN, readMarkerStyle } from "../marks";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "../main";
@@ -66,6 +66,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	doneEvents: {},
 	weekStart: 1,
 	markerStyle: "dots",
+	markersPerDay: MARKERS_PER_DAY_DEFAULT,
 	hourHeight: HOUR_HEIGHT_DEFAULT,
 	showWeekNumbers: false,
 	showDayNumbers: false,
@@ -883,6 +884,23 @@ export class LamSettingTab extends PluginSettingTab {
 						.setValue(this.plugin.settings.markerStyle)
 						.onChange(async (value) => {
 							this.plugin.settings.markerStyle = readMarkerStyle(value);
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Markers per day")
+				.setDesc("How many a day cell draws before a + sums up the rest.")
+				.addSlider((slider) =>
+					slider
+						.setLimits(MARKERS_PER_DAY_MIN, MARKERS_PER_DAY_MAX, 1)
+						.setValue(this.plugin.settings.markersPerDay)
+						.setDynamicTooltip()
+						.onChange(async (value) => {
+							this.plugin.settings.markersPerDay = clampMarkersPerDay(value);
 							await this.plugin.saveSettings();
 							this.plugin.renderViews();
 						}),
