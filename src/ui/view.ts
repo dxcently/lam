@@ -1002,6 +1002,9 @@ class EventModal extends Modal {
 			const block = el(rows, "div", "lam-modal-descblock");
 			this.renderDescription(block);
 			this.renderToggle(block);
+		} else {
+			// No description to un-clamp, but the link still opens the source rows.
+			this.renderToggle(rows);
 		}
 		this.renderSource(rows);
 
