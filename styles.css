@@ -2473,10 +2473,10 @@
 	line-height: 1.3;
 }
 
-/* The popup's facts — When (Due for a deadline) and Where, then the description,
-   the extra details "Show more" reveals, and the notes (0.6.19, replacing 0.6.15's
-   per-row grids): ONE grid, so the label column is as wide as the widest label the
-   popup shows. The track is `max-content`, not a
+/* The popup's facts — When (Due for a deadline), Where and Calendar, then the
+   description, the extra details "Show more" reveals, and the notes (0.6.19,
+   replacing 0.6.15's per-row grids): ONE grid, so the label column is as wide as
+   the widest label the popup shows. The track is `max-content`, not a
    fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
    word "Calendar", and a label that outgrows its track paints straight over the
    value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
@@ -2498,8 +2498,8 @@
 	display: contents;
 }
 
-/* A row "Show more" reveals (0.6.20): the calendar's name, and where that calendar
-   comes from — a file path, or a server and its account. Written into the same
+/* A row "Show more" reveals (0.6.20): where the calendar comes from — a file path,
+   or a server, its account and the collection's path. Written into the same
    grid, so a revealed row lands under the same label column as the facts above it;
    simply not drawn until the grid is expanded, which is the one class the toggle
    puts on it. `display` is the only thing either rule changes: no box, no gap, no

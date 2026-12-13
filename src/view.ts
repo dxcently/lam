@@ -1570,10 +1570,12 @@ class EventModal extends Modal {
 		// wraps inside itself — and the description and the notes are its items too,
 		// so every row shares one label width.
 		//
-		// 0.6.20 took the "Calendar" row out of here: the box's coloured edge says
-		// which calendar at a glance, and the row itself — the calendar's NAME, which
-		// file or server it comes from — is under "Show more" with the rest of the
-		// details (`renderSource`).
+		// 0.6.20 keeps the "Calendar" row here, right after Where: the popup says
+		// which calendar the event is from in words. The title-bar marker says the
+		// same thing in colour, and the two do different jobs — a colour needs a
+		// name beside it before it means anything. Where that calendar comes FROM (a
+		// file path, or a server and its account) is what "Show more" adds
+		// (`renderSource`), so nothing is said twice.
 		// The first row is the one that changes for a deadline (0.6.20): **Due** and
 		// the date it is due, instead of **When** and the event's span — the rule, and
 		// the wording an overdue one appends, are `eventDueRow` in passed.ts, where the
@@ -1582,6 +1584,7 @@ class EventModal extends Modal {
 		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
 		const facts: [string, string][] = [[due.label, due.value]];
 		if (this.event.location) facts.push(["Where", this.event.location]);
+		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
 		if (this.event.description.trim() !== "") this.renderDescription(rows);
@@ -1689,9 +1692,9 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * Where this event comes from (0.6.20) — the calendar's display name, and then
-	 * the thing behind it that a user actually needs when a calendar looks wrong or
-	 * an event is being written somewhere unexpected:
+	 * WHERE this event comes from (0.6.20) — the thing behind the calendar's name
+	 * that a user actually needs when a calendar looks wrong or an event is being
+	 * written somewhere unexpected:
 	 *
 	 *  - Lam's own calendar: **File**, the vault path of the one `.ics` Lam writes;
 	 *  - a vault `.ics` file: **File**, that file's path;
@@ -1699,13 +1702,15 @@ class EventModal extends Modal {
 	 *    settings shows), **Account** (the owner the calendars were listed for, and
 	 *    the login when it is a different account), and **Path** (the collection).
 	 *
+	 * Every one of them is behind "Show more", and not one repeats the calendar's
+	 * NAME — that is a row of its own in the body (`onOpen`), said once.
+	 *
 	 * A password and a secret id are NEVER shown: the account is the user's name,
 	 * which is public to the server, and the password lives in Obsidian's secret
 	 * storage under a name this row has no business printing.
 	 */
 	private renderSource(parent: HTMLElement): void {
 		const event = this.event;
-		this.renderRow(parent, "Calendar", event.calendarName, true);
 		if (event.source === "own") {
 			this.renderRow(parent, "File", ownFilePath(this.host.settings.ownCalendarFile), true);
 			return;
