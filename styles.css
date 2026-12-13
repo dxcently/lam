@@ -1424,11 +1424,111 @@
 	font-size: var(--font-ui-small);
 }
 
-/* Every row of the form stacks: the name (and its description) on a line of its
-   own, the control full width underneath, so the Title, the dates, Location, the
-   Notes textarea and the calendar all share the same left and right edges. The
-   class is added per setting with `Setting.setClass`, so no other settings pane
-   is affected. */
+/*
+ * THE one input look in Lam, and it is Obsidian's own settings field: the
+ * form-field background, a hairline border, a modest corner, the theme's font,
+ * and the accent border on focus — exactly what Settings → Files and links →
+ * "Override config folder" shows. A text input, a native date, a native time
+ * and a textarea all carry `.lam-input`, so they cannot drift apart.
+ *
+ * Every value is a theme variable, so light and dark both come out right.
+ * Deliberately NOT `--input-radius`: on some mobile themes that resolves to a
+ * pill, which is the grey blob 0.6.2 drew. `--radius-m` is a corner, never a
+ * pill. Nothing here sets a colour literally, and no rule anywhere else in this
+ * file styles one of these fields.
+ *
+ * The typed selectors are spelled out (`input.lam-input[type="date"]`, …) so
+ * these declarations outrank Obsidian's own `input[type="text"]`/`textarea`
+ * rules and a theme's copy of them: the whole point is that the shape comes
+ * from here and not from whichever of those happened to load last.
+ */
+.lam-input,
+input.lam-input[type="text"],
+input.lam-input[type="date"],
+input.lam-input[type="time"],
+textarea.lam-input {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	border: var(--input-border-width, 1px) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	font-family: inherit;
+	font-size: var(--font-ui-medium);
+}
+
+.lam-input:focus,
+.lam-input:focus-visible {
+	border-color: var(--interactive-accent);
+	/* The theme's own focus ring variable — what Obsidian puts on its inputs. */
+	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+	outline: none;
+}
+
+.lam-input::placeholder {
+	color: var(--text-faint);
+}
+
+/* Single-line fields are the height of any other Obsidian input — as a MINIMUM,
+   because the padding above is 8px and an exact `--input-height` would clip it. */
+input.lam-input {
+	min-height: var(--input-height);
+	line-height: 1.4;
+}
+
+/*
+ * A native date or time picker: no platform appearance, so the OS pill styling
+ * is not used, and NO icon or pseudo-element of ours — the native picker
+ * indicator is stretched invisibly over the whole field instead, so the value
+ * reads from the left edge at normal padding and a tap anywhere opens the
+ * picker. That is what fixed the calendar glyph sitting on top of the date
+ * ("▯12/12/2026") on Android.
+ */
+input.lam-input[type="date"],
+input.lam-input[type="time"] {
+	position: relative;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+input.lam-input[type="date"]::-webkit-calendar-picker-indicator,
+input.lam-input[type="time"]::-webkit-calendar-picker-indicator {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	opacity: 0;
+}
+
+/* Chromium pads a date's and a time's insides at its own sizes; drop it, so both
+   values sit the same distance from the field's left edge. */
+input.lam-input[type="date"]::-webkit-datetime-edit,
+input.lam-input[type="time"]::-webkit-datetime-edit {
+	padding: 0;
+}
+
+/* Notes: full width, about five lines tall, draggable taller, normal corner —
+   the placeholder is inside the box, never under a rounded edge. */
+textarea.lam-input {
+	height: auto;
+	min-height: calc(5 * 1.4em + 2 * var(--size-4-2));
+	line-height: 1.4;
+	resize: vertical;
+}
+
+/*
+ * A row whose control is a WIDE field (title, start, end, location, notes,
+ * linked notes) stacks: the name and its description on a line of their own,
+ * the control full width underneath, so every field shares the same left and
+ * right edges. Small controls are not given this class, so the All-day toggle
+ * keeps Obsidian's own row — name on the left, the toggle on the right of it.
+ * The class is added per setting with `Setting.setClass`, so no other settings
+ * pane is affected.
+ */
 .lam-form-field {
 	flex-direction: column;
 	align-items: stretch;
@@ -1442,77 +1542,25 @@
 
 .lam-form-field .setting-item-control {
 	justify-content: flex-start;
+	gap: var(--size-4-2);
 	width: 100%;
 	min-width: 0;
 }
 
-.lam-form-field .setting-item-control input[type="text"],
-.lam-form-field .setting-item-control input[type="date"],
-.lam-form-field .setting-item-control input[type="time"],
-.lam-form-field .setting-item-control textarea,
-.lam-form-field .setting-item-control select {
-	box-sizing: border-box;
-	min-width: 0;
-	font-family: var(--font-interface);
-	font-size: var(--font-ui-small);
-}
-
-/* A text input, a textarea and a dropdown fill the row: the same left and right
-   edges as the Name above them, and as every other row. */
-.lam-form-field .setting-item-control input[type="text"],
-.lam-form-field .setting-item-control textarea,
-.lam-form-field .setting-item-control select {
-	flex: 1 1 auto;
-	width: 100%;
-}
-
-/* A native date or time picker is only as tall as its own UA styling, and the
-   two do not agree with each other or with a text input. Give both the same box:
-   height, hairline border, radius, theme field background and font. */
-.lam-form-field .setting-item-control input[type="date"],
-.lam-form-field .setting-item-control input[type="time"] {
-	height: var(--input-height, 32px);
-	padding: 0 var(--size-4-2);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--input-radius);
-	background: var(--background-modifier-form-field);
-	color: var(--text-normal);
-	line-height: 1;
-}
-
-/* Chromium draws a date's and a time's insides at its own sizes; drop the extra
-   padding so the values sit the same distance from the edge in both. */
-.lam-form-field .setting-item-control input[type="date"]::-webkit-datetime-edit,
-.lam-form-field .setting-item-control input[type="time"]::-webkit-datetime-edit {
-	padding: 0;
-}
-
-.lam-form-field .setting-item-control input[type="date"]::-webkit-calendar-picker-indicator,
-.lam-form-field .setting-item-control input[type="time"]::-webkit-calendar-picker-indicator {
-	margin: 0;
-	padding: 0;
-}
-
-/* Start and End stay ONE row each: the date grows, the time keeps ~40%. */
-.lam-form-field .setting-item-control input[type="date"] {
-	flex: 1 1 auto;
+/* A field fills the row; two fields in one row share it. */
+.lam-form-field .setting-item-control .lam-input {
+	flex: 1 1 0;
 	width: auto;
+	min-width: 0;
 }
 
-.lam-form-field .setting-item-control input[type="time"] {
-	flex: 0 0 40%;
-	width: 40%;
+/* Start and End stay one row each: the date three fifths, the time two. */
+.lam-form-field .setting-item-control input[type="date"].lam-input {
+	flex: 3 1 0;
 }
 
-/* Notes: full width, about five lines tall, and draggable taller. The radius is
-   an input's, not a pill. */
-.lam-form-field .setting-item-control textarea {
-	min-height: calc(5 * 1.4em);
-	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--input-radius);
-	line-height: 1.4;
-	resize: vertical;
+.lam-form-field .setting-item-control input[type="time"].lam-input {
+	flex: 2 1 0;
 }
 
 .lam-form-notes {
@@ -1637,45 +1685,42 @@
 	color: var(--text-muted);
 }
 
-/* ---------------- settings: a full-width control in a stacked row ---------------- */
+/* ---------------- settings: a path row ---------------- */
 
 /*
- * One settings row whose control belongs UNDER its name and description rather
- * than beside them — the multi-line textarea in Tasks → Excluded folders. It is
- * added to that one setting with `Setting.setClass` (the same class Obsidian's
- * own stacked rows carry), so `.setting-item` keeps its normal layout everywhere
- * else: no other pane changes.
+ * Two small things settings needs, and nothing more: the faint "(missing)" a
+ * folder or file row adds when what Lam was pointed at is no longer in the
+ * vault, and the full-width field of an "add one" row. Both are theme
+ * variables — light and dark come out right — and neither restyles an input:
+ * a settings field is Obsidian's own, exactly as in core settings.
  */
-.lam-setting-wide {
+.lam-missing-note {
+	color: var(--text-faint);
+}
+
+/* The row under a list that adds an item: no name of its own, so the field takes
+   the whole row rather than sitting in the narrow control column. */
+.lam-setting-add {
 	flex-direction: column;
 	align-items: stretch;
 	gap: var(--size-4-1);
 }
 
-.lam-setting-wide .setting-item-info {
-	flex: 1 1 auto;
+.lam-setting-add .setting-item-info {
+	flex: 0 0 auto;
 	min-width: 0;
 }
 
-.lam-setting-wide .setting-item-control {
+.lam-setting-add .setting-item-control {
 	justify-content: flex-start;
 	width: 100%;
 	min-width: 0;
 }
 
-/* The textarea fills the row, four lines tall, and can be dragged taller. Its
-   radius is the input radius, so it reads as one more control on the page. */
-.lam-setting-wide .setting-item-control textarea {
+.lam-setting-add .setting-item-control input {
 	flex: 1 1 auto;
-	box-sizing: border-box;
 	width: 100%;
-	min-height: calc(4 * 1.4em);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--input-radius);
-	font-family: var(--font-interface);
-	font-size: var(--font-ui-small);
-	line-height: 1.4;
-	resize: vertical;
+	min-width: 0;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */

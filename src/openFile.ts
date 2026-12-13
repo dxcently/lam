@@ -9,9 +9,10 @@
  *
  *   - `<own folder>/<uid>.ics` — ONE event of Lam's own calendar: open the panel
  *     on that event's day and its details modal, with no filter;
- *   - `<calendar folder>/<name>.ics` — one read-only calendar file: open the
- *     panel filtered to it. The saved show/hide toggles are not touched, so a
- *     calendar hidden in settings is still shown while the filter is on;
+ *   - `<calendar folder>/<name>.ics`, or any file on the additional-files list —
+ *     one read-only calendar file: open the panel filtered to it. The saved
+ *     show/hide toggles are not touched, so a calendar hidden in settings is
+ *     still shown while the filter is on;
  *   - any other `.ics` in the vault — the same filtered view, parsed for this
  *     session only and never added to the settings;
  *   - anything else — not ours.
@@ -50,14 +51,21 @@ export function isIcsPath(path: string): boolean {
  * Which calendar — or which single event — `path` means. `ownFolder` is the
  * resolved own-calendar folder (`ownFolderFrom(calendarFolder, ownCalendarFolder)`),
  * never the configured value, so an unset setting is already `<calendar folder>/lam`.
+ * `extras` is the additional-files list: those are configured calendars too, even
+ * when they live somewhere else in the vault.
  */
-export function resolveIcsTarget(path: string, calendarFolder: string, ownFolder: string): IcsOpenTarget {
+export function resolveIcsTarget(
+	path: string,
+	calendarFolder: string,
+	ownFolder: string,
+	extras: readonly string[] = [],
+): IcsOpenTarget {
 	if (!isIcsPath(path)) return { kind: "none" };
 	// First: an own event file is `<uid>.ics`, and the own folder may even be the
 	// calendar folder itself, where the calendar rule would otherwise claim it.
 	if (isOwnEventFile(path, ownFolder)) return { kind: "event", path };
 	const name = calendarName(path);
-	if (isCalendarFile(path, calendarFolder)) return { kind: "calendar", path, name };
+	if (isCalendarFile(path, calendarFolder) || extras.includes(path)) return { kind: "calendar", path, name };
 	return { kind: "file", path, name };
 }
 

@@ -6,12 +6,21 @@
  * apart, with the group's title as plain text above the card. Every row is a
  * plain `Setting` — name, one short description, controls added through the
  * standard `add*` methods — so Obsidian does the layout itself (control on the
- * right on desktop, stacked on mobile) and this plugin carries no settings CSS
- * of its own.
+ * right on desktop, stacked on mobile). Settings inputs are Obsidian's own, with
+ * no Lam styling: `styles.css` adds only a faint "(missing)" note and the width
+ * of an unlabelled "add one" row.
  *
- * The groups are "Sources" (the vault folder, then a row per .ics file), "Own
- * calendar" (the one calendar Lam writes — its folder, its row in the list, and
- * the optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
+ * Every path a setting needs — a folder, or an `.ics` file — is answered through
+ * the one `pathPicker` helper: a text field with Obsidian's fuzzy suggest over the
+ * vault (whole-path matching, full paths shown) AND a "Browse" button that opens
+ * Obsidian's own fuzzy picker (`suggest.ts`). So "Calendar folder", "Own calendar
+ * folder", the additional calendar files and the excluded folders all take a path
+ * the same way.
+ *
+ * The groups are "Sources" (the vault folder, a row per .ics file in it, and the
+ * additional `.ics` files chosen from elsewhere in the vault), "Own calendar"
+ * (the one calendar Lam writes — its folder, its row in the list, and the
+ * optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
  * stays the default source; servers are OPTIONAL and each is a group of its own,
  * and a collection whose privilege set does not grant write carries a faint
  * "read-only" tag) and "Tasks" (how vault tasks are placed). Long explanations
@@ -31,15 +40,20 @@ import {
 	Setting,
 	SettingGroup,
 	type SecretStorage,
+	type TextComponent,
 } from "obsidian";
 import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "./caldav";
 import {
 	calendarEntries,
 	DEFAULT_CALENDAR_FOLDER,
+	extraEntries,
+	filesForExtra,
 	normalizeFolder,
 	PALETTE,
 	type CalendarEntry,
 } from "./icsFiles";
+import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
+import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
 import type LamPlugin from "./main";
 import { ownFolder } from "./own";
 import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY } from "./sources";
@@ -61,6 +75,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	showDone: false,
 	overdueOnToday: true,
 	excludedFolders: [],
+	extraFiles: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */
@@ -136,44 +151,253 @@ export class LamSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/* ---------------- path settings ---------------- */
+
+	/**
+	 * THE path picker, shared by every setting that needs a vault path — a folder
+	 * (Calendar folder, Own calendar folder, an excluded folder) or an `.ics` file
+	 * (an additional calendar file). One Setting row gets BOTH ways to answer it:
+	 *
+	 *  - a text field with Obsidian's own fuzzy suggest (`PathSuggest`), matching
+	 *    the whole path and showing full vault paths — typed, pasted or completed;
+	 *  - a small "Browse" button that opens Obsidian's own fuzzy picker modal
+	 *    (`PathPickerModal`) over the same items.
+	 *
+	 * Enter in the field and leaving the field both accept what was typed, so the
+	 * two ways end in the same `onPick` call. `kind` chooses what is offered: the
+	 * vault's folders, or its `.ics` files AND folders (picking a folder there
+	 * adds every `.ics` file directly inside it).
+	 *
+	 * The field and the popover are Obsidian's: the input is a plain
+	 * `Setting.addText` with no Lam class, so it looks like every other setting.
+	 */
+	private pathPicker(
+		setting: Setting,
+		options: {
+			kind: PathKind;
+			onPick: (path: string) => void | Promise<void>;
+			/** The value the field starts with, for a setting that holds one. */
+			value?: string;
+			/** The field's placeholder, and what the picker modal asks for. */
+			placeholder: string;
+			/** Clear the field once the pick is handled — for an "add one" row. */
+			clearOnPick?: boolean;
+			/**
+			 * Accept what is typed when the field is left, not only on Enter. A
+			 * setting's own value does (there is nothing else to do with it); an
+			 * "add one" row does not — leaving it half-typed must not add anything.
+			 */
+			commitOnLeave?: boolean;
+			/** Called after a value was taken on leaving the field. */
+			onLeave?: () => void;
+		},
+	): void {
+		const items = () => pathItems(this.app, options.kind);
+		let field: TextComponent | null = null;
+
+		const take = async (path: string): Promise<void> => {
+			const picked = path.trim();
+			if (picked === "") return;
+			await options.onPick(picked);
+			if (options.clearOnPick) field?.setValue("");
+		};
+
+		setting.addText((text) => {
+			field = text;
+			if (options.value !== undefined) text.setValue(options.value);
+			text.setPlaceholder(options.placeholder);
+			text.inputEl.setAttribute("aria-label", options.placeholder);
+			new PathSuggest(this.app, text.inputEl, { items, onPick: take });
+			text.inputEl.addEventListener("keydown", (event) => {
+				if (event.key !== "Enter") return;
+				event.preventDefault();
+				void take(text.getValue());
+			});
+			if (options.commitOnLeave === true) {
+				// Leaving the field accepts what was typed — but the page is only
+				// rebuilt when the value actually moved. A plain focus-and-leave (or
+				// the blur that a click on Browse causes) must not swap the row out
+				// from under the click.
+				const rendered = (options.value ?? "").trim();
+				text.inputEl.addEventListener("blur", () => {
+					const typed = text.getValue().trim();
+					void Promise.resolve(take(typed)).then(() => {
+						if (typed !== rendered) options.onLeave?.();
+					});
+				});
+			}
+		});
+
+		setting.addExtraButton((button) =>
+			button
+				.setIcon("folder-open")
+				.setTooltip("Browse")
+				.onClick(() => {
+					void items().then((list) => {
+						new PathPickerModal(this.app, list, options.placeholder, (picked) => {
+							void take(picked);
+						}).open();
+					});
+				}),
+		);
+	}
+
+	/**
+	 * A settings row's description with a faint "(missing)" after it — how a
+	 * folder or file Lam was pointed at but the vault no longer has is shown. The
+	 * value is kept, never quietly swapped for something else: it is the user's to
+	 * correct, and the row is where they see it.
+	 */
+	private descWithMissing(text: string, missing: boolean): string | DocumentFragment {
+		if (!missing) return text;
+		return createFragment((fragment) => {
+			fragment.appendText(text);
+			fragment.createSpan({ cls: "lam-missing-note", text: " (missing)" });
+		});
+	}
+
+	/**
+	 * Point the calendar folder at a vault folder and re-read the vault. The value
+	 * is saved as it is typed (the page is rebuilt when the field is left, not on
+	 * every keystroke, so typing does not lose the caret), and an emptied field
+	 * falls back to the default folder.
+	 */
+	private async setCalendarFolder(value: string): Promise<void> {
+		const next = normalizeFolder(value) || DEFAULT_CALENDAR_FOLDER;
+		if (next === this.plugin.settings.calendarFolder) return;
+		this.plugin.settings.calendarFolder = next;
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+	}
+
+	/**
+	 * Point the own calendar's folder somewhere, or back at its default: `""`
+	 * means "beside the calendar folder", i.e. `<Calendar folder>/lam`. The folder
+	 * does not have to exist — it is made when the first event is saved into it.
+	 */
+	private async setOwnFolder(value: string): Promise<void> {
+		const next = normalizeFolder(value);
+		if (next === this.plugin.settings.ownCalendarFolder) return;
+		this.plugin.settings.ownCalendarFolder = next;
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+	}
+
+	/* ---------------- additional calendar files ---------------- */
+
+	/**
+	 * The `.ics` files Lam reads besides the calendar folder: read-only calendars
+	 * from anywhere in the vault, each a row with its colour and show toggle like
+	 * any other calendar, and an "×" to stop reading it.
+	 *
+	 * The row under the list adds one through `pathPicker` — typed or browsed. An
+	 * `.ics` file is added as it is; a FOLDER adds every `.ics` file directly
+	 * inside it. Files Lam already reads are skipped, so adding a folder twice, or
+	 * a file that also sits in the calendar folder, cannot make duplicates.
+	 */
+	private renderExtraFiles(group: SettingGroup, folderEntryCount: number): void {
+		const extras = this.plugin.settings.extraFiles;
+		const present = new Set(this.plugin.vaultPaths());
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Additional calendar files")
+				.setDesc("Read-only .ics files from anywhere in the vault, on top of the calendar folder."),
+		);
+
+		for (const entry of extraEntries(extras, this.plugin.settings.calendars, folderEntryCount)) {
+			const missing = !present.has(entry.path);
+			group.addSetting((setting) => {
+				setting.setName(entry.name).setDesc(this.descWithMissing(entry.path, missing));
+				this.calendarControls(setting, entry);
+				setting.addExtraButton((button) =>
+					button
+						.setIcon("x")
+						.setTooltip("Stop reading this file")
+						.onClick(() => void this.removeExtraFile(entry.path)),
+				);
+			});
+		}
+
+		group.addSetting((setting) => {
+			setting.setClass("lam-setting-add");
+			this.pathPicker(setting, {
+				kind: "ics",
+				placeholder: "Add a calendar file or folder…",
+				clearOnPick: true,
+				onPick: (path) => this.addExtraFiles(path),
+			});
+		});
+	}
+
+	/**
+	 * Add `path` to the additional files: the file itself, or every `.ics` file
+	 * directly inside it when it is a folder. Nothing to add means nothing happens
+	 * beyond a notice, so an already-covered file never looks like it worked.
+	 */
+	private async addExtraFiles(path: string): Promise<void> {
+		const extras = this.plugin.settings.extraFiles;
+		const adding = filesForExtra(path, this.plugin.vaultPaths(), this.plugin.settings.calendarFolder, extras);
+		if (adding.length === 0) {
+			new Notice(`Lam: no new .ics file to add from “${path}”.`);
+			return;
+		}
+		this.plugin.settings.extraFiles = [...extras, ...adding];
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+		this.display();
+	}
+
+	private async removeExtraFile(path: string): Promise<void> {
+		this.plugin.settings.extraFiles = this.plugin.settings.extraFiles.filter((item) => item !== path);
+		await this.plugin.saveSettings();
+		await this.plugin.refreshCalendars();
+		this.display();
+	}
+
 	/* ---------------- Sources ---------------- */
 
 	/**
-	 * One card: the vault folder, then a row per .ics file it holds. Every row is
-	 * a plain Setting, so Obsidian lays the controls out itself — right on
-	 * desktop, stacked on mobile.
+	 * One card: the vault folder, a row per `.ics` file it holds, the additional
+	 * files chosen by hand, then Reset colours. Every row is a plain Setting, so
+	 * Obsidian lays the controls out itself — right on desktop, stacked on mobile.
+	 *
+	 * The folder is `pathPicker` (see it): typed with a fuzzy dropdown, or browsed,
+	 * and saved as it is typed. The page is rebuilt when the field is LEFT, not on
+	 * every keystroke, so typing does not lose the caret — and the calendar list
+	 * under it then follows the folder the user settled on.
 	 */
 	private renderSources(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Sources");
 		const folder = this.plugin.settings.calendarFolder;
-		const entries = calendarEntries(this.plugin.vaultPaths(), folder, this.plugin.settings.calendars);
+		const vaultPaths = this.plugin.vaultPaths();
+		const entries = calendarEntries(vaultPaths, folder, this.plugin.settings.calendars);
+		const missing = !hasFolder(vaultFolders(this.app), folder);
 
-		group.addSetting((setting) =>
-			setting
-				.setName("Calendar folder")
-				.setDesc(
+		group.addSetting((setting) => {
+			setting.setName("Calendar folder").setDesc(
+				this.descWithMissing(
 					entries.length === 0
-						? "Vault folder that holds the .ics files. It holds none yet."
-						: "Vault folder that holds the .ics files.",
-				)
-				.addText((text) =>
-					text
-						.setPlaceholder(DEFAULT_CALENDAR_FOLDER)
-						.setValue(folder)
-						.onChange(async (value) => {
-							const next = normalizeFolder(value) || DEFAULT_CALENDAR_FOLDER;
-							if (next === this.plugin.settings.calendarFolder) return;
-							this.plugin.settings.calendarFolder = next;
-							await this.plugin.saveSettings();
-							await this.plugin.refreshCalendars();
-							this.display();
-						}),
+						? "Vault folder holding the .ics files. It holds none yet."
+						: "Vault folder holding the .ics files.",
+					missing,
 				),
-		);
+			);
+			this.pathPicker(setting, {
+				kind: "folder",
+				value: folder,
+				placeholder: DEFAULT_CALENDAR_FOLDER,
+				onPick: (path) => this.setCalendarFolder(path),
+				commitOnLeave: true,
+				onLeave: () => this.display(),
+			});
+		});
 
 		for (const entry of entries) {
 			group.addSetting((setting) => this.calendarRow(setting, entry));
 		}
+
+		this.renderExtraFiles(group, entries.length);
 
 		group.addSetting((setting) =>
 			setting
@@ -181,7 +405,12 @@ export class LamSettingTab extends PluginSettingTab {
 				.setDesc("Hand the palette out again in file order.")
 				.addButton((button) =>
 					button.setButtonText("Reset").onClick(async () => {
-						const fresh = calendarEntries(this.plugin.vaultPaths(), folder, {});
+						// The additional files are calendars too, so they get the palette
+						// in the same pass.
+						const fresh = [
+							...calendarEntries(this.plugin.vaultPaths(), folder, {}),
+							...extraEntries(this.plugin.settings.extraFiles, {}, 0),
+						];
 						// Server calendars and the own one keep their own colours: only
 						// vault keys are reset.
 						const kept = nonVaultSettings(this.plugin.settings.calendars);
@@ -215,24 +444,29 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 
 		const fallback = ownFolder(this.plugin.settings.calendarFolder);
+		const chosen = this.plugin.settings.ownCalendarFolder;
 
-		group.addSetting((setting) =>
+		group.addSetting((setting) => {
 			setting
 				.setName("Own calendar folder")
-				.setDesc(`One file per event. Default: ${fallback}`)
-				.addText((text) =>
-					text
-						.setPlaceholder(fallback)
-						.setValue(this.plugin.settings.ownCalendarFolder)
-						.onChange(async (value) => {
-							const next = normalizeFolder(value);
-							if (next === this.plugin.settings.ownCalendarFolder) return;
-							this.plugin.settings.ownCalendarFolder = next;
-							await this.plugin.saveSettings();
-							await this.plugin.refreshCalendars();
-						}),
-				),
-		);
+				.setDesc(
+					`One file per event. Default: ${fallback}; created when the first event is saved there.`,
+				);
+			this.pathPicker(setting, {
+				kind: "folder",
+				value: chosen,
+				placeholder: fallback,
+				onPick: (path) => this.setOwnFolder(path),
+				commitOnLeave: true,
+			});
+			setting.addExtraButton((button) =>
+				button
+					.setIcon("rotate-ccw")
+					.setTooltip("Back to the default")
+					.setDisabled(chosen === "")
+					.onClick(() => void this.setOwnFolder("").then(() => this.display())),
+			);
+		});
 
 		const own = this.ownCalendar();
 		group.addSetting((setting) =>
@@ -350,7 +584,11 @@ export class LamSettingTab extends PluginSettingTab {
 	/** One vault .ics file: its colour and its show/hide toggle on one row. */
 	private calendarRow(setting: Setting, entry: CalendarEntry): void {
 		setting.setName(entry.name).setDesc(entry.path);
+		this.calendarControls(setting, entry);
+	}
 
+	/** The colour picker and show toggle every vault calendar row carries. */
+	private calendarControls(setting: Setting, entry: CalendarEntry): void {
 		setting.addColorPicker((picker) =>
 			picker.setValue(entry.color).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[entry.path];
@@ -755,31 +993,78 @@ export class LamSettingTab extends PluginSettingTab {
 				),
 		);
 
+		this.renderExcludedFolders(group);
+	}
+
+	/**
+	 * Excluded folders as a native list: one row per folder with its path as the
+	 * name and an "×" to drop it, and under the list a `pathPicker` row that adds
+	 * one — typed with the folder dropdown, or browsed. A folder that exists in the
+	 * vault is added as it is; the field clears afterwards.
+	 *
+	 * The stored value is still a plain array of vault paths
+	 * (`settings.excludedFolders`), so data.json does not change shape and a list
+	 * written by an earlier version keeps working.
+	 */
+	private renderExcludedFolders(group: SettingGroup): void {
+		const excluded = this.plugin.settings.excludedFolders;
+
 		group.addSetting((setting) =>
 			setting
 				.setName("Excluded folders")
-				.setDesc("One folder per line. Tasks in these folders are ignored.")
-				// A stacked row: the name and its description above, the textarea full
-				// width underneath, like the other multi-line controls in settings.
-				// Added to this one setting with `setClass`, so `.setting-item` itself
-				// is untouched everywhere else.
-				.setClass("lam-setting-wide")
-				.addTextArea((area) => {
-					area.setPlaceholder("templates\narchive/old");
-					area.setValue(this.plugin.settings.excludedFolders.join("\n"));
-					// About four lines, and the user can drag it taller.
-					area.inputEl.rows = 4;
-					area.onChange(async (value) => {
-						this.plugin.settings.excludedFolders = value
-							.split("\n")
-							.map((line) => line.trim().replace(/^\/+|\/+$/g, ""))
-							.filter((line) => line !== "");
-						await this.plugin.saveSettings();
-						await this.plugin.rebuildTasksNow();
-						this.plugin.renderViews();
-					});
-				}),
+				.setDesc(
+					excluded.length === 0
+						? "Tasks in these folders are ignored. None excluded yet."
+						: "Tasks in these folders are ignored.",
+				),
 		);
+
+		for (const folder of excluded) {
+			group.addSetting((setting) =>
+				setting.setName(folder).addExtraButton((button) =>
+					button
+						.setIcon("x")
+						.setTooltip("Stop excluding this folder")
+						.onClick(() => void this.removeExcluded(folder)),
+				),
+			);
+		}
+
+		group.addSetting((setting) => {
+			setting.setClass("lam-setting-add");
+			this.pathPicker(setting, {
+				kind: "folder",
+				placeholder: "Add a folder…",
+				clearOnPick: true,
+				onPick: (path) => this.addExcluded(path),
+			});
+		});
+	}
+
+	/**
+	 * Exclude one folder. Only a folder the vault has is taken — a mistyped path
+	 * would exclude nothing and clutter the list — and a folder already excluded
+	 * is left as the entry it is.
+	 */
+	private async addExcluded(folder: string): Promise<void> {
+		if (!hasFolder(vaultFolders(this.app), folder)) {
+			new Notice(`Lam: there is no folder “${folder}” in the vault.`);
+			return;
+		}
+		await this.saveExcluded(addExcludedFolder(this.plugin.settings.excludedFolders, folder));
+	}
+
+	private async removeExcluded(folder: string): Promise<void> {
+		await this.saveExcluded(removeExcludedFolder(this.plugin.settings.excludedFolders, folder));
+	}
+
+	/** Save the excluded list, re-read the vault's tasks with it, and redraw the page. */
+	private async saveExcluded(list: string[]): Promise<void> {
+		this.plugin.settings.excludedFolders = list;
+		await this.plugin.saveSettings();
+		await this.plugin.rebuildTasksNow();
+		this.plugin.renderViews();
+		this.display();
 	}
 
 	/**

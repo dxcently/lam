@@ -5,7 +5,10 @@
  *   - events from the `.ics` files in the calendar folder: one file is one
  *     calendar, read with the vault adapter (so non-Markdown files work on
  *     mobile) and re-parsed only when its mtime moves. This is the default
- *     source and the only one that exists until a server is added;
+ *     source and the only one that exists until a server is added. Since 0.6.3
+ *     an additional `.ics` file from anywhere in the vault can be read as one
+ *     more read-only calendar (`settings.extraFiles`): same mtime check, same
+ *     parser, same watcher, same de-duplication — only the folder rule differs;
  *   - OPTIONALLY, events from CalDAV servers, fetched with Obsidian's
  *     `requestUrl` and cached per calendar in plugin data. With no server
  *     configured there is no client, no timer and no request at all;
@@ -98,6 +101,7 @@ import {
 	calendarEntries,
 	calendarName,
 	CALENDAR_POLL_MS,
+	extraEntries,
 	isCalendarFile,
 	listIcsFiles,
 	paletteColor,
@@ -415,6 +419,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			overdueOnToday: stored.overdueOnToday !== false,
 			excludedFolders: Array.isArray(stored.excludedFolders)
 				? stored.excludedFolders.filter((value): value is string => typeof value === "string")
+				: [],
+			extraFiles: Array.isArray(stored.extraFiles)
+				? stored.extraFiles.filter((value): value is string => typeof value === "string")
 				: [],
 		};
 	}
@@ -884,13 +891,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	/* ---------------- calendar files ---------------- */
 
 	/**
-	 * Bring the in-memory calendars in step with the folder: files that are gone
-	 * are dropped, files whose mtime moved are re-read and re-parsed, and new
-	 * files are picked up. With `force`, every file is re-read even when its
-	 * mtime looks unchanged.
+	 * Bring the in-memory calendars in step with the folder AND the additional
+	 * `.ics` files chosen by hand: files that are gone are dropped, files whose
+	 * mtime moved are re-read and re-parsed, and new files are picked up. With
+	 * `force`, every file is re-read even when its mtime looks unchanged.
 	 */
 	async syncCalendars(force: boolean): Promise<void> {
-		const paths = listIcsFiles(this.vaultPaths(), this.settings.calendarFolder);
+		const vaultPaths = this.vaultPaths();
+		const paths = this.readableCalendarPaths(vaultPaths);
 		// The own folder is watched exactly like the read-only files: vault events
 		// plus the mtime poll, so an event another device wrote shows up here too.
 		const ownPaths = await this.listOwnPaths();
@@ -938,8 +946,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			dirty = true;
 		}
 
+		// The additional files are calendars like the folder's: same entries, same
+		// colour bookkeeping, continuing the folder's palette.
+		const folderEntries = calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars);
 		const nextSettings = reconcileCalendarSettings(
-			calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars),
+			[
+				...folderEntries,
+				...extraEntries(this.settings.extraFiles, this.settings.calendars, folderEntries.length),
+			],
 			this.settings.calendars,
 			// Server calendars are keyed `caldav:…` and the own one `own`: neither is
 			// this function's business, so both are carried over untouched.
@@ -954,6 +968,27 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		if (dirty) await this.saveData(this.settings);
 		this.invalidateEvents();
 		this.renderViews();
+	}
+
+	/**
+	 * Every `.ics` path Lam reads right now: the files directly in the calendar
+	 * folder, plus the additional files chosen by hand that still exist. A chosen
+	 * file that is gone is left out — its settings row says "(missing)" and its
+	 * events stop being served, rather than lingering in memory.
+	 */
+	private readableCalendarPaths(vaultPaths: readonly string[]): string[] {
+		const present = new Set(vaultPaths);
+		const paths = listIcsFiles(vaultPaths, this.settings.calendarFolder);
+		for (const path of this.settings.extraFiles) {
+			if (!present.has(path) || paths.includes(path)) continue;
+			paths.push(path);
+		}
+		return paths;
+	}
+
+	/** True when `path` is one of the additional `.ics` files chosen by hand. */
+	private isExtraCalendar(path: string): boolean {
+		return this.settings.extraFiles.includes(path);
 	}
 
 	/**
@@ -1080,7 +1115,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	}
 
 	private handleVaultChange(file: TAbstractFile): void {
-		const calendar = isCalendarFile(file.path, this.settings.calendarFolder);
+		const calendar =
+			isCalendarFile(file.path, this.settings.calendarFolder) || this.isExtraCalendar(file.path);
 		const own = isOwnEventFile(file.path, this.ownFolderPath());
 		if (!calendar && !own) return;
 		this.scheduleCalendarSync();
@@ -1097,7 +1133,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 */
 	private handleRename(file: TAbstractFile, oldPath: string): void {
 		const calendar =
-			isCalendarFile(oldPath, this.settings.calendarFolder) || isCalendarFile(file.path, this.settings.calendarFolder);
+			isCalendarFile(oldPath, this.settings.calendarFolder) ||
+			isCalendarFile(file.path, this.settings.calendarFolder) ||
+			this.isExtraCalendar(oldPath) ||
+			this.isExtraCalendar(file.path);
 		const own =
 			isOwnEventFile(oldPath, this.ownFolderPath()) || isOwnEventFile(file.path, this.ownFolderPath());
 		if (calendar || own) {

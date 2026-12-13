@@ -51,7 +51,10 @@ One file per calendar. The name of the file is the name of the calendar, so
 files directly in the calendar folder count.
 
 The default folder is `02 ◇ BALTHASAR/Calendar`; point the setting anywhere else
-if your exporter writes elsewhere.
+if your exporter writes elsewhere. A file that lives somewhere else can still be
+read: *Settings → Lam → Sources → Additional calendar files* takes an `.ics` file
+from anywhere in the vault, or a folder (which adds every `.ics` file directly
+inside it).
 
 ```bash
 # an example of the server side, run by cron — NOT by Obsidian
@@ -68,7 +71,8 @@ Google Calendar's secret address, `khal`, or a script of your own.
 Settings is four groups, each one card with a row per setting:
 
 - **Sources** — the vault folder, then one row per `.ics` file it holds (name,
-  path, colour, show/hide), then **Reset colours**.
+  path, colour, show/hide), then the additional calendar files chosen from
+  elsewhere in the vault, then **Reset colours**.
 - **Own calendar** — the one calendar Lam writes: its folder, its row in the
   list, and the optional publish target. See
   [The own calendar](#the-own-calendar).
@@ -78,17 +82,24 @@ Settings is four groups, each one card with a row per setting:
 
 | Setting | What it does |
 | --- | --- |
-| Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`). Every `.ics` file directly in it is one calendar, named after the file; Lam never edits them and makes no network requests for them. |
+| Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`). Every `.ics` file directly in it is one calendar, named after the file; Lam never edits them and makes no network requests for them. Type the path (a fuzzy dropdown of the vault's folders completes it, whole-path, showing full paths) or press **Browse**. A folder that is not in the vault is marked *(missing)* and nothing is read from it. |
 | *(one row per file)* | Each `.ics` file found, with its colour and a show/hide toggle. New files get the next colour from a small palette. |
-| Reset colours | Hand the palette out again in file order. Server calendars and the own calendar keep their own colours. |
-| Own calendar folder | Where Lam's own events live, one file per event (default `<Calendar folder>/lam`). |
+| Additional calendar files | Read-only `.ics` files from **anywhere** in the vault, on top of the folder's: one row each (name, path, colour, show/hide, **×**), and a field under the list that takes an `.ics` file — or a **folder**, which adds every `.ics` file directly inside it. Files already read (in the calendar folder, or already listed) are skipped. They are watched, parsed and de-duplicated exactly like the folder's; one whose file is gone shows *(missing)* and is skipped. |
+| Reset colours | Hand the palette out again in file order, additional files included. Server calendars and the own calendar keep their own colours. |
+| Own calendar folder | Where Lam's own events live, one file per event (default `<Calendar folder>/lam`). Type it or **Browse** for it; **Reset** goes back to the default. The folder is created when the first event is saved into it, so it does not have to exist yet. |
 | Lam | The own calendar's colour and show/hide toggle, like any other calendar's. |
 | Publish to / Calendar | Optional one-way mirror of the own calendar to one CalDAV collection. **None** (the default) means nothing is ever sent. |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
-| Excluded folders | One folder per line; tasks in them are ignored |
+| Excluded folders | Tasks in these folders are ignored. One row per folder — its path, with **×** to drop it — and a field under the list that takes an existing folder (typed with the same fuzzy dropdown, or **Browse**); it clears after adding. |
+
+Every path setting above offers the same two ways to answer it — type it, with a
+fuzzy dropdown of the vault matched against the whole path, or press **Browse**
+for Obsidian's own picker — and the value is saved either way. A folder or file
+that is no longer in the vault is still shown with a faint *(missing)* rather
+than silently replaced.
 
 Open the pane from the ribbon calendar icon or the *Open calendar view* command.
 
@@ -195,10 +206,15 @@ subfolder is Lam's own.
   start until you set it yourself), **Location**, **Notes** (written as the
   event's `DESCRIPTION`) and **Linked notes**. A new event starts on Lam's
   own calendar; pick another calendar in the form to put it there instead.
-  Every control sits full width under its own label, on the same left and right
-  edges: the date and time pickers share one box (date growing, time ~40% of the
-  row) and **Notes** is a full-width textarea about five lines tall that you can
-  drag taller.
+- Every text-like control — Title, the native date and time pickers, Location
+  and the Notes textarea — is one and the same field, styled by the theme the way
+  Obsidian's own settings fields are: the form-field background, a hairline
+  border, a small corner and the accent border on focus. The wide ones sit full
+  width under their own label on the same left and right edges; Start and End put
+  the date and the time side by side (date three fifths, time two) at equal
+  height; the **All day** toggle stays a small control on the right of its own
+  row. **Notes** is full width, about five lines tall, and you can drag it
+  taller.
 - Tapping an own event gives **Edit** and **Delete** (Delete asks for
   confirmation) in its details. A read-only event keeps the plain *Read-only*
   line.
@@ -551,7 +567,8 @@ npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, fol
                  #         write requests (If-None-Match / If-Match) and 412 handling,
                  #         editing a fetched resource (VTIMEZONE/VALARM kept, SEQUENCE
                  #         bumped), cross-source de-duplication, day buckets, own-event
-                 #         files (round-trip, all-day, linked notes), publish diff
+                 #         files (round-trip, all-day, linked notes), publish diff,
+                 #         the additional-file rules and the excluded-folders list
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into
