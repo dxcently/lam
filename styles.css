@@ -2711,6 +2711,60 @@ textarea.lam-input {
 	min-width: 0;
 }
 
+/* ---------------- settings: a list row that keeps its controls ---------------- */
+
+/*
+ * Obsidian's phone layout stacks a Setting (`flex-direction: column`), which is
+ * right for a wide control — a text field, the add row's picker, a dropdown —
+ * and wrong for a LIST row whose control is a few small buttons: a
+ * "Calendar sources" row put its "×" on a line of its own, under the path and
+ * left-aligned (0.6.18).
+ *
+ * `lam-inline-row` is the one class those rows carry — the calendar source rows
+ * (icon + path + ×), the excluded-folder rows (path + ×) and the per-calendar
+ * rows (name + colour + toggle [+ the deadlines switch]). Everything here is
+ * scoped to Lam's own settings container, `.lam-settings`, so no core setting is
+ * touched, and the rules are three classes deep to outrank the phone layout.
+ */
+.lam-settings .setting-item.lam-inline-row {
+	flex-direction: row;
+	align-items: center;
+	flex-wrap: nowrap;
+}
+
+/* The label takes whatever the controls leave, and ellipsises rather than
+   pushing them off the row; the whole value is the element's `title`. */
+.lam-settings .lam-inline-row .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lam-settings .lam-inline-row .setting-item-name,
+.lam-settings .lam-inline-row .setting-item-description {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* The controls keep their natural width, right-aligned and vertically centred,
+   and never wrap under the label. */
+.lam-settings .lam-inline-row .setting-item-control {
+	flex: 0 0 auto;
+	flex-wrap: nowrap;
+	justify-content: flex-end;
+	width: auto;
+	margin: 0;
+}
+
+/* A "×" is a tap target, not a 16px glyph: at least 32px square either way. It
+   stays Obsidian's own `clickable-icon`, only its box grows. */
+.lam-settings .lam-inline-row .setting-item-control .clickable-icon {
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	min-height: 32px;
+}
+
 /* ---------------- settings: the read-only tag ---------------- */
 
 /*
