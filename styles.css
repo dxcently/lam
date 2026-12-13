@@ -624,15 +624,37 @@
 }
 
 /* A day's marks: 5px round DOTS for events, 5px round RINGS for tasks, small and
-   close together, at most three of them (see MAX_DAY_MARKS). Round again since
-   0.6.13 (0.6.10 had made them squares), and a task's ring is 5px overall, its
-   1px border included. */
+   close together, ONE row of them — up to six in a compact cell, three in the
+   Year grid and the narrow Week strip (see `marks.ts`, `MARK_SLOTS` /
+   `SMALL_MARK_SLOTS`). Round again since 0.6.13 (0.6.10 had made them squares),
+   and a task's ring is 5px overall, its 1px border included.
+
+   The row never wraps (0.6.15): a second line would make one cell taller than
+   its neighbours. A day holding more than the cell's slots draws five marks and
+   the faint `+` below instead. */
 .lam-dots {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
+	align-items: center;
 	align-content: flex-start;
 	gap: 2px;
 	min-height: 5px;
+}
+
+/* Six 5px marks and the 2px between them need 40px. A compact cell narrower
+   than that inside its own padding — the sidebar on a small pane — keeps the row
+   by tightening the gap to 1px (35px) rather than dropping a mark or wrapping;
+   the marks themselves are never shrunk. The two numbers are `markRowWidth()`'s:
+   40px at `MARK_GAP`, 35px at `MARK_GAP_TIGHT`. */
+.lam-cell {
+	container-type: inline-size;
+	container-name: lam-day;
+}
+
+@container lam-day (max-width: 40px) {
+	.lam-dots {
+		gap: 1px;
+	}
 }
 
 .lam-dot {
@@ -641,6 +663,16 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* The last place in a full row, when the day holds more than the cell drew
+   (0.6.15): a small, faint `+`. Not a mark — no size of its own, no colour of a
+   calendar — so it reads as "there is more", not as one more item. */
+.lam-mark-more {
+	flex: 0 0 auto;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	line-height: 1;
 }
 
 /* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show

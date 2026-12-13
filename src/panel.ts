@@ -85,6 +85,7 @@ import { calendarFilterButton } from "./filterMenu";
 import { focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
+import { MARK_SLOTS, SMALL_MARK_SLOTS } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { ownFolderFrom, parseOwnEvent } from "./own";
@@ -96,7 +97,6 @@ import {
 	GoToDateModal,
 	HeaderSearch,
 	LamViewBase,
-	MAX_DAY_MARKS,
 	VIEW_TYPE_LAM_PANEL,
 	clickable,
 	el,
@@ -820,12 +820,16 @@ export class LamPanelView extends LamViewBase {
 		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
+			// A phone's month cell: one row of up to six marks under the number, and a
+			// day with more items shows five and a small `+` (0.6.15 — five and a `+`
+			// is what a 5px row of marks has room for).
 			renderDayMarks(
 				cell,
 				[...slice.allDay, ...slice.timed],
 				slice.tasks,
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
+				MARK_SLOTS,
 			);
 			return;
 		}
@@ -942,9 +946,12 @@ export class LamPanelView extends LamViewBase {
 		const slice = daySlice(day, events, tasks);
 		const dots = el(cell, "span", "lam-mini-marks");
 		if (slice.tasks.length > 0) dots.style.setProperty("--lam-cal-color", this.tasksColor());
+		// The Year grid keeps the three marks it has had since 0.6.13 (0.6.15 leaves
+		// it alone): twelve mini-months in one pane have room for no more, and its
+		// cells never grow a `+`.
 		let shown = 0;
 		for (const event of [...slice.allDay, ...slice.timed]) {
-			if (shown >= MAX_DAY_MARKS) break;
+			if (shown >= SMALL_MARK_SLOTS) break;
 			const dot = el(dots, "span", "lam-mini-dot");
 			dot.style.backgroundColor = event.color;
 			// A done event keeps its dot in the year grid, faded (0.6.13): a month
@@ -953,7 +960,7 @@ export class LamPanelView extends LamViewBase {
 			shown++;
 		}
 		for (const instance of slice.tasks) {
-			if (shown >= MAX_DAY_MARKS) break;
+			if (shown >= SMALL_MARK_SLOTS) break;
 			el(dots, "span", "lam-mini-ring").toggleClass("is-done", isDone(instance.task));
 			shown++;
 		}
@@ -1319,12 +1326,15 @@ export class LamPanelView extends LamViewBase {
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
 			const slice = daySlice(day, events, tasks);
+			// The narrow week strip keeps its three marks (0.6.13): seven day columns
+			// across a phone have no room for a row of six (0.6.15 leaves it alone).
 			renderDayMarks(
 				cell,
 				slice.allDay,
 				slice.tasks,
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
+				SMALL_MARK_SLOTS,
 			);
 		}
 

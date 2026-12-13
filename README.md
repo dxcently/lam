@@ -396,13 +396,20 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
 - `‹ ›` step one month at a time; the **Today** icon — lucide's `calendar-1`, a
   calendar with a `1` on it (0.6.10; plain `calendar` if the running Obsidian
   does not ship that icon) — jumps back to today.
-- A day shows at most three small marks under its number: a round coloured dot
-  per event (in its calendar's colour) and a round ring per task, 5px each
-  (round again in 0.6.13; 0.6.10 had squared them) — or the same two as SQUARES
-  with **Marker style** set to Squares (0.6.14). Nothing else is drawn — no
-  fills, no `+N`. The day number is centred over those marks, so a single digit
-  sits exactly above them, and a day of the previous or next month is faint
-  enough to read as spill-over: `--text-faint` at 45% opacity, marks included.
+- A day shows up to **six** small marks in ONE row under its number (0.6.15; three
+  was the cap before): a round coloured dot per event (in its calendar's colour)
+  and a round ring per task, 5px each (round again in 0.6.13; 0.6.10 had squared
+  them) — or the same two as SQUARES with **Marker style** set to Squares
+  (0.6.14). Events come first, in the order the day lists them, then the task
+  rings; nothing else is drawn — no fills, no `+N`. A day holding more than six
+  draws **five marks and a small faint `+`** in the sixth place, because a second
+  row would make that cell taller than its neighbours. The six marks and the 2px
+  between them need 40px: a cell narrower than that inside its own padding (the
+  sidebar on a small pane) tightens the gap to 1px (35px) rather than dropping a
+  mark, so the row is always one row. The day number is centred over those marks,
+  so a single digit sits exactly above them, and a day of the previous or next
+  month is faint enough to read as spill-over: `--text-faint` at 45% opacity,
+  marks included.
 - With **Show week numbers** on, a narrow leading column carries each row's week
   number (0.6.14) — faint, tabular, and not a target.
 - Today is its day number in `--text-accent`, bold. The selected day is a 1px
@@ -427,9 +434,11 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
 - **Year** — all twelve months of the year in one view as small grids (4
   columns wide, 3 on a narrow pane), with a 5px round dot (or a task's ring) on
   every day that has something, under a day number centred in its cell (0.6.10),
-  and the same faint spill-over days each mini-month draws (0.6.13). These
-  mini-months never take the week-number column of 0.6.14: another column of tiny
-  numbers would be far too dense.
+  and the same faint spill-over days each mini-month draws (0.6.13). A year cell
+  keeps **three** marks and no `+`: twelve mini-months in one pane have no room
+  for more, which is why 0.6.15's six-mark row is Month and the sidebar only.
+  These mini-months never take the week-number column of 0.6.14: another column
+  of tiny numbers would be far too dense.
   Tapping a day opens **Day** for it; tapping a month's name opens that month.
   `‹ ›` change the year.
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
@@ -438,8 +447,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
   down the pane — and a cell shows round dots for events and round rings for
-  tasks under the day number (or squares, per **Marker style**), which is centred
-  so it sits exactly above them. With **Show week numbers** on, a narrow leading
+  tasks under the day number (or squares, per **Marker style**) — up to six in
+  one row, with five and a faint `+` when the day holds more (0.6.15) — which is
+  centred so it sits exactly above them. With **Show week numbers** on, a narrow leading
   column carries each row's week number (0.6.14). The grid and the selected day's
   agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by

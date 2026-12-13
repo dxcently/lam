@@ -66,6 +66,7 @@ import {
 	type WhenLabel,
 } from "./agenda";
 import { hideDoneEvents } from "./done";
+import { MARK_SLOTS, dayMarkPlan } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
@@ -1147,8 +1148,13 @@ export function renderDayChips(
 /**
  * A day's marks under its number: round dots for events (filled, in the
  * calendar's colour) and round rings for tasks (0.6.13 — 0.6.10 had made both
- * square). At most `MAX_DAY_MARKS` of them — past three the cell says nothing more
- * rather than growing a `+N` line.
+ * square). One row of at most `slots` of them, and the plan for what to draw is
+ * the pure `dayMarkPlan` in `marks.ts` (0.6.15).
+ *
+ * `slots` is the cell's room: `MARK_SLOTS` (six) in the sidebar's mini-month and
+ * the narrow Month grid, `SMALL_MARK_SLOTS` (three, unchanged) in the narrow
+ * Week strip. A day with more items than that draws one mark fewer and a small
+ * faint `+` in the last place instead of growing a second row.
  *
  * `tasksColor` is the Tasks calendar's own colour (0.6.12): a task's ring is an
  * outline in it, exactly as an event's dot is a fill in its calendar's, so the two
@@ -1158,30 +1164,27 @@ export function renderDayChips(
  * lying about the month (0.6.13) — but is drawn at 35% opacity, whatever "Show
  * done items" says. `done` answers whether one occurrence is marked.
  */
-export const MAX_DAY_MARKS = 3;
-
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 	tasksColor: string,
 	done?: (event: CalendarEvent) => boolean,
+	slots: number = MARK_SLOTS,
 ): void {
+	const plan = dayMarkPlan(events.length, tasks.length, slots);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
-	let shown = 0;
-	for (const event of events) {
-		if (shown >= MAX_DAY_MARKS) return;
+	for (const event of events.slice(0, plan.events)) {
 		const dot = el(dots, "span", "lam-dot");
 		dot.style.backgroundColor = event.color;
 		dot.toggleClass("is-done", done?.(event) === true);
-		shown++;
 	}
-	for (const instance of tasks) {
-		if (shown >= MAX_DAY_MARKS) return;
+	for (const instance of tasks.slice(0, plan.tasks)) {
 		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
-		shown++;
 	}
+	// The day holds more than the cell drew: the last place says so, quietly.
+	if (plan.more) el(dots, "span", "lam-mark-more", "+");
 }
 
 /* ------------------------------------------------------------------ */
