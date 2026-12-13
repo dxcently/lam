@@ -124,6 +124,48 @@ const COMPACT_COLUMNS = 2;
 /** A horizontal drag shorter than this does not count as a swipe. */
 const SWIPE_MIN = 40;
 
+/** The gap between two event blocks, and from a block to its neighbours (px). */
+const SEGMENT_GAP = 1;
+/** The shortest a timed block can be and still hold a readable title (px). */
+const SEGMENT_MIN_HEIGHT = 20;
+/** The height at which a block can carry its second line — time and location. */
+const SEGMENT_META_HEIGHT = 36;
+/** A block whose narrow-column minimum keeps one line of small text readable. */
+const COMPACT_MIN_HEIGHT = 16;
+/** Half an hour or less: the title alone, on one centred line. */
+const SHORT_MINUTES = 30;
+
+/**
+ * An hour label in the gutter. The text sits in its own span, half a line above
+ * its own hour line (`translateY(-50%)` in styles.css), which is why the grid
+ * carries a little top padding: the first label must not be cut off.
+ */
+function hourLabel(parent: HTMLElement, cls: string, hour: number): void {
+	const cell = el(parent, "div", cls);
+	el(cell, "span", "lam-hour-text", `${pad2(hour)}:00`);
+}
+
+/** `HH:MM – HH:MM` for a timed event; `""` when it has no times. */
+function eventTimeRange(event: CalendarEvent): string {
+	const start = formatTime(event.start);
+	const end = formatTime(event.end);
+	if (start === "" || end === "") return "";
+	return `${start} – ${end}`;
+}
+
+/** A block's second line: `HH:MM – HH:MM · location`. */
+function eventTimeMeta(event: CalendarEvent): string {
+	const range = eventTimeRange(event);
+	if (range === "") return event.location;
+	return event.location === "" ? range : `${range} · ${event.location}`;
+}
+
+/** What a block shows on hover: the whole time range, then the title. */
+function eventTooltip(event: CalendarEvent): string {
+	const range = eventTimeRange(event);
+	return range === "" ? event.title : `${range} ${event.title}`;
+}
+
 /**
  * What a filtered panel returns for tasks: nothing. A shared empty map, so the
  * render path never builds one per call.
@@ -786,6 +828,8 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const head = el(heads, "div", "lam-tg-head");
 			head.toggleClass("is-today", day === todayYmd());
+			// The focus date keeps a subtle accent underline — never a box (0.6.5).
+			head.toggleClass("is-selected", day === this.focus);
 			el(head, "span", "lam-wd", dayLabel(day).slice(0, 3));
 			el(head, "span", "lam-dn", String(Number(day.slice(8, 10))));
 		}
@@ -802,7 +846,7 @@ export class LamPanelView extends LamViewBase {
 		// Row 3: the hours. The gutter pins left while the days scroll sideways.
 		const grid = el(inner, "div", "lam-tg-grid");
 		const gutter = el(grid, "div", "lam-tg-hours");
-		for (let hour = 0; hour < 24; hour++) el(gutter, "div", "lam-hour", `${pad2(hour)}:00`);
+		for (let hour = 0; hour < 24; hour++) hourLabel(gutter, "lam-hour", hour);
 
 		const cols = el(grid, "div", "lam-tg-cols");
 		for (const day of days) {
@@ -841,12 +885,13 @@ export class LamPanelView extends LamViewBase {
 	): void {
 		const slice = daySlice(day, events, tasks);
 		for (const event of slice.allDay) {
-			const chip = clickable(column, "div", "lam-chip", (evt) => {
+			// The same colour block as a timed event: a soft tint of the calendar's
+			// colour, a solid bar on the left, one ellipsised line (0.6.5).
+			const chip = clickable(column, "div", "lam-chip lam-strip-chip", (evt) => {
 				evt.stopPropagation();
 				showEventModal(this.host, event);
 			});
-			const bar = el(chip, "span", "lam-chip-bar");
-			bar.style.backgroundColor = event.color;
+			chip.style.setProperty("--lam-cal-color", event.color);
 			el(chip, "span", "lam-chip-title", event.title);
 		}
 		for (const instance of slice.tasks) {
@@ -872,24 +917,40 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
-	/** One timed event, placed and sized from its start/end on this day. */
+	/**
+	 * One timed event, placed and sized from its start/end on this day — a colour
+	 * BLOCK since 0.6.5: a soft tint of the calendar's colour, a solid 3px bar on
+	 * its left, a semibold title and (when the block is tall enough) the time
+	 * range and location under it. Overlapping events share the column and keep a
+	 * 2px gap between them; every block leaves 1px under it, so two neighbours
+	 * never touch.
+	 *
+	 * `is-short` (30 minutes or less) keeps the title alone on one line, centred,
+	 * because a second line would not fit and the title is the point.
+	 */
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
+		const minutes = Math.max(1, segment.end - segment.start);
 		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
+		const height = Math.max(SEGMENT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const width = 100 / segment.columns;
 		const block = clickable(column, "div", "lam-segment", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		block.style.setProperty("--lam-cal-color", segment.event.color);
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;
-		block.style.left = `calc(${segment.column * width}% + 1px)`;
-		block.style.width = `calc(${width}% - 3px)`;
-		block.style.borderLeftColor = segment.event.color;
+		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
+		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 
-		const time = el(block, "span", "lam-segment-time", formatTime(segment.event.start));
-		if (segment.continuesBefore) time.setText("↦");
 		el(block, "span", "lam-segment-title", segment.event.title);
+		// The second line only earns its space when the block can show it whole.
+		if (minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT) {
+			const meta = eventTimeMeta(segment.event);
+			el(block, "span", "lam-segment-meta", segment.continuesBefore ? `↦ ${meta}` : meta);
+		}
+		block.title = eventTooltip(segment.event);
 	}
 
 	/* ---------------- week / day on a narrow pane: the whole week fits ---------------- */
@@ -951,7 +1012,7 @@ export class LamPanelView extends LamViewBase {
 		// Row 3: the hours, one gutter of labels beside one column per day.
 		const grid = el(inner, "div", "lam-cw-grid");
 		const gutter = el(grid, "div", "lam-cw-hours");
-		for (let hour = 0; hour < 24; hour++) el(gutter, "div", "lam-cw-hour", `${pad2(hour)}:00`);
+		for (let hour = 0; hour < 24; hour++) hourLabel(gutter, "lam-cw-hour", hour);
 		for (const day of days) {
 			const column = el(grid, "div", "lam-cw-col");
 			column.toggleClass("is-today", day === todayYmd());
@@ -1010,21 +1071,26 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
-	/** One timed event: a calendar-colour bar, its title, nothing else. */
+	/**
+	 * One timed event in a narrow column: the same colour block as the wide grid,
+	 * one size down — the tint, the solid left bar, and the title alone on one
+	 * line in `--font-ui-smaller`, because a seven-day column has no width for a
+	 * time range. The full time and location are in the block's tooltip.
+	 */
 	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+		const minutes = Math.max(1, segment.end - segment.start);
 		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
+		const height = Math.max(COMPACT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const block = clickable(column, "div", "lam-cw-event", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		block.style.setProperty("--lam-cal-color", segment.event.color);
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;
-		block.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
-		block.style.width = `calc(${100 / slots}% - 2px)`;
-		block.style.borderLeftColor = segment.event.color;
-		const time = formatTime(segment.event.start);
-		block.title = time === "" ? segment.event.title : `${time} ${segment.event.title}`;
+		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
+		block.title = eventTooltip(segment.event);
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 
@@ -1043,9 +1109,9 @@ export class LamPanelView extends LamViewBase {
 		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
 		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
 		more.style.top = `${(start / 60) * HOUR_HEIGHT}px`;
-		more.style.height = `${Math.max(16, ((end - start) / 60) * HOUR_HEIGHT)}px`;
-		more.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
-		more.style.width = `calc(${100 / slots}% - 2px)`;
+		more.style.height = `${Math.max(COMPACT_MIN_HEIGHT, ((end - start) / 60) * HOUR_HEIGHT - SEGMENT_GAP)}px`;
+		more.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
+		more.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		more.setAttribute("aria-hidden", "true");
 	}
 

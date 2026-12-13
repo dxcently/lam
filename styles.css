@@ -455,10 +455,9 @@
 .lam-mode:focus-visible,
 .lam-mini-day:focus-visible,
 .lam-year-title:focus-visible,
-.lam-segment:focus-visible,
 .lam-cw-day:focus-visible,
 .lam-cw-strip-cell:focus-visible,
-.lam-cw-event:focus-visible,
+.lam-range:focus-visible,
 .lam-upcoming-day-label:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
@@ -706,6 +705,14 @@
 	display: flex;
 }
 
+/* Room above 00:00 for the first hour label, which is centred on its line and
+   so reaches up half a line-height above the grid. Both rows are children of
+   this box, so the padding shifts the gutter and the day columns together and
+   an hour line still meets its label. */
+.lam-tg-grid {
+	padding-top: var(--size-4-3);
+}
+
 .lam-tg-strip {
 	background: var(--background-primary);
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -779,10 +786,16 @@
 	font-weight: var(--font-bold);
 }
 
+/* The focus date in Week/Day keeps a subtle accent hairline UNDER its number —
+   never an outlined box around the day (0.6.5). */
+.lam-tg-head.is-selected {
+	box-shadow: inset 0 -1px 0 var(--interactive-accent);
+}
+
 .lam-strip-col {
 	display: flex;
 	flex-direction: column;
-	gap: 0;
+	gap: 2px;
 	max-height: 30vh;
 	padding: var(--size-4-1);
 	overflow-y: auto;
@@ -817,15 +830,53 @@
 	text-decoration: underline;
 }
 
-/* The hour gutter stays put while the day columns scroll sideways. */
+/* An all-day event in the Week/Day strip is the same colour block as a timed
+   one: the calendar's tint, its solid bar on the left, one line, ellipsised.
+   Placed after `.lam-chip`, which it overrides, so a chip outside a strip keeps
+   the flat bar-and-text look the month cells and Upcoming use. */
+.lam-strip-chip {
+	align-items: center;
+	gap: 0;
+	padding: var(--size-2-2) var(--size-4-2);
+	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
+	border-radius: var(--radius-s);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
+	color: var(--text-normal);
+	line-height: 1.3;
+}
+
+.lam-strip-chip:hover {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+	color: var(--text-normal);
+}
+
+/* The hour gutter stays put while the day columns scroll sideways. Its width is
+   the one `--lam-gutter-w` the header and strip corners use, so every hour line
+   starts at the same x in all three rows. */
+.lam-tg-hours {
+	width: var(--lam-gutter-w);
+}
+
+/* One hour cell. Its LABEL is lifted half its own height, so the text sits
+   vertically centred on the hour line rather than under it — which is also why
+   the grid row carries a little top padding (the first label must not be cut
+   off). */
 .lam-hour {
+	position: relative;
 	height: var(--lam-hour-h);
-	padding-right: var(--size-4-1);
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
-	transform: translateY(-6px);
+}
+
+.lam-hour-text {
+	position: absolute;
+	top: 0;
+	right: var(--size-4-1);
+	line-height: 1;
+	white-space: nowrap;
+	transform: translateY(-50%);
 }
 
 .lam-tg-col {
@@ -838,45 +889,86 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/* A timed event: an outlined block with a thin calendar-colour bar on the left —
-   a hairline, not a fill, so it reads over the hour lines without a grey wash. */
+/*
+ * A timed event is a colour BLOCK (0.6.5) — not an outlined empty box.
+ *
+ * The calendar's own colour, set inline per block as `--lam-cal-color`, is
+ * mixed with `transparent` for the fill: the same 22% tint is a light wash in a
+ * light theme and a dark-but-readable one in a dark theme, because the mix keeps
+ * the pane's own background and only adds colour to it. A solid 3px bar in the
+ * full colour runs down the left edge; there is no other border, so nothing
+ * outlines the block. The fallback is the accent, for a block that somehow has
+ * no colour set.
+ */
 .lam-segment {
 	position: absolute;
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	gap: 0;
+	align-items: stretch;
+	gap: 1px;
 	min-width: 0;
-	padding: 1px var(--size-4-1);
+	padding: var(--size-2-2) var(--size-4-2);
 	overflow: hidden;
-	border: 1px solid var(--background-modifier-border);
-	border-left: 3px solid var(--interactive-accent);
+	border: 0;
+	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: var(--radius-s);
-	background: none;
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
 	box-shadow: none;
 	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.3;
+	font-size: var(--font-ui-small);
+	line-height: 1.2;
 	text-align: left;
 	cursor: pointer;
 }
 
-.lam-segment:hover {
-	background: none;
-	border-color: var(--interactive-accent);
+/* Under the pointer (and while tapped) the tint deepens; the block itself never
+   gains a border or moves. */
+.lam-segment:hover,
+.lam-segment:active {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
 }
 
-.lam-segment-time {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
+/* Selected/focused: a 1px inset line in the CALENDAR's colour — not the accent,
+   which belongs to the things the user can act on. */
+.lam-segment:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
+/* Line 1: the title. */
 .lam-segment-title {
 	max-width: 100%;
 	overflow: hidden;
+	font-weight: var(--font-semibold);
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* Line 2: `HH:MM – HH:MM · location`, drawn only when the block is tall enough
+   to show it whole (`SEGMENT_META_HEIGHT` in panel.ts). */
+.lam-segment-meta {
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* 30 minutes or less: one line, vertically centred, with a floor on the height
+   so the title stays readable. */
+.lam-segment.is-short {
+	flex-direction: row;
+	align-items: center;
+	gap: 0;
+	min-height: 18px;
+	padding: 0 var(--size-4-2);
+	line-height: 1.1;
+}
+
+.lam-segment.is-short .lam-segment-title {
+	font-weight: var(--font-medium);
 }
 
 .lam-now {
@@ -940,6 +1032,12 @@
 	grid-template-columns: var(--lam-cw-gutter) var(--lam-cw-cols);
 }
 
+/* Same rule as the wide grid: room above 00:00 for the first label, which is
+   centred on its hour line. */
+.lam-cw-grid {
+	padding-top: var(--size-4-3);
+}
+
 .lam-cw-head {
 	position: sticky;
 	top: 0;
@@ -958,8 +1056,9 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
-/* The day header: the weekday over its number. A surface, not a button — the
-   selected day is a 1px accent box, today the accent-bold number. */
+/* The day header: plain weekday over plain number, no box around the day. Today
+   is the accent-bold number; the focus date keeps a subtle 1px accent underline
+   (0.6.5 replaced the outlined box this used to draw). */
 .lam-cw-day {
 	display: flex;
 	flex-direction: column;
@@ -968,17 +1067,15 @@
 	min-width: 0;
 	padding: var(--size-4-1) 0;
 	border-right: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
 	cursor: pointer;
 }
 
 .lam-cw-day:hover {
-	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+	background: var(--background-modifier-hover);
 }
 
 .lam-cw-day.is-selected {
-	border: 1px solid var(--interactive-accent);
-	box-shadow: none;
+	box-shadow: inset 0 -1px 0 var(--interactive-accent);
 }
 
 .lam-cw-wd {
@@ -1016,19 +1113,20 @@
 	cursor: default;
 }
 
-/* The hours: labels in the fixed gutter, one column per day. */
+/* The hours: labels in the fixed gutter (one width for all three rows, so the
+   hour lines start at the same x in each), one column per day. */
 .lam-cw-hours {
+	width: var(--lam-cw-gutter);
 	border-right: 1px solid var(--background-modifier-border);
 }
 
 .lam-cw-hour {
+	position: relative;
 	height: var(--lam-hour-h);
-	padding-right: var(--size-4-1);
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
-	transform: translateY(-6px);
 }
 
 .lam-cw-col {
@@ -1047,34 +1145,44 @@
 	border-bottom-color: var(--interactive-accent);
 }
 
-/* A timed event in a compact column: a 2–3px calendar-colour bar, its title, and
-   that is all — a hairline box, no fill, so it reads over the hour lines. */
+/* A timed event in a compact column: the same colour block as the wide grid, one
+   size down — the calendar's tint, its solid bar on the left, and the title
+   alone in `--font-ui-smaller`, because seven day columns have no width for a
+   time range. No outline of any kind. */
 .lam-cw-event {
 	position: absolute;
-	display: block;
+	display: flex;
+	align-items: center;
 	min-width: 0;
 	min-height: 16px;
-	padding: 1px 3px;
+	padding: 0 var(--size-2-2);
 	overflow: hidden;
-	border: 1px solid var(--background-modifier-border);
-	border-left: 3px solid var(--interactive-accent);
+	border: 0;
+	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: var(--radius-s);
-	background: none;
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
 	box-shadow: none;
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
-	line-height: 1.2;
+	line-height: 1.15;
 	text-align: left;
 	cursor: pointer;
 }
 
-.lam-cw-event:hover {
-	border-color: var(--interactive-accent);
-	background: none;
+.lam-cw-event:hover,
+.lam-cw-event:active {
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+}
+
+/* Focused: the calendar's own colour as a 1px inset line, not the accent. */
+.lam-cw-event:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
 .lam-cw-event-title {
 	display: block;
+	max-width: 100%;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
