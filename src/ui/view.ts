@@ -553,6 +553,9 @@ function sameStatusSymbol(a: string, b: string): boolean {
 }
 
 function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
+	// A hold on a row is a gesture, not a selection: the row's text is not there
+	// to be selected, and a callout popping up over the menu would swallow it.
+	target.addClass("lam-hold");
 	let armed = false;
 	let timer: number | null = null;
 	let origin: { x: number; y: number } | null = null;
@@ -597,22 +600,43 @@ function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number
 	};
 }
 
+/** A status as its menu row reads: its name in the Tasks settings, then the
+ *  character it writes — `Todo [ ]`, `Waiting [/]`. */
+function statusMenuTitle(status: TaskStatus): string {
+	const box = `[${status.symbol}]`;
+	return status.name === "" ? box : `${status.name} ${box}`;
+}
+
+/** The status menu: the task's own text as its title, then every status the
+ *  Tasks settings hold, in their order, the current one ticked. */
 function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: number }): void {
 	const menu = new Menu();
-	let any = false;
+	menu.addItem((item) => item.setTitle(task.text).setIsLabel(true));
+	menu.addSeparator();
 	for (const status of host.taskStatuses()) {
 		// A NON_TASK symbol is not a task state; it cannot be chosen here.
 		if (status.type === "NON_TASK") continue;
-		any = true;
 		menu.addItem((item) =>
 			item
-				.setTitle(status.name === "" ? `[${status.symbol}]` : status.name)
+				.setTitle(statusMenuTitle(status))
 				.setChecked(sameStatusSymbol(status.symbol, task.statusSymbol))
 				.onClick(() => void host.setTaskStatus(task, status.symbol)),
 		);
 	}
-	if (!any) return;
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
+/** A long press (or a right click) anywhere on a task's row opens its status
+ *  menu; the caller asks `consume()` in its taps so the press fires only one. */
+export function watchTaskStatusMenu(
+	host: LamHost,
+	element: HTMLElement,
+	instance: { task: VaultTask; future?: boolean },
+): () => boolean {
+	return watchMenuPress(element, (at) => {
+		if (instance.future === true) return;
+		openStatusMenu(host, instance.task, at);
+	});
 }
 
 function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstance): void {
@@ -643,10 +667,9 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
 	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
 
-	const consumePress = watchMenuPress(marker, (at) => {
-		if (instance.future) return;
-		openStatusMenu(host, task, at);
-	});
+	// The whole row takes the press, not just the box: a long hold anywhere on it
+	// is "change this task's status".
+	const consumePress = watchTaskStatusMenu(host, row, instance);
 	box.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		if (instance.future) return;
@@ -668,6 +691,8 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const title = el(main, "span", "lam-row-title", task.text);
 	title.addEventListener("click", (evt) => {
 		evt.stopPropagation();
+		// A press that ended here opened the status menu; it is not a tap.
+		if (consumePress()) return;
 		void host.openTask(task);
 	});
 

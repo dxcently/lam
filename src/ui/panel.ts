@@ -49,6 +49,7 @@ import {
 	todayIcon,
 	watchEventLongPress,
 	watchLongPress,
+	watchTaskStatusMenu,
 	type LamHost,
 } from "./view";
 import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
@@ -880,15 +881,19 @@ export class LamPanelView extends LamViewBase {
 			box.checked = isDone(instance.task);
 			box.disabled = instance.future;
 			box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Toggle task");
+			const consumePress = watchTaskStatusMenu(this.host, row, instance);
 			box.addEventListener("click", (evt) => {
 				evt.stopPropagation();
 				if (instance.future) return;
+				// The click that ends a long press already opened the menu.
+				if (consumePress()) return;
 				box.disabled = true;
 				void this.host.toggleTask(instance.task);
 			});
 			const title = el(row, "span", "lam-strip-task-title", instance.task.text);
 			title.addEventListener("click", (evt) => {
 				evt.stopPropagation();
+				if (consumePress()) return;
 				void this.host.openTask(instance.task);
 			});
 		}
