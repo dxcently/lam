@@ -658,6 +658,12 @@
 	column-gap: var(--size-4-2);
 }
 
+/* No row in this list carries a trailing cell, so the third column and its gap
+   are not there: the title is the whole of the row after the lead. */
+.lam-day-rows.is-title-only {
+	grid-template-columns: max-content minmax(0, 1fr);
+}
+
 .lam-row {
 	position: relative;
 	display: grid;
@@ -781,10 +787,6 @@
 	background-color: var(--color-green);
 }
 
-.lam-row.is-custom-status .lam-row-marker .task-list-item-checkbox {
-	border-color: var(--color-yellow);
-}
-
 .lam-row-time {
 	position: relative;
 	display: inline-flex;
@@ -898,40 +900,12 @@
 	white-space: nowrap;
 }
 
-.lam-row-source {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.lam-row-sep,
 .lam-row-when {
 	flex: 0 0 auto;
 }
 
 .lam-row-when.is-late {
 	color: var(--color-red);
-}
-
-.lam-row-when.is-due,
-.lam-row-when.is-soon {
-	color: var(--color-orange);
-	font-weight: var(--font-semibold);
-}
-
-.lam-row-when.is-sched-late {
-	color: var(--color-orange);
-	font-weight: var(--font-normal);
-}
-
-.lam-row-when.is-sched {
-	color: var(--text-muted);
-	font-weight: var(--font-normal);
-}
-
-.lam-row-when.is-status {
-	color: var(--color-yellow);
 }
 
 .lam-check {

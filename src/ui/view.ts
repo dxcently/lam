@@ -27,8 +27,7 @@ import {
 	highPriorityTasks,
 	isWithinWarningWindow,
 	priorityLetter,
-	taskWhenLabel,
-	type WhenLabel,
+	taskLateLabel,
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
@@ -506,8 +505,11 @@ const MARKER_CLASS = "lam-row-marker";
 /** The leading cell: a task's checkbox, or an event's time. */
 const LEAD_CLASS = "lam-row-lead";
 
-/** The title cell: the title, and a task's priority letter in front of it. */
+/** The title cell: the title, and a task's priority icon in front of it. */
 const MAIN_CLASS = "lam-row-main";
+
+/** The trailing cell: only a "3 d. late" ever goes in it. */
+const RIGHT_CLASS = "lam-row-right";
 
 interface DoneTarget {
 	done: boolean;
@@ -534,30 +536,12 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 	}
 }
 
-/** A task's trailing cell: the note it lives in, then its when label. */
-function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color?: string): void {
-	const right = el(row, "span", "lam-row-right");
-	if (name !== "") {
-		const source = el(right, "span", "lam-row-source", name);
-		if (color) source.style.color = color;
-	}
-	if (when) {
-		if (name !== "") el(right, "span", "lam-row-sep", " · ");
-		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
-	}
-}
-
-/** An event's trailing cell: nothing but how late it is, when it is. */
+/** The row's trailing cell: nothing but how late it is, when it is. A late task
+ *  wears the same one as a late event, and no other row has a third cell. */
 function rowLate(row: HTMLElement, late: string): void {
 	if (late === "") return;
-	const right = el(row, "span", "lam-row-right");
+	const right = el(row, "span", RIGHT_CLASS);
 	el(right, "span", "lam-row-when is-late lam-row-late", late);
-}
-
-/** The note a task lives in, without its path or `.md` — the row's source. */
-function taskSource(task: VaultTask): string {
-	const name = task.file.split("/").pop() ?? "";
-	return name.replace(/\.md$/i, "");
 }
 
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
@@ -681,12 +665,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.openTask(task);
 	});
 
-	const when = taskWhenLabel(instance, todayYmd(), host.settings.deadlineWarningDays);
-	row.toggleClass("is-custom-status", when?.kind === "status");
+	const late = taskLateLabel(instance, todayYmd());
 	const color = tasksColor(host.settings.calendars);
 	const edge = markerColor(color);
 	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
-	rowSource(row, taskSource(task), when, color);
+	rowLate(row, late ?? "");
 }
 
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
@@ -793,6 +776,7 @@ export function renderHighPrioritySection(
 			overdue: task.placement < today,
 		});
 	}
+	fitRowColumns(list);
 	return new Set(tasks);
 }
 
@@ -862,6 +846,14 @@ export function renderDayRows(
 	if (slice.allDay.length + slice.timed.length + slice.tasks.length === 0) {
 		el(list, "div", "lam-empty", "Nothing scheduled.");
 	}
+	fitRowColumns(list);
+}
+
+/** A list whose every row lacks a trailing cell drops that column, so its titles
+ *  run to the edge instead of stopping where a label would have started. */
+function fitRowColumns(list: HTMLElement): void {
+	if (list.querySelector(`.${RIGHT_CLASS}`)) return;
+	list.addClass("is-title-only");
 }
 
 /** How many compact chips a day's slice can produce at most. */
