@@ -2447,14 +2447,16 @@
 	-webkit-line-clamp: 2;
 }
 
-/* A cancelled or tentative event says so beside its title, faintly — the body's
-   old title block used to carry the word. */
-.lam-modal-flag {
-	flex: 0 0 auto;
-	margin-top: 0.15em;
-	color: var(--text-faint);
+/* A cancelled or tentative event says so on its OWN LINE, directly under the title,
+   small and muted (0.6.20 — it sat beside the title in the title bar and competed
+   with it). The body's old title block used to carry the word; the bar is now the
+   title and the close ✕, and nothing else. It takes no grid column of the rows
+   below: it is the first child of the content, before them. */
+.lam-modal-status {
+	margin-bottom: var(--size-4-2);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
-	font-weight: var(--font-normal);
+	line-height: 1.3;
 }
 
 /* The popup's facts — When (Due for a deadline) and Where, then the description,

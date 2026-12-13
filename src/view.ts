@@ -1547,6 +1547,7 @@ class EventModal extends Modal {
 		// is thrown away.
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
+		this.renderStatus();
 
 		// The body opens with what the modal is FOR (0.6.15): the title lives in the
 		// title bar above, so When is the first thing here. The facts are one grid
@@ -1597,7 +1598,9 @@ class EventModal extends Modal {
 	 * is the box's left EDGE now (see `onOpen`), a 4px strip down the whole side,
 	 * which is a better answer than a 10px mark beside the title: it says the same
 	 * thing at a glance and costs the title no room. The "Marker style" setting no
-	 * longer reaches this popup — a coloured edge has no round or square form.
+	 * longer reaches this popup — a coloured edge has no round or square form — and
+	 * the status word moved out of the bar to its own line under the title
+	 * (`renderStatus`).
 	 *
 	 * The element is read fresh from the modal each time instead of trusting the
 	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
@@ -1607,8 +1610,20 @@ class EventModal extends Modal {
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
 		el(titleEl, "span", "lam-modal-title", this.event.title);
+	}
+
+	/**
+	 * The event's `STATUS` — `cancelled`, `tentative` — on its own line directly
+	 * under the title, small and muted (0.6.20). It used to sit beside the title in
+	 * the title bar, where it competed with the one thing that bar is for: the line
+	 * a long title has to wrap inside is now the whole width.
+	 *
+	 * A confirmed event says nothing: "confirmed" is what an event is, not news.
+	 */
+	private renderStatus(): void {
 		const status = this.event.status ?? "confirmed";
-		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
+		if (status === "confirmed") return;
+		el(this.contentEl, "div", "lam-modal-status", status);
 	}
 
 	onClose(): void {
