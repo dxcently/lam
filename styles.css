@@ -1,4 +1,4 @@
-/* Làm — a read-only calendar that looks like part of Obsidian.
+/* Lam — a read-only calendar that looks like part of Obsidian.
    Visual pass only: the views bring almost no chrome of their own. The pane's
    background is inherited (never painted here) and NOTHING is filled: day cells,
    chips, agenda rows and Upcoming headings are transparent, and what separates
@@ -1199,31 +1199,4 @@
 
 .lam-block-title {
 	color: var(--text-muted);
-}
-
-/* ---------------- settings ---------------- */
-
-.lam-settings-hint {
-	padding: var(--size-4-1) 0 var(--size-4-2);
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
-.lam-settings-calendar .setting-item-control {
-	flex-wrap: wrap;
-	gap: var(--size-4-1);
-}
-
-/* One CalDAV server's connection block: a hairline on the left, nothing filled. */
-.lam-settings-server {
-	margin: var(--size-4-2) 0 var(--size-4-3);
-	padding: 0 var(--size-4-3);
-	border-left: 1px solid var(--background-modifier-border);
-}
-
-.lam-settings-server h3 {
-	margin: var(--size-4-2) 0 0;
-	color: var(--text-normal);
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-semibold);
 }

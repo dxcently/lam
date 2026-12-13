@@ -1,5 +1,5 @@
 /**
- * Làm — a read-only calendar for Obsidian, in two views over one data layer.
+ * Lam — a read-only calendar for Obsidian, in two views over one data layer.
  *
  * Two sources, one agenda:
  *   - events from the `.ics` files in the calendar folder: one file is one
@@ -150,7 +150,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 		this.registerView(VIEW_TYPE_LAM, (leaf: WorkspaceLeaf) => new LamSidebarView(leaf, this));
 		this.registerView(VIEW_TYPE_LAM_PANEL, (leaf: WorkspaceLeaf) => new LamPanelView(leaf, this));
 
-		this.addRibbonIcon("calendar-days", "Open Làm", () => {
+		this.addRibbonIcon("calendar-days", "Open Lam", () => {
 			void this.activateView();
 		});
 
@@ -501,8 +501,8 @@ export default class LamPlugin extends Plugin implements LamHost {
 						// there: refuse rather than fetch anonymously.
 						failures++;
 						if (announce) {
-							console.warn("Làm: no password in secret storage for", server.name, parts.path);
-							new Notice(`Làm: ${label} — no password is stored for ${server.name}.`);
+							console.warn("Lam: no password in secret storage for", server.name, parts.path);
+							new Notice(`Lam: ${label} — no password is stored for ${server.name}.`);
 						}
 						continue;
 					}
@@ -523,8 +523,8 @@ export default class LamPlugin extends Plugin implements LamHost {
 						this.lastSyncAt = Date.now();
 					} catch (error) {
 						failures++;
-						console.error("Làm: calendar fetch failed", key, error);
-						if (announce) new Notice(`Làm: ${label} — ${message(error)}`);
+						console.error("Lam: calendar fetch failed", key, error);
+						if (announce) new Notice(`Lam: ${label} — ${message(error)}`);
 					}
 				}
 			}
@@ -632,11 +632,11 @@ export default class LamPlugin extends Plugin implements LamHost {
 		try {
 			source = await this.app.vault.adapter.read(path);
 		} catch (error) {
-			console.error("Làm: could not read calendar file", path, error);
+			console.error("Lam: could not read calendar file", path, error);
 			return null;
 		}
 		const calendar = IcsCalendar.parse(source);
-		if (!calendar) console.error("Làm: not a usable iCalendar file", path);
+		if (!calendar) console.error("Lam: not a usable iCalendar file", path);
 		return calendar;
 	}
 
@@ -791,7 +791,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 	async toggleTask(task: VaultTask): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(task.file);
 		if (!(file instanceof TFile)) {
-			new Notice("Làm: the note holding this task no longer exists.");
+			new Notice("Lam: the note holding this task no longer exists.");
 			return;
 		}
 
@@ -802,7 +802,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 			const lines = data.split("\n");
 			const index = findTaskLine(lines, task);
 			if (index < 0) {
-				failure = "Làm: that task line has changed — re-open the task from the note.";
+				failure = "Lam: that task line has changed — re-open the task from the note.";
 				return data;
 			}
 			if (api) {
@@ -811,13 +811,13 @@ export default class LamPlugin extends Plugin implements LamHost {
 					// repeating task returns the current line plus the next one.
 					lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
 				} catch (error) {
-					failure = `Làm: the Tasks plugin refused the toggle — ${message(error)}`;
+					failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
 					return data;
 				}
 			} else {
 				const toggled = toggleTaskLine(lines[index]);
 				if (toggled === null) {
-					failure = "Làm: that line is no longer a task.";
+					failure = "Lam: that line is no longer a task.";
 					return data;
 				}
 				lines[index] = toggled;
@@ -837,7 +837,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 	async openTask(task: VaultTask): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(task.file);
 		if (!(file instanceof TFile)) {
-			new Notice("Làm: the note holding this task no longer exists.");
+			new Notice("Lam: the note holding this task no longer exists.");
 			return;
 		}
 		const leaf = this.app.workspace.getLeaf("tab");

@@ -49,7 +49,7 @@ export class LamSidebarView extends LamViewBase {
 	}
 
 	getDisplayText(): string {
-		return "Làm";
+		return "Lam";
 	}
 
 	getIcon(): string {

@@ -1,4 +1,4 @@
-# Làm
+# Lam
 
 A **read-only** calendar for Obsidian in two views over one data layer:
 
@@ -16,7 +16,7 @@ The two views share one parsed event index and one task index, so they cannot
 disagree about what a day holds, and opening the second one costs no second file
 read.
 
-Làm is a viewer. **With no CalDAV server configured it makes no network requests
+Lam is a viewer. **With no CalDAV server configured it makes no network requests
 at all**: it never talks to a calendar server, never logs in, and never edits an
 `.ics` file. A server-side exporter — a cron job running somewhere that does have
 the credentials — writes the calendar files into the vault, and every device only
@@ -30,7 +30,7 @@ task came from.
 
 1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat) and enable it.
 2. *BRAT → Add beta plugin* → `dxcently/lam`.
-3. Enable **Làm** in *Settings → Community plugins*.
+3. Enable **Lam** in *Settings → Community plugins*.
 
 Manual install: copy `main.js`, `manifest.json` and `styles.css` from a release
 into `<vault>/.obsidian/plugins/lam/`.
@@ -59,16 +59,21 @@ curl -s -u "$USER:$PASS" \
 Anything that produces a normal iCalendar file works: Radicale, Nextcloud,
 Google Calendar's secret address, `khal`, or a script of your own.
 
-### 2. Settings → Làm
+### 2. Settings → Lam
 
-Settings is grouped by source. **Sources → Vault folder** is the table below;
-**Sources → CalDAV servers** is the optional second source.
+Settings is three groups, each one card with a row per setting:
+
+- **Sources** — the vault folder, then one row per `.ics` file it holds (name,
+  path, colour, show/hide), then **Reset colours**.
+- **CalDAV servers** — optional; one group per server. See
+  [CalDAV servers](#caldav-servers-optional).
+- **Tasks** — how vault tasks are read and placed.
 
 | Setting | What it does |
 | --- | --- |
-| Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`) |
+| Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`). Every `.ics` file directly in it is one calendar, named after the file; Lam never edits them and makes no network requests for them. |
 | *(one row per file)* | Each `.ics` file found, with its colour and a show/hide toggle. New files get the next colour from a small palette. |
-| Reset colours | Hand the palette out again in file order |
+| Reset colours | Hand the palette out again in file order. Server calendars keep their own colours. |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
@@ -77,7 +82,7 @@ Settings is grouped by source. **Sources → Vault folder** is the table below;
 
 Open the pane from the ribbon calendar icon or the *Open calendar view* command.
 
-Files are read once and re-parsed only when they change: Làm listens for vault
+Files are read once and re-parsed only when they change: Lam listens for vault
 `create`/`modify`/`delete`/`rename` events for them, and because a non-Markdown
 file may never be indexed it also checks the files' mtimes every 60 seconds and
 whenever a window gains focus. The refresh button in either view checks
@@ -87,26 +92,31 @@ everything immediately — server calendars included, when there are any.
 
 Calendars can also be read straight from a CalDAV server (Radicale, Nextcloud,
 Baïkal, …) instead of — or as well as — a folder of exported `.ics` files. This
-is entirely optional: **with no server added, Làm never opens a connection**, and
+is entirely optional: **with no server added, Lam never opens a connection**, and
 the vault folder remains the source it always was.
 
-*Settings → Làm → Sources → CalDAV servers → **Add server***, then fill in:
+*Settings → Lam → **CalDAV servers** → **Add server***, then fill in the new
+server's group:
 
 | Field | What it does |
 | --- | --- |
-| Name | Your label for the server, shown in the settings list |
+| Name | Your label for the server, shown as its group's heading |
 | Base URL | e.g. `https://radicale.example.com`; the principal's path is appended to it |
 | Username | The account used to log in |
 | Password | Stored in **Obsidian's secret storage** — see below |
 | Calendar owner | *Optional.* The principal whose calendars are listed, when that is not the account you log in with. Logging in as `magi` to read `khoa`'s calendars means owner `khoa`. Empty: the username. |
 | Refresh interval | How often this server is re-fetched, in minutes (default **15**) |
-| Discover calendars | `PROPFIND Depth: 1` on `/<owner>/`, listing the VEVENT calendars it finds, with display name and colour |
+| Calendars | **Discover calendars** — `PROPFIND Depth: 1` on `/<owner>/`, listing the VEVENT calendars it finds, with display name and colour. Until it has run the row says *No calendars yet — run Discover calendars.* |
 | *(one row per calendar)* | Tick the ones to show, and give each its colour |
-| Remove | Drops the server and its calendars from the plugin |
+| Remove server | Drops the server and its calendars from the plugin. The password is left in Obsidian's secret storage. |
+
+A server is asked for its calendars with `PROPFIND` and for events with `REPORT`,
+always through Obsidian's own `requestUrl`; **with no server added, nothing is
+fetched.**
 
 **The password never enters `data.json`.** It is written to Obsidian's secret
 storage (Obsidian 1.11.4+), and `data.json` records only the *name* of that secret
-(`secretId`). If secret storage is unavailable, Làm refuses to save a password,
+(`secretId`). If secret storage is unavailable, Lam refuses to save a password,
 says so with a notice, and CalDAV cannot be used — there is deliberately no
 fallback that would put the password in the plugin's data file.
 

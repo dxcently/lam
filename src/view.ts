@@ -1,7 +1,7 @@
 /**
- * Shared pieces of Làm's two views, plus the `lam` code block.
+ * Shared pieces of Lam's two views, plus the `lam` code block.
  *
- * Làm shows the same calendar twice: a compact month + agenda in the right
+ * Lam shows the same calendar twice: a compact month + agenda in the right
  * sidebar (`sidebar.ts`) and a full calendar in a main-area tab (`panel.ts`).
  * Both draw from ONE data layer: the plugin parses the `.ics` files in the
  * calendar folder once per file change, keeps any optional CalDAV server's
@@ -393,7 +393,7 @@ class EventModal extends Modal {
 		}
 
 		if (this.event.description.trim() !== "") this.renderDescription(contentEl);
-		el(contentEl, "div", "lam-modal-hint", "Read-only · Làm does not edit events");
+		el(contentEl, "div", "lam-modal-hint", "Read-only · Lam does not edit events");
 	}
 
 	onClose(): void {
