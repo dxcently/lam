@@ -17,6 +17,11 @@
  * it, and clamping to the last day of a shorter month (31 Jan → 28 Feb). Only
  * the Today button returns to today.
  *
+ * A THIRD question about the focus date belongs here too, since 0.6.19: the
+ * class a Week/Day column header's day number wears — `dayNumberClass`. It is
+ * the one place the panel's "viewed day" and the real "today" meet, and it is
+ * the only thing styles.css reads to tell them apart.
+ *
  * Pure: no DOM and no Obsidian, so `focus.test.ts` pins the arithmetic.
  */
 
@@ -89,4 +94,30 @@ export function focusRange(
 		case "agenda":
 			return { from: focus, to: addDays(focus, 29) };
 	}
+}
+
+/**
+ * The class a Week/Day column header wears on its day number (0.6.19), from the
+ * two facts a header cell has: `isToday` and `isFocus`.
+ *
+ * There are two different days in play and they are not the same day:
+ *
+ *   - `"is-focus"` — the VIEWED day, the panel's focus date: the theme's accent
+ *     (`--text-accent`), and nothing else. No underline, no box, no fill.
+ *   - `"is-today"` — the real current date while ANOTHER day is being viewed: the
+ *     darker shade of the same accent, `--lam-today` (the value the word "Today"
+ *     already uses), so the eye can still find today without it competing with
+ *     the day it is actually looking at.
+ *   - `""` — every other day: no class, and `--text-normal`.
+ *
+ * Today that is ALSO the viewed day is `"is-focus"`, never `"is-today"`: the
+ * viewed day wins, so one day (and Day view, which always shows the focus date)
+ * looks the same whether or not it happens to be today. Because the class is
+ * returned literally, a class-name sweep of styles.css still finds the two rules
+ * this drives.
+ */
+export function dayNumberClass(isToday: boolean, isFocus: boolean): "is-focus" | "is-today" | "" {
+	if (isFocus) return "is-focus";
+	if (isToday) return "is-today";
+	return "";
 }

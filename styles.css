@@ -4,9 +4,11 @@
    chips, agenda rows and Upcoming headings are transparent, and what separates
    them is a hairline. A selected day is a 1px --interactive-accent box with a
    small theme corner (`--radius-s`, 0.6.13), today is its number in the accent,
-   bold — and the word "Today", and only that word, is a DARKER shade of the
-   accent (`--lam-today`, defined once below) so the label and the heading it
-   follows are told apart — and where a corner is square it stays square:
+   bold. Two things are a DARKER shade of the accent instead (`--lam-today`,
+   defined once below): the word "Today", so the label and the heading it follows
+   are told apart, and — since 0.6.19 — today's day number in a Week/Day column
+   header while another day is the one being viewed. Where a corner is square it
+   stays square:
    Week/Day event blocks, all-day chips, the filter chip and a task's box inside a
    month chip (0.6.10). Since 0.6.13 the marks under a day number are ROUND again:
    a 5px round dot for an event, a 5px round ring for a task. Inputs, buttons,
@@ -56,11 +58,12 @@
 }
 
 /*
- * THE WORD "TODAY" (0.6.14 — narrowed from 0.6.13): a DARKER shade of the theme's
- * accent, used by the literal label "Today" beside today's day heading and by
- * nothing else. It is what tells the word apart from the heading it follows,
- * which is the accent like every other heading — so today is a bold, accented
- * number and a darker label, and no surface has a second shade of the accent.
+ * THE DARKER SHADE OF THE ACCENT (0.6.14 — narrowed from 0.6.13): used by the
+ * literal label "Today" beside today's day heading, which is what tells the word
+ * apart from the heading it follows (that heading is the accent like every other
+ * heading), and — since 0.6.19 — by today's day NUMBER in a Week/Day column
+ * header while another day is the one being viewed, so the eye can find today
+ * without it competing with the day actually being looked at.
  *
  * `.lam-block` is listed beside `.lam-root` because a ```lam``` block is drawn in
  * a note, outside any view's `.lam-root`, so it has to be told the value too.
@@ -489,7 +492,8 @@
 /* Today is its number in the ACCENT — the colour headings already use, as before
    0.6.13 — and bold, so "here" is told apart by weight rather than by a second
    shade of the accent (0.6.14; the darker --lam-today belongs to the word "Today"
-   alone). No fill, no circle. */
+   and, since 0.6.19, to today's number in a Week/Day header). No fill, no
+   circle. */
 .lam-cell.is-today .lam-day-num {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
@@ -773,7 +777,7 @@
    purple-accent vault the headings are purple, not a palette blue that clashes
    with it. Today's heading is the same accent, one weight heavier, and carries
    the word "Today" in the darker --lam-today (0.6.14: the shade belongs to that
-   word alone, not to the whole heading as it did in 0.6.13). */
+   word, not to the whole heading as it did in 0.6.13). */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -1430,15 +1434,22 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Today in the week/day header: the accent and bold, no circle (0.6.14 — as
-   before 0.6.13; the darker --lam-today is the word "Today" alone). */
-.lam-tg-head.is-today .lam-dn {
+/* The Week/Day column header marks its day with its NUMBER alone (0.6.19): the
+   viewed day is the accent, today — while another day is being viewed — is the
+   darker --lam-today the word "Today" uses, and every other day is plain. Both
+   are bold; neither carries an underline, a box or a fill, and no header cell
+   does (the old accent hairline on the selected/today column went in 0.6.16).
+   `focus.ts`'s `dayNumberClass` decides which of the two a cell is, so the two
+   rules below never meet on one element and their order cannot matter. */
+.lam-tg-head.is-focus .lam-dn {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
-/* No underline under a Week/Day column header (0.6.16): today's day NUMBER, in
-   the accent and bold (above), is the only thing that marks today here. */
+.lam-tg-head.is-today .lam-dn {
+	color: var(--lam-today);
+	font-weight: var(--font-bold);
+}
 
 .lam-strip-col {
 	display: flex;
@@ -1755,9 +1766,11 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
-/* The day header: plain weekday over plain number, no box around the day. Today
-   is the accent-bold number; the focus date keeps a subtle 1px accent underline
-   (0.6.5 replaced the outlined box this used to draw). */
+/* The day header: plain weekday over plain number, and the NUMBER is the only
+   thing that marks a day (0.6.19). The viewed day is the accent, today (while
+   another day is viewed) the darker --lam-today, everything else plain — the
+   same two rules as the wide header's. No box, no underline: the 1px accent
+   underline 0.6.5 put under the focus date is gone. */
 .lam-cw-day {
 	display: flex;
 	flex-direction: column;
@@ -1771,11 +1784,6 @@
 
 .lam-cw-day:hover {
 	background: var(--background-modifier-hover);
-}
-
-.lam-cw-day.is-selected {
-	border-radius: var(--radius-s);
-	box-shadow: inset 0 -1px 0 var(--interactive-accent);
 }
 
 .lam-cw-wd {
@@ -1792,8 +1800,13 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.lam-cw-day.is-today .lam-cw-dn {
+.lam-cw-day.is-focus .lam-cw-dn {
 	color: var(--text-accent);
+	font-weight: var(--font-bold);
+}
+
+.lam-cw-day.is-today .lam-cw-dn {
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
@@ -2207,7 +2220,8 @@
 }
 
 /* Today, here as everywhere (0.6.14): the accent — what the selection and the
-   headings use — and bold. The darker --lam-today is only ever the word "Today". */
+   headings use — and bold. The darker --lam-today belongs to the word "Today"
+   and, since 0.6.19, to today's number in a Week/Day header. */
 .lam-mini-day.is-today {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
