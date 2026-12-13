@@ -4,3 +4,5 @@ main.js
 data.json
 .DS_Store
 coverage/
+call_*.txt
+msg.txt
