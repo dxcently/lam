@@ -253,7 +253,9 @@ describe("editing a fetched resource", () => {
 		const edited = updateEventInCalendar(withDuration, draft({ uid: "abc@example.com" }), VAULT);
 		const props = properties(edited ?? "");
 		expect(props.DURATION).toBeUndefined();
-		expect(props.DTEND).toEqual(["20260105T103000Z"]);
+		// An end Lam adds follows DTSTART's zone: half the event in UTC would be wrong.
+		expect(props["DTEND;TZID=Europe/Berlin"]?.[0]).toMatch(/^\d{8}T\d{6}$/);
+		expect(parseOwnEvent(edited ?? "")?.end).toBe("2026-01-05T10:30");
 	});
 
 	it("refuses a body that is not iCalendar", () => {
