@@ -17,6 +17,7 @@ import {
 	updateEventInCalendar,
 	type OwnEventDraft,
 } from "./own";
+import { renameableCalendars, serverWriteRefusal } from "./sources";
 import { EventFormModal, type SaveOutcome } from "./ui/eventForm";
 import * as ownSync from "./ownSync";
 import * as publishing from "./publishing";
@@ -55,6 +56,13 @@ export async function deleteEvent(plugin: LamPlugin, event: CalendarEvent): Prom
 		return;
 	}
 	if (event.source !== "caldav") return;
+	// Checked here, not only by the UI that offered the button: a read-only
+	// collection, and Lam's own mirror, are never deleted from.
+	const refusal = serverWriteRefusal(plugin.settings.calendars, event.calendarPath, publishing.publishKey(plugin));
+	if (refusal !== "") {
+		new Notice(`Lam: ${refusal}`);
+		return;
+	}
 	const target = serverCalendars.serverFor(plugin, event.calendarPath);
 	if (!target) {
 		new Notice("Lam: that calendar is not connected — check its server and password.");
@@ -85,12 +93,9 @@ export async function saveServerEvent(
 	calendarKey: string,
 	uid: string | null,
 ): Promise<SaveOutcome> {
-	if (calendarKey === publishing.publishKey(plugin)) {
-		new Notice("Lam: that collection is Lam's own mirror — edit the event in the vault calendar instead.");
-		return "failed";
-	}
-	if (plugin.settings.calendars[calendarKey]?.writable !== true) {
-		new Notice("Lam: that calendar is read-only — the server did not grant write access.");
+	const refusal = serverWriteRefusal(plugin.settings.calendars, calendarKey, publishing.publishKey(plugin));
+	if (refusal !== "") {
+		new Notice(`Lam: ${refusal}`);
 		return "failed";
 	}
 	const target = serverCalendars.serverFor(plugin, calendarKey);
@@ -195,9 +200,15 @@ async function renameNotesOnServers(plugin: LamPlugin,
 	oldPath: string,
 	newPath: string,
 ): Promise<{ failed: boolean; changed: boolean }> {
+	// Only a note that IS in the vault is followed, and only onto a collection that
+	// granted write: a read-only calendar, and the one-way mirror, are never written.
+	if (plugin.app.vault.getAbstractFileByPath(newPath) === null) return { failed: false, changed: false };
+	const mayWrite = new Set(renameableCalendars(plugin.settings.calendars, publishing.publishKey(plugin)));
+
 	let failed = false;
 	let changed = false;
 	for (const [key, resources] of plugin.serverResources) {
+		if (!mayWrite.has(key)) continue;
 		const target = serverCalendars.serverFor(plugin, key);
 		if (!target) continue;
 		for (const [uid, resource] of resources) {
