@@ -2445,20 +2445,22 @@
 	border-radius: 0;
 }
 
-/* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
-   sentence, and a modal should not open on a paragraph of one. */
+/* The title in FULL (0.6.20). Until 0.6.20 it was clamped to two lines with an
+   ellipsis, which cut the one thing the popup is named after: a sentence-long
+   title, or a long one on a phone, showed as "Dentist — bring the form and the…".
+   The popup is where an event is READ, so the title wraps onto as many lines as it
+   needs, left-aligned (Obsidian centres a phone modal's title; a wrapped paragraph
+   centred under its own marker is unreadable) and broken mid-word only when a word
+   is wider than the line. Lists and grids are untouched: a row still truncates. */
 .lam-modal-title {
-	display: -webkit-box;
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
 	color: var(--text-normal);
 	/* The marker's centring is computed from this: `1em * 1.4` (see above). */
 	line-height: 1.4;
+	text-align: left;
 	white-space: normal;
 	overflow-wrap: anywhere;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
 }
 
 /* A cancelled or tentative event says so on its OWN LINE, directly under the title,

@@ -1489,10 +1489,10 @@ export function renderDayMarks(
  *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The event's TITLE is
  * in the modal's own title bar (`Modal.titleEl`), on the line with the close `×`
- * and wrapping to at most two lines with an ellipsis — so the body no longer opens
- * with a title block of its own and starts with what the modal is FOR: When,
- * Where. Those are ONE two-column grid (0.6.19): its label column is
- * `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
+ * and wrapped in full — any number of lines, left-aligned, since 0.6.20 — so the
+ * body no longer opens with a title block of its own and starts with what the
+ * modal is FOR: When, Where. Those are ONE two-column grid (0.6.19): its label
+ * column is `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
  * had a fixed 56px track, which on a phone was narrower than the word "Calendar"
  * and let the label paint over its value — with a `--size-4-3` column gap, a
  * `--size-4-2` row gap, and every value wrapping inside its own column. Then the
