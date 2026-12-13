@@ -27,6 +27,15 @@
  * Both read the same event index and the same task index (`getEventIndex` /
  * `getTaskIndex`), so they cannot disagree about a day.
  *
+ * The `ics` extension is registered to the FULL panel (0.6.1), so opening a
+ * calendar file — from the file explorer, the quick switcher or a link — lands
+ * here instead of in an empty tab. The path is decided by `resolveIcsTarget`
+ * (`openFile.ts`): a calendar file filters the panel to that calendar for the
+ * session (a chip in the header clears it, no setting is touched, and a
+ * calendar hidden in settings is still shown), any other `.ics` in the vault is
+ * parsed for the session only, and one own-calendar event file opens its day
+ * with its details modal. An already open panel is reused rather than stacked.
+ *
  * Lam can change events in exactly two places:
  *
  *  - its OWN calendar (`own.ts`): a folder of one `.ics` file per event under
@@ -263,6 +272,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 		this.registerView(VIEW_TYPE_LAM, (leaf: WorkspaceLeaf) => new LamSidebarView(leaf, this));
 		this.registerView(VIEW_TYPE_LAM_PANEL, (leaf: WorkspaceLeaf) => new LamPanelView(leaf, this));
+		// 0.6.1: an `.ics` file opens the full panel, not a blank tab — filtered to
+		// that calendar, or on the day of one own-calendar event (`openFile.ts`).
+		this.registerExtensions(["ics"], VIEW_TYPE_LAM_PANEL);
 
 		this.addRibbonIcon("calendar-days", "Open Lam", () => {
 			void this.activateView();

@@ -110,6 +110,42 @@
 	cursor: default;
 }
 
+/* The temporary one-calendar filter (0.6.1), beside the range: `<name> ✕`, a
+   hairline box and nothing else. Tapping it clears the filter, which is why the
+   whole chip — not just the ✕ — is the target. */
+.lam-filter-chip {
+	display: inline-flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: var(--size-4-1);
+	max-width: 12em;
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.6;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.lam-filter-chip:hover {
+	background: none;
+	border-color: var(--text-faint);
+	color: var(--text-normal);
+}
+
+.lam-filter-chip-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.lam-filter-chip-x {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
 /* The compact segmented view switcher: no track, no fill anywhere. The active
    segment is accent text over an accent underline. */
 .lam-modes {
