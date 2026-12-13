@@ -1778,13 +1778,9 @@
 	user-select: text;
 }
 
+/* The padding is set inline (`stretchModalTitle`): only the shrinking is CSS. */
 .lam-modal-titlebar {
-	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
-}
-
-.is-mobile .lam-modal-titlebar,
-.is-phone .lam-modal-titlebar {
-	padding-inline-end: 56px;
+	min-width: 0;
 }
 
 .lam-modal-titleline {

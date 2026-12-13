@@ -70,3 +70,23 @@ function dropTrailingEmpties(last: HTMLElement): void {
 		else if (node instanceof HTMLElement) important(node, "display", "none");
 	}
 }
+
+/**
+ * The title line runs the full width of the card: from the content's own left
+ * edge to just before the platform's close button, wrapping as it likes.
+ */
+export function stretchModalTitle(modal: Modal, titleEl: HTMLElement): void {
+	const pad = window.getComputedStyle(modal.contentEl).paddingLeft || "16px";
+	for (let node: HTMLElement | null = titleEl; node !== null && node !== modal.modalEl; node = node.parentElement) {
+		important(node, "text-align", "left");
+		important(node, "margin", "0");
+		important(node, "width", "auto");
+		important(node, "justify-content", "flex-start");
+	}
+	important(titleEl, "padding-left", pad);
+	important(titleEl, "padding-right", `calc(${pad} + 44px)`);
+	for (let node = titleEl.parentElement; node !== null && node !== modal.modalEl; node = node.parentElement) {
+		important(node, "padding-left", "0");
+	}
+}
+

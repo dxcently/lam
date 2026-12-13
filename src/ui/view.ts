@@ -32,7 +32,7 @@ import {
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
-import { fitModal } from "./modalFit";
+import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
@@ -1025,6 +1025,8 @@ class EventModal extends Modal {
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
 		marker.setAttribute("aria-hidden", "true");
 		el(line, "span", "lam-modal-title", this.event.title);
+		// The phone's stylesheets centre the title; the left edge is set inline.
+		stretchModalTitle(this, titleEl);
 	}
 
 	private renderStatus(): void {
