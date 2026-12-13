@@ -33,9 +33,13 @@ function dayOfMonth(day: string): number {
 	return Number(day.slice(8, 10));
 }
 
-/** The seven days of the week containing `day`, in display order. */
-export function weekDays(day: string, mondayStart: boolean): string[] {
-	const start = startOfWeek(day, mondayStart);
+/**
+ * The seven days of the week containing `day`, in display order. `weekStart` is
+ * the week's first day (0 = Sunday … 6 = Saturday) — the 0.6.14 setting every
+ * week-shaped surface follows.
+ */
+export function weekDays(day: string, weekStart: number): string[] {
+	const start = startOfWeek(day, weekStart);
 	return Array.from({ length: 7 }, (_unused, index) => addDays(start, index));
 }
 
@@ -65,7 +69,7 @@ export function stepFocus(focus: string, mode: ViewMode, delta: number): string 
 export function focusRange(
 	mode: ViewMode,
 	focus: string,
-	mondayStart: boolean,
+	weekStart: number,
 ): { from: string; to: string } {
 	switch (mode) {
 		case "year": {
@@ -73,11 +77,11 @@ export function focusRange(
 			return { from: `${year}-01-01`, to: `${year}-12-31` };
 		}
 		case "month": {
-			const days = monthGrid(focus.slice(0, 7), mondayStart);
+			const days = monthGrid(focus.slice(0, 7), weekStart);
 			return { from: days[0], to: days[days.length - 1] };
 		}
 		case "week": {
-			const days = weekDays(focus, mondayStart);
+			const days = weekDays(focus, weekStart);
 			return { from: days[0], to: days[days.length - 1] };
 		}
 		case "day":

@@ -26,11 +26,22 @@
  * Since 0.6.8 both lists under the grid are drawn as Org-agenda-like rows with
  * task checkboxes (`view.ts`'s one shared row renderer), not as compact chips,
  * and a day agenda that starts at today opens with a **High priority** section.
- * The month grid itself is unchanged: no bars, no dots beyond the three marks.
+ * The month grid itself is unchanged: no bars, no dots beyond the three marks —
+ * but it grows a narrow leading column of week numbers when "Show week numbers"
+ * is on (0.6.14).
  */
 
 import type { WorkspaceLeaf } from "obsidian";
-import { addDays, addMonths, monthGrid, monthKey, monthLabel, todayYmd, weekdayHeaders } from "./dates";
+import {
+	addDays,
+	addMonths,
+	monthGrid,
+	monthKey,
+	monthLabel,
+	todayYmd,
+	weekNumber,
+	weekdayHeaders,
+} from "./dates";
 import { calendarFilterButton } from "./filterMenu";
 import { daySlice, upcomingDays, type EventIndex } from "./model";
 import { filterEvents, filterTasks } from "./search";
@@ -42,6 +53,7 @@ import {
 	LamViewBase,
 	clickable,
 	compactDayLabel,
+	dayHeadingNotes,
 	distanceSuffix,
 	el,
 	headerRow,
@@ -92,7 +104,7 @@ export class LamSidebarView extends LamViewBase {
 
 	/** The month grid plus the span Upcoming looks ahead — the events needed. */
 	visibleRange(): { from: string; to: string } {
-		const days = monthGrid(this.month, this.host.settings.weekStartsMonday);
+		const days = monthGrid(this.month, this.host.settings.weekStart);
 		const last = days[days.length - 1];
 		const upcoming = addDays(this.selectedDay, this.host.settings.upcomingRangeDays);
 		return { from: days[0], to: upcoming > last ? upcoming : last };
@@ -134,7 +146,8 @@ export class LamSidebarView extends LamViewBase {
 		// business claiming what is urgent now.
 		const skip =
 			this.selectedDay === todayYmd() ? renderHighPrioritySection(this.host, agenda, this.search.query) : undefined;
-		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true, skip);
+		// The agenda is one day, so that day always opens its week (0.6.14).
+		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true, skip, false, true);
 
 		// Upcoming is the same list, day after day — the same rows, not chips.
 		const upcoming = el(scroll, "div", "lam-upcoming");
@@ -146,6 +159,7 @@ export class LamSidebarView extends LamViewBase {
 		if (days.length === 0) {
 			el(upcoming, "div", "lam-empty", `Nothing in the next ${range} days.`);
 		}
+		let shownWeek = -1;
 		for (const day of days) {
 			const group = el(upcoming, "div", "lam-upcoming-day");
 			const head = el(group, "div", "lam-upcoming-head");
@@ -156,6 +170,11 @@ export class LamSidebarView extends LamViewBase {
 				() => this.select(day),
 				compactDayLabel(day),
 			);
+			// The week number only on the first day of each week this list reaches
+			// (0.6.14); a plain label is not a flex row, so the note brings its space.
+			const week = weekNumber(day, this.host.settings.weekStart);
+			dayHeadingNotes(this.host, label, day, week !== shownWeek, " ");
+			shownWeek = week;
 			// How far off the day is, after its date (0.6.9): "Wed 16 Dec · in 3 d." —
 			// faint, or orange inside the warning window.
 			distanceSuffix(label, day, this.host.settings.deadlineWarningDays, " ");
@@ -244,13 +263,22 @@ export class LamSidebarView extends LamViewBase {
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
 	): void {
+		const weekStart = this.host.settings.weekStart;
+		const weekColumn = this.host.settings.showWeekNumbers;
+		parent.toggleClass("lam-has-weeks", weekColumn);
+
 		const weekdays = el(parent, "div", "lam-weekday-row");
-		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+		if (weekColumn) el(weekdays, "div", "lam-weekday lam-week-head", "W");
+		for (const label of weekdayHeaders(weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
 		const grid = el(parent, "div", "lam-month-grid lam-compact-grid");
-		for (const day of monthGrid(this.month, this.host.settings.weekStartsMonday)) {
+		const days = monthGrid(this.month, weekStart);
+		days.forEach((day, index) => {
+			if (weekColumn && index % 7 === 0) {
+				el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
+			}
 			// A tap selects the day; a double click — or a press-and-hold on touch —
 			// makes an all-day event on it. `consumePress` swallows the click that
 			// ends the press, so one gesture never does both.
@@ -281,7 +309,7 @@ export class LamSidebarView extends LamViewBase {
 			);
 
 			// Tapping a day ONLY changes the agenda below it.
-		}
+		});
 	}
 
 	/* ---------------- selection ---------------- */

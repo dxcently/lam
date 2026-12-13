@@ -3,22 +3,27 @@
    background is inherited (never painted here) and NOTHING is filled: day cells,
    chips, agenda rows and Upcoming headings are transparent, and what separates
    them is a hairline. A selected day is a 1px --interactive-accent box with a
-   small theme corner (`--radius-s`, 0.6.13), today is the number in a DARKER
-   shade of that accent — `--lam-today`, defined once below, so today can never be
-   mistaken for the selection — and where a corner is square it stays square:
+   small theme corner (`--radius-s`, 0.6.13), today is its number in the accent,
+   bold — and the word "Today", and only that word, is a DARKER shade of the
+   accent (`--lam-today`, defined once below) so the label and the heading it
+   follows are told apart — and where a corner is square it stays square:
    Week/Day event blocks, all-day chips, the filter chip and a task's box inside a
    month chip (0.6.10). Since 0.6.13 the marks under a day number are ROUND again:
    a 5px round dot for an event, a 5px round ring for a task. Inputs, buttons,
    menus and modals keep Obsidian's own radii. Headings and the in-progress glyph
    use --text-accent, not a palette colour, so they follow the theme. The only
    literal colours are the per-calendar ones the user picks, the red "now" line
-   (--color-red) and the black --lam-today is mixed towards. Everything else is a
+   (--color-red) and the black the "Today" word is mixed towards. Everything else is a
    theme variable — text is --text-normal / --text-muted / --text-faint /
    --text-accent, hairlines are --background-modifier-border, spacing is
    --size-4-*, the mobile clearance is --mobile-toolbar-height — so light and dark
    themes both come out right. */
 
 .lam-root {
+	/* The Week/Day hour row. Since 0.6.14 the PANEL writes this inline from
+	   `settings.hourHeight` (24px–120px, a pinch or Ctrl/⌘ + wheel), so this value
+	   is only what a grid falls back to — the hour labels, the hour lines and every
+	   block are all derived from it, which is why they cannot drift apart. */
 	--lam-hour-h: 44px;
 	--lam-gutter-w: 2.75rem;
 	/* The compact (phone) week's hour gutter: one fixed width for all three grid
@@ -51,11 +56,11 @@
 }
 
 /*
- * TODAY (0.6.13): a DARKER shade of the theme's accent, so today's number is never
- * the same colour as the selected day's outline or a day heading — both of which
- * are the accent itself. Defined here, once, and used by today and nothing else:
- * the month, year and sidebar day numbers, the word "Today" and today's day
- * heading in the lists, and the Week header's number.
+ * THE WORD "TODAY" (0.6.14 — narrowed from 0.6.13): a DARKER shade of the theme's
+ * accent, used by the literal label "Today" beside today's day heading and by
+ * nothing else. It is what tells the word apart from the heading it follows,
+ * which is the accent like every other heading — so today is a bold, accented
+ * number and a darker label, and no surface has a second shade of the accent.
  *
  * `.lam-block` is listed beside `.lam-root` because a ```lam``` block is drawn in
  * a note, outside any view's `.lam-root`, so it has to be told the value too.
@@ -348,6 +353,57 @@
 	min-height: var(--lam-cell-h);
 }
 
+/* ---------------- week numbers (0.6.14) ---------------- */
+
+/* "Show week numbers": a narrow leading column, one number per row — the week
+   of the row it opens. It widens the month grid and its weekday header to eight
+   columns; the mini-month in the sidebar draws the same two boxes, so the class
+   goes on whichever box holds them (`.lam-month` there, `.lam-sidebar-month`
+   here) and BOTH grids follow it. The Year grid takes no column at all. */
+.lam-has-weeks .lam-weekday-row,
+.lam-has-weeks .lam-month-grid {
+	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
+}
+
+/* The column's own heading: one letter, faint, so the numbers under it are read
+   as weeks and not as another day. */
+.lam-week-head {
+	color: var(--text-faint);
+}
+
+/* A week number: faint, a step smaller, tabular, and not a target — nothing in
+   the grid treats a tap on it as anything. It carries the same hairlines as the
+   cells beside it, so the grid still reads as one table. */
+.lam-week-num {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	min-width: 0;
+	padding: var(--size-4-1) 0;
+	overflow: hidden;
+	border-right: 1px solid var(--background-modifier-border);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+	pointer-events: none;
+}
+
+/* In the sidebar mini-month the cells are hairlines UNDER each week only, with
+   no vertical rules: the week number follows them (and the last row ends on
+   nothing, like the cells beside it). */
+.lam-sidebar-month .lam-week-num {
+	align-items: center;
+	padding: var(--size-2-1);
+	border-right: 0;
+}
+
+.lam-has-weeks .lam-compact-grid .lam-compact-cell:nth-last-child(-n + 8),
+.lam-has-weeks .lam-compact-grid .lam-week-num:nth-last-child(-n + 8) {
+	border-bottom: 0;
+}
+
 /* What is under the header on a narrow pane in Month mode: the month grid AND
    the selected day's agenda in ONE scroll box (0.6.7). Nothing inside it is
    sized from the pane's height, so a short pane — an on-screen keyboard over the
@@ -430,17 +486,19 @@
 	text-align: center;
 }
 
-/* Today is the number in --lam-today (a darker shade of the accent, 0.6.13) and
-   bold — no fill, no circle. Not the accent itself: the selected day's outline
-   and the day headings are that, and today must not read as either. */
+/* Today is its number in the ACCENT — the colour headings already use, as before
+   0.6.13 — and bold, so "here" is told apart by weight rather than by a second
+   shade of the accent (0.6.14; the darker --lam-today belongs to the word "Today"
+   alone). No fill, no circle. */
 .lam-cell.is-today .lam-day-num {
-	color: var(--lam-today);
+	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
-/* Today wins over the selection's accent number: a selected TODAY is still today. */
+/* Today wins over the selection: a selected TODAY is still today, accent and bold. */
 .lam-cell.is-today.is-selected .lam-day-num {
-	color: var(--lam-today);
+	color: var(--text-accent);
+	font-weight: var(--font-bold);
 }
 
 .lam-cell-items {
@@ -610,6 +668,19 @@
 	background: var(--text-faint);
 }
 
+/* "Marker style: Squares" (0.6.14): ONE class on the view root squares both
+   marks — an event's dot and a task's ring — at the same 5px size, in every
+   surface that draws them (Month, the narrow week strip, Year and the sidebar
+   mini-month). Only the shape changes: a done mark's 35% fade and an
+   out-of-month day's dimming are opacity on the marks, so both styles keep them.
+   The event modal's dot is outside `.lam-root` and stays round. */
+.lam-root.lam-markers-squares .lam-dot,
+.lam-root.lam-markers-squares .lam-mini-dot,
+.lam-root.lam-markers-squares .lam-ring,
+.lam-root.lam-markers-squares .lam-mini-ring {
+	border-radius: 0;
+}
+
 /* A narrow month cell is a day number with its marks centred under it, the way
    a phone calendar reads: the head and the row of marks share the cell's centre
    line, so a single-digit number sits exactly above its marks (0.6.10). */
@@ -667,9 +738,9 @@
    `--text-accent`, semibold — and nothing around it, so the DAYS are what the eye
    finds first and the rows under them stay quiet. It follows the theme: on a
    purple-accent vault the headings are purple, not a palette blue that clashes
-   with it. Today's heading is --lam-today and one weight heavier (0.6.13): a
-   darker shade of the same accent, so "here" is told apart from "a heading"
-   without introducing a second colour family. */
+   with it. Today's heading is the same accent, one weight heavier, and carries
+   the word "Today" in the darker --lam-today (0.6.14: the shade belongs to that
+   word alone, not to the whole heading as it did in 0.6.13). */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -681,7 +752,6 @@
 }
 
 .lam-day-heading.is-today {
-	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
@@ -701,6 +771,13 @@
 .lam-heading-away.is-near {
 	color: var(--color-orange);
 	font-weight: var(--font-semibold);
+}
+
+/* The faint notes a day heading or a header label carries (0.6.14): "· W50" and
+   "· day 347". One class for both surfaces, so the two read the same. */
+.lam-heading-note {
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
 }
 
 /*
@@ -1250,10 +1327,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Today in the week/day header: --lam-today and bold, no circle — a darker shade
-   of the accent, so it is not the accent the focus underline uses (0.6.13). */
+/* Today in the week/day header: the accent and bold, no circle (0.6.14 — as
+   before 0.6.13; the darker --lam-today is the word "Today" alone). */
 .lam-tg-head.is-today .lam-dn {
-	color: var(--lam-today);
+	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
@@ -1444,8 +1521,10 @@
 	text-overflow: ellipsis;
 }
 
-/* Line 2: `HH:MM – HH:MM · location`, drawn only when the block is tall enough
-   to show it whole (`SEGMENT_META_HEIGHT` in panel.ts). */
+/* Line 2: `HH:MM – HH:MM · location`. The span is drawn for any block longer
+   than half an hour; whether it is SHOWN is `is-tall`'s call — set by
+   `placeBlock` from the block's height, and re-set on every zoom (0.6.14), so a
+   block shows it exactly when it can show it whole. */
 .lam-segment-meta {
 	max-width: 100%;
 	overflow: hidden;
@@ -1454,6 +1533,11 @@
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* Not tall enough for the second line: the title alone. */
+.lam-segment:not(.is-tall) .lam-segment-meta {
+	display: none;
 }
 
 /* 30 minutes or less: one line, vertically centred, with a floor on the height
@@ -1611,7 +1695,7 @@
 }
 
 .lam-cw-day.is-today .lam-cw-dn {
-	color: var(--lam-today);
+	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
@@ -1827,10 +1911,11 @@
 	font-weight: var(--font-semibold);
 }
 
-/* …but a selected TODAY keeps --lam-today: being where you are does not turn today
-   into the selected-day accent (0.6.13). */
+/* …but a selected TODAY stays today: the accent (which the selection uses too)
+   and bold, never the semibold of a merely selected day (0.6.14). */
 .lam-compact-cell.is-selected.is-today .lam-day-num {
-	color: var(--lam-today);
+	color: var(--text-accent);
+	font-weight: var(--font-bold);
 }
 
 /* The number is centred on the cell's own centre line (0.6.10) — `margin: auto`
@@ -2023,10 +2108,10 @@
 	opacity: 0.45;
 }
 
-/* Today, here as everywhere: --lam-today and bold — never the accent the
-   selection and the headings use (0.6.13). */
+/* Today, here as everywhere (0.6.14): the accent — what the selection and the
+   headings use — and bold. The darker --lam-today is only ever the word "Today". */
 .lam-mini-day.is-today {
-	color: var(--lam-today);
+	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 

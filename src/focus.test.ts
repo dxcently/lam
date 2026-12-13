@@ -47,32 +47,32 @@ describe("stepFocus", () => {
 
 describe("focusRange", () => {
 	it("is the whole year in Year", () => {
-		expect(focusRange("year", "2026-12-17", true)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+		expect(focusRange("year", "2026-12-17", 1)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
 	});
 
 	it("is the month's grid in Month — leading and trailing days included", () => {
 		// 2026-02-17 is a Tuesday; a Monday-start grid opens on 26 January.
-		expect(focusRange("month", "2026-02-17", true)).toEqual({ from: "2026-01-26", to: "2026-03-08" });
+		expect(focusRange("month", "2026-02-17", 1)).toEqual({ from: "2026-01-26", to: "2026-03-08" });
 	});
 
 	it("is the week containing the focus date in Week", () => {
-		expect(focusRange("week", "2026-02-17", true)).toEqual({ from: "2026-02-16", to: "2026-02-22" });
+		expect(focusRange("week", "2026-02-17", 1)).toEqual({ from: "2026-02-16", to: "2026-02-22" });
 		// Sunday-starting weeks put the same day in the previous week.
-		expect(focusRange("week", "2026-02-17", false)).toEqual({ from: "2026-02-15", to: "2026-02-21" });
+		expect(focusRange("week", "2026-02-17", 0)).toEqual({ from: "2026-02-15", to: "2026-02-21" });
 	});
 
 	it("is the focus day alone in Day", () => {
-		expect(focusRange("day", "2026-02-17", true)).toEqual({ from: "2026-02-17", to: "2026-02-17" });
+		expect(focusRange("day", "2026-02-17", 1)).toEqual({ from: "2026-02-17", to: "2026-02-17" });
 	});
 
 	it("is the next 30 days from the focus date in Agenda", () => {
-		expect(focusRange("agenda", "2026-02-17", true)).toEqual({ from: "2026-02-17", to: "2026-03-18" });
+		expect(focusRange("agenda", "2026-02-17", 1)).toEqual({ from: "2026-02-17", to: "2026-03-18" });
 	});
 });
 
 describe("weekDays", () => {
 	it("lists seven days from the week's first day", () => {
-		expect(weekDays("2026-02-17", true)).toEqual([
+		expect(weekDays("2026-02-17", 1)).toEqual([
 			"2026-02-16",
 			"2026-02-17",
 			"2026-02-18",
@@ -81,5 +81,14 @@ describe("weekDays", () => {
 			"2026-02-21",
 			"2026-02-22",
 		]);
+	});
+
+	it("obeys any week start day, not only Monday or Sunday", () => {
+		// 2026-02-17 is a Tuesday: a Saturday week opens on the 14th, a
+		// Wednesday one on the 11th.
+		expect(weekDays("2026-02-17", 6)[0]).toBe("2026-02-14");
+		expect(weekDays("2026-02-17", 3)[0]).toBe("2026-02-11");
+		// A day that IS the week's first day starts its own week.
+		expect(weekDays("2026-02-14", 6)[0]).toBe("2026-02-14");
 	});
 });

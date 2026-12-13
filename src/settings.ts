@@ -23,8 +23,9 @@
  * optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
  * stays the default source; servers are OPTIONAL and each is a group of its own,
  * and a collection whose privilege set does not grant write carries a faint
- * "read-only" tag) and "Tasks" (how vault tasks are placed). Long explanations
- * live in the README, not under the rows.
+ * "read-only" tag), "Tasks" (how vault tasks are placed) and "Display" (0.6.14:
+ * how the calendar looks — the marker style, the week's first day, week numbers
+ * and day numbers). Long explanations live in the README, not under the rows.
  *
  * The password is the one thing that must never land in data.json: it lives in
  * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
@@ -52,6 +53,7 @@ import {
 	PALETTE,
 	type CalendarEntry,
 } from "./icsFiles";
+import { weekdayName } from "./dates";
 import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
@@ -59,9 +61,23 @@ import type LamPlugin from "./main";
 import { ownFolder } from "./own";
 import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY, TASKS_CALENDAR_NAME, TASKS_KEY } from "./sources";
 import type { CalDavServer, CalendarSettings, LamData } from "./types";
+import { HOUR_HEIGHT_DEFAULT } from "./zoom";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;
+
+/**
+ * The seven days of the "Week starts on" dropdown, in the order a week is
+ * usually read: Monday first, Sunday last. The VALUE is the weekday number
+ * (0 = Sunday … 6 = Saturday), which is what the date helpers take.
+ */
+const WEEK_START_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** A dropdown's value as a week start; anything unusable stays Monday. */
+function readWeekStartValue(value: string): number {
+	const index = Number(value);
+	return Number.isInteger(index) && index >= 0 && index <= 6 ? index : 1;
+}
 
 export const DEFAULT_SETTINGS: LamData = {
 	calendarFolder: DEFAULT_CALENDAR_FOLDER,
@@ -75,7 +91,15 @@ export const DEFAULT_SETTINGS: LamData = {
 	published: {},
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
-	weekStartsMonday: true,
+	weekStart: 1,
+	/** 0.6.14: round dots and rings, as 0.6.13 drew them. */
+	markerStyle: "dots",
+	/** 0.6.14: the Week/Day hour row, 44px until a pinch or Ctrl/⌘ + wheel. */
+	hourHeight: HOUR_HEIGHT_DEFAULT,
+	/** 0.6.14: off until asked for — the grids stay as clean as they were. */
+	showWeekNumbers: false,
+	/** 0.6.14: off by default too — a heading says the date, not the day count. */
+	showDayNumbers: false,
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
@@ -143,6 +167,7 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderOwn();
 		this.renderServers();
 		this.renderTasks();
+		this.renderDisplay();
 	}
 
 	/**
@@ -1035,19 +1060,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 		group.addSetting((setting) =>
 			setting
-				.setName("Week starts on Monday")
-				.setDesc("Off: weeks start on Sunday.")
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.weekStartsMonday).onChange(async (value) => {
-						this.plugin.settings.weekStartsMonday = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					}),
-				),
-		);
-
-		group.addSetting((setting) =>
-			setting
 				.setName("Upcoming range (days)")
 				.setDesc(
 					"How many days ahead the sidebar's Upcoming list looks. It lists only " +
@@ -1120,6 +1132,100 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 
 		this.renderExcludedFolders(group);
+	}
+
+	/* ---------------- Display ---------------- */
+
+	/**
+	 * How the calendar LOOKS, as opposed to what it reads. Every row here ends up
+	 * as a class or a value on the views, so the difference is drawn by CSS and
+	 * the data layer never learns about it.
+	 *
+	 * "Marker style" (0.6.14) is the first of these: the shape of the marks under
+	 * a day number, which Month, Year and the sidebar mini-month all draw through
+	 * the one `renderDayMarks`.
+	 */
+	private renderDisplay(): void {
+		const group = new SettingGroup(this.containerEl).setHeading(
+			this.headingWithDesc("Display", "How the calendar looks. Nothing here changes what is read."),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Marker style")
+				.setDesc(
+					"The marks under a day number in Month, Year and the sidebar: 5px dots " +
+						"for events and 5px rings for tasks, or the same two as squares and " +
+						"square outlines.",
+				)
+				.addDropdown((dropdown) =>
+					dropdown
+						.addOption("dots", "Dots")
+						.addOption("squares", "Squares")
+						.setValue(this.plugin.settings.markerStyle)
+						.onChange(async (value) => {
+							this.plugin.settings.markerStyle = value === "squares" ? "squares" : "dots";
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Week starts on")
+				.setDesc(
+					"Which day a week begins on. Every week-shaped surface follows it: " +
+						"the weekday headers, the month grids, the Week view's range and " +
+						"label, and the week numbers.",
+				)
+				.addDropdown((dropdown) => {
+					for (const index of WEEK_START_ORDER) {
+						dropdown.addOption(String(index), weekdayName(index));
+					}
+					dropdown.setValue(String(this.plugin.settings.weekStart)).onChange(async (value) => {
+						this.plugin.settings.weekStart = readWeekStartValue(value);
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					});
+				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Show week numbers")
+				.setDesc(
+					"A narrow leading column in Month and the sidebar, each row's week " +
+						"number; the Week view's label and the first day heading of each week " +
+						"in a list say it too. ISO-8601 numbers when the week starts on " +
+						"Monday, otherwise week 1 is the week containing 1 January. The Year " +
+						"grid is left alone.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.showWeekNumbers).onChange(async (value) => {
+						this.plugin.settings.showWeekNumbers = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Show day numbers")
+				.setDesc(
+					"The day of the year (1–366) after the date: in the day headings of " +
+						"the lists and in the Day view's own label. The events and tasks " +
+						"under it are unchanged.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.showDayNumbers).onChange(async (value) => {
+						this.plugin.settings.showDayNumbers = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				),
+		);
 	}
 
 	/**

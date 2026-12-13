@@ -7,12 +7,17 @@
  *
  *   - Month is ONE month at a time: `‹` `›` and a horizontal swipe change it,
  *     wide cells list up to three events with `+N more`, narrow cells show dots
- *     for events and rings for tasks under the day number.
+ *     for events and rings for tasks under the day number. With "Show week
+ *     numbers" on, a narrow leading column carries each row's week number
+ *     (0.6.14).
  *   - Year is every month of the year at once as a small grid (4 columns wide,
  *     3 narrow); tapping a day opens that day.
  *   - Week and Day are the same 24-hour time grid, one column per day, with the
  *     all-day/tasks strip on top, overlapping events side by side, a sticky hour
- *     gutter and a red "now" line.
+ *     gutter and a red "now" line. Since 0.6.14 the hour rows ZOOM — two fingers
+ *     on touch, Ctrl/⌘ + wheel on desktop — between 24px and 120px tall, keeping
+ *     the time under the pointer where it is; the height is one setting shared by
+ *     both grids, wide and narrow (`zoom.ts` does the arithmetic).
  *   - Agenda is unchanged: the next 30 days grouped by day, empty days skipped.
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
@@ -64,6 +69,7 @@ import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
 	dayLabel,
+	dayOfYear,
 	firstOfMonth,
 	isValidYmd,
 	longDayLabel,
@@ -72,6 +78,7 @@ import {
 	monthLabel,
 	pad2,
 	todayYmd,
+	weekNumber,
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
@@ -87,7 +94,6 @@ import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
 	GoToDateModal,
-	HOUR_HEIGHT,
 	HeaderSearch,
 	LamViewBase,
 	MAX_DAY_MARKS,
@@ -109,6 +115,7 @@ import {
 	watchLongPress,
 	type LamHost,
 } from "./view";
+import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "./zoom";
 
 const MODES: { mode: ViewMode; label: string }[] = [
 	{ mode: "year", label: "Year" },
@@ -140,6 +147,19 @@ const SEGMENT_META_HEIGHT = 36;
 const COMPACT_MIN_HEIGHT = 16;
 /** Half an hour or less: the title alone, on one centred line. */
 const SHORT_MINUTES = 30;
+/**
+ * How much one pixel of wheel travel is worth to the zoom, as an exponent: a
+ * trackpad pinch and a mouse wheel both arrive as `wheel`, and a gentle curve
+ * makes a flick neither jump nor crawl.
+ */
+const WHEEL_ZOOM_RATE = 0.0025;
+/**
+ * How long after a two-finger zoom a click is still that gesture — a pinch must
+ * never be read as a tap on an empty hour slot, nor as a tap on an event block.
+ */
+const ZOOM_TAP_SUPPRESS_MS = 500;
+/** How long the zoom waits for the fingers/pointer to settle before saving. */
+const ZOOM_SAVE_DELAY_MS = 600;
 
 /**
  * An hour label in the gutter. The text sits in its own span, half a line above
@@ -149,6 +169,44 @@ const SHORT_MINUTES = 30;
 function hourLabel(parent: HTMLElement, cls: string, hour: number): void {
 	const cell = el(parent, "div", cls);
 	el(cell, "span", "lam-hour-text", `${pad2(hour)}:00`);
+}
+
+/** How far apart two fingers are — the measure a pinch changes. */
+function touchSpan(touches: TouchList): number {
+	const [a, b] = [touches[0], touches[1]];
+	return a && b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : 0;
+}
+
+/** The two fingers' midpoint, which is what a pinch zooms around. */
+function touchMidY(touches: TouchList): number {
+	const [a, b] = [touches[0], touches[1]];
+	return a && b ? (a.clientY + b.clientY) / 2 : 0;
+}
+
+/** What a positioned thing in the time grid is, which decides its floor height. */
+type PlacedKind = "segment" | "compact" | "more" | "now";
+
+/**
+ * Place one thing in the time grid from minutes since midnight and the hour
+ * height in force — the ONE sum that positions an event block, a narrow
+ * column's block, a `+N` label and the "now" line, so a zoom can re-run it on
+ * every one of them without re-rendering the grid.
+ *
+ * A block is never shorter than its floor (a title has to fit), and the wide
+ * grid's second line (`is-tall`) is decided HERE rather than at render time, so
+ * the rule "title alone when short, time and place when the block can show them"
+ * holds at every hour height.
+ */
+function placeBlock(node: HTMLElement, start: number, minutes: number, hourHeight: number, kind: PlacedKind): void {
+	node.dataset.lamStart = String(start);
+	node.dataset.lamMinutes = String(minutes);
+	node.dataset.lamKind = kind;
+	node.style.top = `${(start / 60) * hourHeight}px`;
+	if (kind === "now") return;
+	const floor = kind === "segment" ? SEGMENT_MIN_HEIGHT : COMPACT_MIN_HEIGHT;
+	const height = Math.max(floor, (minutes / 60) * hourHeight - SEGMENT_GAP);
+	node.style.height = `${height}px`;
+	if (kind === "segment") node.toggleClass("is-tall", minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT);
 }
 
 /** `HH:MM – HH:MM` for a timed event, `HH:MM` for one with no end of its own. */
@@ -208,6 +266,10 @@ export class LamPanelView extends LamViewBase {
 	private session: SessionCalendar | null = null;
 	/** The filtered index for one window, rebuilt when the window or key changes. */
 	private filterCache: { base: EventIndex; key: string; index: EventIndex } | null = null;
+	/** The pending debounced save of the hour height, so a pinch writes once. */
+	private zoomSaveTimer: number | null = null;
+	/** Until when a click is still the two-finger zoom that preceded it. */
+	private tapSuppressedUntil = 0;
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
@@ -388,6 +450,8 @@ export class LamPanelView extends LamViewBase {
 		this.session = null;
 		this.filterCache = null;
 		this.search.reset();
+		// A pinch that ended just as the panel closed still gets written.
+		this.flushHourHeight();
 		await super.onClose();
 	}
 
@@ -443,7 +507,7 @@ export class LamPanelView extends LamViewBase {
 
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
-		return focusRange(this.mode, this.focus, this.host.settings.weekStartsMonday);
+		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
 	}
 
 	/**
@@ -467,6 +531,7 @@ export class LamPanelView extends LamViewBase {
 		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
 		const range = clickable(start, "span", "lam-range", () => this.goToDate(), this.rangeLabel());
+		this.rangeNotes(range);
 		range.setAttribute("aria-label", "Go to date");
 		range.title = "Go to date";
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
@@ -549,6 +614,23 @@ export class LamPanelView extends LamViewBase {
 		return { day, allDay: true };
 	}
 
+	/**
+	 * The faint notes the range label carries (0.6.14), after what it says: the
+	 * week number in Week ("· W50") and the day of the year in Day ("· day 347"),
+	 * each only while its setting is on. They are spans, not part of the label's
+	 * text, so they can be `--text-faint` — and a label that has neither reads
+	 * exactly as it did before.
+	 */
+	private rangeNotes(range: HTMLElement): void {
+		const { showWeekNumbers, showDayNumbers, weekStart } = this.host.settings;
+		if (this.mode === "week" && showWeekNumbers) {
+			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
+		}
+		if (this.mode === "day" && showDayNumbers) {
+			el(range, "span", "lam-heading-note", ` · day ${dayOfYear(this.focus)}`);
+		}
+	}
+
 	private rangeLabel(): string {
 		switch (this.mode) {
 			case "year":
@@ -598,7 +680,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	private weekDays(day: string): string[] {
-		return weekDays(day, this.host.settings.weekStartsMonday);
+		return weekDays(day, this.host.settings.weekStart);
 	}
 
 	/* ---------------- data ---------------- */
@@ -670,6 +752,8 @@ export class LamPanelView extends LamViewBase {
 		const month = monthKey(this.focus);
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
+		const weekStart = this.host.settings.weekStart;
+		const weekColumn = this.host.settings.showWeekNumbers;
 
 		// Narrow: the grid and the day's agenda are ONE scroll box under the header
 		// (`lam-month-scroll`, 0.6.7), so a pane shortened by the on-screen keyboard
@@ -677,9 +761,13 @@ export class LamPanelView extends LamViewBase {
 		// both are the body's own children, as before.
 		const box = this.narrow ? el(body, "div", "lam-month-scroll") : body;
 
-		const wrap = el(box, "div", "lam-month");
+		const wrap = el(box, "div", weekColumn ? "lam-month lam-has-weeks" : "lam-month");
 		const weekdays = el(wrap, "div", "lam-weekday-row");
-		for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+		// With week numbers on, the leading column gets a one-letter heading so the
+		// numbers under it are read as weeks. The Year grid takes no column at all:
+		// twelve mini-months are far too dense for one (0.6.14).
+		if (weekColumn) el(weekdays, "div", "lam-weekday lam-week-head", "W");
+		for (const label of weekdayHeaders(weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
@@ -688,9 +776,13 @@ export class LamPanelView extends LamViewBase {
 		// cell-widths tall and the day's agenda follows them — never rows bent to the
 		// pane's height. Wide: the grid fills the pane as before.
 		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
-		for (const day of monthGrid(month, this.host.settings.weekStartsMonday)) {
+		const days = monthGrid(month, weekStart);
+		days.forEach((day, index) => {
+			// One cell per week, opening its row: the number is the row's, so only the
+			// first day of each week draws it.
+			if (weekColumn && index % 7 === 0) el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
 			this.renderMonthCell(grid, day, month, events, tasks);
-		}
+		});
 
 		const detail = el(box, "div", "lam-day-detail");
 		this.detailEl = detail;
@@ -769,7 +861,7 @@ export class LamPanelView extends LamViewBase {
 		const detail = this.detailEl;
 		if (!detail) return;
 		detail.empty();
-		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true);
+		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true, undefined, false, true);
 	}
 
 	/** A horizontal swipe steps the view, exactly like the header arrows. */
@@ -821,12 +913,12 @@ export class LamPanelView extends LamViewBase {
 			title.title = `Open ${monthLabel(ym)}`;
 
 			const weekdays = el(box, "div", "lam-mini-weekdays");
-			for (const label of weekdayHeaders(this.host.settings.weekStartsMonday)) {
+			for (const label of weekdayHeaders(this.host.settings.weekStart)) {
 				el(weekdays, "div", "lam-mini-weekday", label.slice(0, 1));
 			}
 
 			const days = el(box, "div", "lam-mini-grid");
-			for (const day of monthGrid(ym, this.host.settings.weekStartsMonday)) {
+			for (const day of monthGrid(ym, this.host.settings.weekStart)) {
 				this.renderMiniDay(days, ym, day, events, tasks);
 			}
 		}
@@ -872,6 +964,8 @@ export class LamPanelView extends LamViewBase {
 	private renderTimeGrid(body: HTMLElement, days: string[]): void {
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
+		const hourHeight = this.hourHeight();
+		this.applyHourHeight(hourHeight);
 
 		const wrap = el(body, "div", "lam-tg");
 		const scroll = el(wrap, "div", "lam-tg-scroll");
@@ -923,13 +1017,158 @@ export class LamPanelView extends LamViewBase {
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
 
+		// Pinch and Ctrl/⌘ + wheel: this grid zooms (0.6.14).
+		this.attachZoom(scroll, grid);
+
 		// Open on the current hour — or on 08:00 when today is not on screen.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * HOUR_HEIGHT - header.offsetHeight);
+			scroll.scrollTop = Math.max(0, top + focus * hourHeight - header.offsetHeight);
 		});
+	}
+
+	/* ---------------- zoom (0.6.14) ---------------- */
+
+	/**
+	 * The hour row height in force, in px — ONE value for Week and Day, wide and
+	 * narrow, clamped to 24–120 (`zoom.ts`). It is what `--lam-hour-h` is set to
+	 * and what every block's position is computed from, so the gutter's labels,
+	 * the hour lines and the blocks cannot drift apart at any zoom.
+	 */
+	private hourHeight(): number {
+		return clampHourHeight(this.host.settings.hourHeight);
+	}
+
+	/** Write the hour height onto the view root, which the two grids read. */
+	private applyHourHeight(hourHeight: number): void {
+		this.contentEl.style.setProperty("--lam-hour-h", `${hourHeight}px`);
+	}
+
+	/**
+	 * Pinch (two fingers) and Ctrl/⌘ + wheel both zoom the time grid, and NOTHING
+	 * else on the pane reacts to them:
+	 *
+	 *  - a plain wheel and a one-finger drag stay what they were — the scroll box
+	 *    scrolls, and "tap an empty hour to create" still needs one finger;
+	 *  - a two-finger gesture is never read as a tap: for half a second after one,
+	 *    every click inside the grid is swallowed, so a pinch that ends over an
+	 *    empty slot or an event block opens neither the form nor the details;
+	 *  - the time under the pinch's centre (or under the pointer) stays where it
+	 *    is on screen — `zoomScrollTop` does that sum — so zooming in on 14:00
+	 *    leaves 14:00 under your fingers.
+	 */
+	private attachZoom(scroll: HTMLElement, grid: HTMLElement): void {
+		scroll.addEventListener(
+			"wheel",
+			(evt) => {
+				// A trackpad pinch arrives as a wheel with Ctrl held; a mouse wheel
+				// with Ctrl/⌘ too. Anything else is ordinary scrolling.
+				if (!evt.ctrlKey && !evt.metaKey) return;
+				evt.preventDefault();
+				this.zoomAt(scroll, grid, evt.clientY, Math.exp(-evt.deltaY * WHEEL_ZOOM_RATE));
+			},
+			{ passive: false },
+		);
+
+		// Two fingers: the ratio their distance changed by since the last move.
+		let span = 0;
+		scroll.addEventListener(
+			"touchstart",
+			(evt) => {
+				span = evt.touches.length === 2 ? touchSpan(evt.touches) : 0;
+				if (span > 0) this.tapSuppressedUntil = Date.now() + ZOOM_TAP_SUPPRESS_MS;
+			},
+			{ passive: true },
+		);
+		scroll.addEventListener(
+			"touchmove",
+			(evt) => {
+				if (evt.touches.length !== 2) {
+					span = 0;
+					return;
+				}
+				const next = touchSpan(evt.touches);
+				const previous = span;
+				span = next;
+				if (previous <= 0 || next <= 0) return;
+				// Ours, not the browser's: a pinch must not also zoom the whole app.
+				evt.preventDefault();
+				this.tapSuppressedUntil = Date.now() + ZOOM_TAP_SUPPRESS_MS;
+				this.zoomAt(scroll, grid, touchMidY(evt.touches), next / previous);
+			},
+			{ passive: false },
+		);
+		for (const kind of ["touchend", "touchcancel"] as const) {
+			scroll.addEventListener(
+				kind,
+				(evt) => {
+					if (evt.touches.length < 2) span = 0;
+				},
+				{ passive: true },
+			);
+		}
+
+		// The click a pinch may still fire, swallowed in the capture phase so it
+		// reaches neither an hour slot nor a block.
+		scroll.addEventListener(
+			"click",
+			(evt) => {
+				if (Date.now() >= this.tapSuppressedUntil) return;
+				evt.stopPropagation();
+				evt.preventDefault();
+			},
+			true,
+		);
+	}
+
+	/**
+	 * One zoom step of `factor` around `clientY`: the row height changes, every
+	 * positioned thing in this grid is re-placed in place (no re-render, so a
+	 * pinch neither flickers nor loses focus), the value is saved once the gesture
+	 * settles, and the scroll is moved so the time under the pointer stays put.
+	 */
+	private zoomAt(scroll: HTMLElement, grid: HTMLElement, clientY: number, factor: number): void {
+		const from = this.hourHeight();
+		const to = zoomedHourHeight(from, factor);
+		if (to === from) return;
+		const rect = scroll.getBoundingClientRect();
+		// The grid's own offset inside the SCROLLED content — the header and the
+		// strip above it do not change with the hour height, so this is stable.
+		const gridTop = grid.getBoundingClientRect().top - rect.top + scroll.scrollTop;
+		this.applyHourHeight(to);
+		this.saveHourHeight(to);
+		for (const node of Array.from(scroll.querySelectorAll<HTMLElement>("[data-lam-kind]"))) {
+			const start = Number(node.dataset.lamStart);
+			const minutes = Number(node.dataset.lamMinutes);
+			if (!Number.isFinite(start) || !Number.isFinite(minutes)) continue;
+			placeBlock(node, start, minutes, to, (node.dataset.lamKind ?? "segment") as PlacedKind);
+		}
+		scroll.scrollTop = zoomScrollTop(scroll.scrollTop, clientY - rect.top, gridTop, from, to);
+	}
+
+	/**
+	 * Hold the new height in settings at once and write it to disk once the
+	 * gesture settles: a pinch produces dozens of steps and data.json needs one
+	 * write. The renderers read `settings.hourHeight`, so the value is live before
+	 * the save lands.
+	 */
+	private saveHourHeight(hourHeight: number): void {
+		this.host.settings.hourHeight = hourHeight;
+		if (this.zoomSaveTimer !== null) window.clearTimeout(this.zoomSaveTimer);
+		this.zoomSaveTimer = window.setTimeout(() => {
+			this.zoomSaveTimer = null;
+			void this.host.saveSettings();
+		}, ZOOM_SAVE_DELAY_MS);
+	}
+
+	/** Write a pending zoom now — the panel closed before the delay elapsed. */
+	private flushHourHeight(): void {
+		if (this.zoomSaveTimer === null) return;
+		window.clearTimeout(this.zoomSaveTimer);
+		this.zoomSaveTimer = null;
+		void this.host.saveSettings();
 	}
 
 	/**
@@ -999,24 +1238,26 @@ export class LamPanelView extends LamViewBase {
 	 */
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
 		const minutes = Math.max(1, segment.end - segment.start);
-		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(SEGMENT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const width = 100 / segment.columns;
 		const block = clickable(column, "div", "lam-segment", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
 		block.style.setProperty("--lam-cal-color", segment.event.color);
-		block.style.top = `${top}px`;
-		block.style.height = `${height}px`;
+		// Its place and size come from `placeBlock`, so a zoom can re-run the very
+		// same sum on this block without re-rendering the grid.
+		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
 		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", this.host.isEventDone(segment.event));
 
 		el(block, "span", "lam-segment-title", segment.event.title);
-		// The second line only earns its space when the block can show it whole.
-		if (minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT) {
+		// The second line is drawn whenever the event is longer than half an hour;
+		// whether it FITS is `is-tall`'s call (set by `placeBlock`, and re-set on
+		// every zoom), so "title alone when short, time and place when there is
+		// room" holds at every hour height.
+		if (minutes > SHORT_MINUTES) {
 			const meta = eventTimeMeta(segment.event);
 			el(block, "span", "lam-segment-meta", segment.continuesBefore ? `↦ ${meta}` : meta);
 		}
@@ -1043,6 +1284,8 @@ export class LamPanelView extends LamViewBase {
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
 		const single = days.length === 1;
+		const hourHeight = this.hourHeight();
+		this.applyHourHeight(hourHeight);
 
 		const wrap = el(body, "div", "lam-cw");
 		const scroll = el(wrap, "div", "lam-cw-scroll");
@@ -1104,12 +1347,15 @@ export class LamPanelView extends LamViewBase {
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
 
+		// The same zoom as the wide grid: one height, shared by every time grid.
+		this.attachZoom(scroll, grid);
+
 		// Open on the current hour — or on 08:00 when today is not on screen.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * HOUR_HEIGHT - head.offsetHeight);
+			scroll.scrollTop = Math.max(0, top + focus * hourHeight - head.offsetHeight);
 		});
 	}
 
@@ -1155,15 +1401,12 @@ export class LamPanelView extends LamViewBase {
 	 */
 	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
 		const minutes = Math.max(1, segment.end - segment.start);
-		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(COMPACT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const block = clickable(column, "div", "lam-cw-event", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
 		block.style.setProperty("--lam-cal-color", segment.event.color);
-		block.style.top = `${top}px`;
-		block.style.height = `${height}px`;
+		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		block.title = eventTooltip(segment.event);
@@ -1185,8 +1428,7 @@ export class LamPanelView extends LamViewBase {
 		const start = members.reduce((min, item) => Math.min(min, item.start), members[0].start);
 		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
 		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
-		more.style.top = `${(start / 60) * HOUR_HEIGHT}px`;
-		more.style.height = `${Math.max(COMPACT_MIN_HEIGHT, ((end - start) / 60) * HOUR_HEIGHT - SEGMENT_GAP)}px`;
+		placeBlock(more, start, Math.max(1, end - start), this.hourHeight(), "more");
 		more.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
 		more.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		more.setAttribute("aria-hidden", "true");
@@ -1197,7 +1439,7 @@ export class LamPanelView extends LamViewBase {
 		const now = new Date();
 		const minutes = now.getHours() * 60 + now.getMinutes();
 		const line = el(column, "div", "lam-now");
-		line.style.top = `${(minutes / 60) * HOUR_HEIGHT}px`;
+		placeBlock(line, minutes, 0, this.hourHeight(), "now");
 		line.setAttribute("aria-hidden", "true");
 	}
 
@@ -1225,11 +1467,17 @@ export class LamPanelView extends LamViewBase {
 		const skip =
 			this.focus === todayYmd() ? renderHighPrioritySection(this.host, list, this.search.query) : undefined;
 
+		let shownWeek = -1;
 		for (const day of days) {
 			const group = el(list, "div", "lam-agenda-day");
 			group.toggleClass("is-today", day === todayYmd());
+			// The week number goes on the FIRST day of a week this list shows, never on
+			// all seven (0.6.14) — a skipped empty week still starts a new one.
+			const week = weekNumber(day, this.host.settings.weekStart);
+			const firstShownWeek = week !== shownWeek;
+			shownWeek = week;
 			// Each day after today also says how far off it is ("· in 3 d.", 0.6.9).
-			renderDayRows(this.host, group, day, events, tasks, true, skip, true);
+			renderDayRows(this.host, group, day, events, tasks, true, skip, true, firstShownWeek);
 		}
 	}
 

@@ -79,6 +79,14 @@ export interface CalDavCacheEntry {
 	events: IcsOccurrence[];
 }
 
+/**
+ * How the marks under a day number are drawn (0.6.14) — the "Marker style"
+ * setting. `dots` is the 5px round dot (event) and 5px round ring (task) that
+ * Month, Year and the sidebar have drawn since 0.6.13; `squares` is the same two
+ * at the same size with square corners.
+ */
+export type MarkerStyle = "dots" | "squares";
+
 /** Everything persisted in data.json. Holds no credentials: only secret ids. */
 export interface LamData {
 	/** Vault folder the `.ics` files are read from; empty means the vault root. */
@@ -125,7 +133,44 @@ export interface LamData {
 	 * read-only `.ics` file) can still be marked, and publishing ignores it.
 	 */
 	doneEvents: Record<string, string>;
-	weekStartsMonday: boolean;
+	/**
+	 * The week's first day, 0 = Sunday … 6 = Saturday (0.6.14 replaced the
+	 * `weekStartsMonday` toggle with this dropdown). Every week-shaped surface
+	 * follows it: the weekday headers, the month grids (Month, Year, sidebar), the
+	 * Week view's range and label, the start-of-week step, and the week numbers.
+	 */
+	weekStart: number;
+	/**
+	 * How the marks under a day number are drawn (0.6.14): 5px round dots for
+	 * events and 5px round rings for tasks (`dots`, the default), or the same two
+	 * as squares and square outlines (`squares`). It reaches the views as ONE
+	 * class on the view root — `lam-markers-squares` — so the shapes are pure CSS.
+	 * It covers Month, Year and the sidebar mini-month, and a done mark's fade and
+	 * an out-of-month day's dimming apply to both styles.
+	 */
+	markerStyle: MarkerStyle;
+	/**
+	 * The Week/Day time grid's hour row height, in px (0.6.14): one value shared
+	 * by Week and Day, wide and narrow, clamped to 24–120. Two fingers (touch) or
+	 * Ctrl/⌘ + wheel (desktop) change it, and the view saves it once the gesture
+	 * settles — there is no settings row for it. See `zoom.ts`.
+	 */
+	hourHeight: number;
+	/**
+	 * "Show week numbers" (0.6.14), off by default. On: Month and the sidebar
+	 * mini-month grow a narrow leading column holding each row's week number; the
+	 * Week view's header label appends " · W50"; day headings in the lists append
+	 * it for the first day of each week they show. The Year mini-months never get
+	 * the column — too dense. ISO-8601 numbering when the week starts on Monday,
+	 * otherwise week 1 is the week containing 1 January (`weekNumber`).
+	 */
+	showWeekNumbers: boolean;
+	/**
+	 * "Show day numbers" (0.6.14), off by default: the day of the year (1–366)
+	 * appended to the day headings in the lists and to the Day view's header
+	 * ("· day 347"), faint. The event and task rows below are untouched.
+	 */
+	showDayNumbers: boolean;
 	/**
 	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
 	 * done events in the LISTS. The grids still draw a done event, faded.

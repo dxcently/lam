@@ -48,11 +48,14 @@
 import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
+	dayOfYear,
 	formatTime,
 	isValidYmd,
 	longDayLabel,
 	monthName,
 	todayYmd,
+	weekNumber,
+	weekday,
 } from "./dates";
 import {
 	dayDistanceLabel,
@@ -75,8 +78,6 @@ export const VIEW_TYPE_LAM = "lam-view";
 /** The full calendar, opened as a tab in the main workspace area. */
 export const VIEW_TYPE_LAM_PANEL = "lam-panel";
 
-/** Height of one hour row in the Week/Day grid; must match `--lam-hour-h`. */
-export const HOUR_HEIGHT = 44;
 /** Container width below which the compact layouts are used. */
 export const NARROW_WIDTH = 560;
 
@@ -929,6 +930,29 @@ export function distanceSuffix(parent: HTMLElement, day: string, warningDays: nu
 }
 
 /**
+ * The faint notes a day heading carries (0.6.14), after its date and before
+ * anything else it says: the WEEK NUMBER when "Show week numbers" is on and this
+ * day is the first of its week that the list shows (`firstShownWeek`, or a day
+ * that starts a week), and the DAY OF THE YEAR when "Show day numbers" is on.
+ *
+ * A heading is a flex row, so a note carries no leading space — the gap does
+ * that. A plain label (Upcoming's) is not, so it passes `lead: " "`.
+ */
+export function dayHeadingNotes(
+	host: LamHost,
+	parent: HTMLElement,
+	day: string,
+	firstShownWeek = false,
+	lead = "",
+): void {
+	const { showWeekNumbers, showDayNumbers, weekStart } = host.settings;
+	if (showWeekNumbers && (firstShownWeek || weekday(day) === weekStart)) {
+		el(parent, "span", "lam-heading-note", `${lead}· W${weekNumber(day, weekStart)}`);
+	}
+	if (showDayNumbers) el(parent, "span", "lam-heading-note", `${lead}· day ${dayOfYear(day)}`);
+}
+
+/**
  * A day's heading: the date, with the word "Today" after it on today. No pill,
  * no background. The date is `--text-accent` and semibold (0.6.10 — it was a
  * fixed palette blue, which clashed with a theme whose accent is not blue), so a
@@ -936,11 +960,14 @@ export function distanceSuffix(parent: HTMLElement, day: string, warningDays: nu
  * contents do; today's heading is the same accent, bold (styles.css).
  *
  * With `distance` (0.6.9), a heading that is not today also carries how far off
- * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today".
+ * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today". With the
+ * 0.6.14 settings on, the week number and the day of the year come first
+ * (`dayHeadingNotes`).
  */
-function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false): void {
+function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false, firstShownWeek = false): void {
 	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
+	dayHeadingNotes(host, heading, day, firstShownWeek);
 	if (day === todayYmd()) {
 		el(heading, "span", "lam-heading-today", "Today");
 	} else if (distance) {
@@ -1025,6 +1052,9 @@ export function listEventIndex(host: LamHost, index: EventIndex): EventIndex {
  * `distance` puts how far off the day is after its heading (Upcoming and the
  * Agenda view, 0.6.9 — a single day's agenda has no use for it).
  *
+ * `firstShownWeek` (0.6.14) says this day is the first one of its week that the
+ * list has drawn, which is what earns the " · W50" note in its heading.
+ *
  * Done events are filtered per day (`listSlice`, 0.6.13), so every list surface
  * obeys "Show done items" without each one having to remember to.
  */
@@ -1037,9 +1067,10 @@ export function renderDayRows(
 	withHeading: boolean,
 	skip?: ReadonlySet<VaultTask>,
 	distance = false,
+	firstShownWeek = false,
 ): void {
 	const slice = listSlice(host, day, events, tasks);
-	if (withHeading) dayHeading(host, parent, day, distance);
+	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
 	for (const event of slice.timed) renderEventRow(host, list, event);
@@ -1441,6 +1472,9 @@ export abstract class LamViewBase extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
+		// "Marker style" (0.6.14) is one class on the view root: dots (the default)
+		// or squares, for every mark Month, Year and the sidebar draw.
+		root.toggleClass("lam-markers-squares", this.host.settings.markerStyle === "squares");
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());
@@ -1486,6 +1520,8 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 
 	const head = el(container, "div", "lam-block-head");
 	el(head, "span", "lam-block-title", longDayLabel(day));
+	// A block shows one day, so that day is always the first of its week.
+	dayHeadingNotes(host, head, day, true);
 	if (day === todayYmd()) el(head, "span", "lam-heading-today", "Today");
 
 	host.ensureRange({ from: day, to: day });
