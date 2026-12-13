@@ -107,7 +107,7 @@ export class LamSidebarView extends LamViewBase {
 		this.renderCompactMonth(month, events, tasks);
 
 		const scroll = el(root, "div", "lam-scroll lam-sidebar-scroll");
-		const agenda = el(scroll, "div", "lam-sidebar-agenda lam-rows-edged");
+		const agenda = el(scroll, "div", "lam-sidebar-agenda");
 		const skip =
 			this.selectedDay === todayYmd() && filter.when !== "overdue"
 				? renderHighPrioritySection(this.host, agenda, this.search.query)
@@ -124,7 +124,7 @@ export class LamSidebarView extends LamViewBase {
 		}
 		let shownWeek = -1;
 		for (const day of days) {
-			const group = el(upcoming, "div", "lam-upcoming-day lam-rows-edged");
+			const group = el(upcoming, "div", "lam-upcoming-day");
 			const head = el(group, "div", "lam-upcoming-head");
 			const label = clickable(
 				head,

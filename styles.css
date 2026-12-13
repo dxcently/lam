@@ -655,6 +655,9 @@
 	row-gap: var(--size-2-1);
 	min-height: 24px;
 	padding: var(--size-2-3) var(--size-4-2);
+	padding-left: calc(var(--size-4-2) - 3px);
+	/* Every list row says its calendar with this edge, never with its name. */
+	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: none;
 }
@@ -663,7 +666,7 @@
 .lam-row.is-cancelled::after {
 	content: "";
 	position: absolute;
-	left: var(--size-4-2);
+	left: calc(var(--size-4-2) - 3px);
 	right: var(--size-4-2);
 	top: calc(50% - var(--lam-row-cross-shift));
 	height: 1px;
@@ -911,46 +914,6 @@
 	color: var(--color-yellow);
 }
 
-.lam-row.is-source-below {
-	grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.lam-row.is-source-below {
-	--lam-row-cross-shift: var(--lam-row-below-shift);
-}
-
-.lam-row.is-source-below .lam-row-right {
-	/* The same 1.2 the cross-out's shift is computed from (see `.lam-row`). */
-	line-height: 1.2;
-}
-
-.lam-row.is-source-below .lam-row-lead {
-	grid-row: 1 / span 2;
-	align-self: center;
-}
-
-.lam-row.is-source-below .lam-row-main {
-	grid-column: 2;
-	grid-row: 1;
-}
-
-.lam-row.is-source-below .lam-row-right {
-	grid-column: 2;
-	grid-row: 2;
-	display: block;
-	white-space: normal;
-	overflow-wrap: anywhere;
-	overflow: visible;
-}
-
-.lam-row.is-source-below .lam-row-source {
-	max-width: none;
-	overflow: visible;
-	text-overflow: clip;
-	white-space: normal;
-	overflow-wrap: anywhere;
-}
-
 @container lam-rows (max-width: 300px) {
 	.lam-row {
 		--lam-row-cross-shift: var(--lam-row-below-shift);
@@ -985,38 +948,26 @@
 	}
 }
 
-.lam-rows-edged .lam-row {
-	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
-	padding-left: calc(var(--size-4-2) - 3px);
-}
-
-.lam-rows-edged .lam-row.is-done::after,
-.lam-rows-edged .lam-row.is-cancelled::after {
-	left: calc(var(--size-4-2) - 3px);
-}
-
-.lam-rows-edged .lam-row-event .lam-row-source,
-.lam-rows-edged .lam-row-event .lam-row-sep {
-	display: none;
-}
-
-.lam-rows-edged .lam-row-event {
+/* An event row is one line: its time, its title, and any late word — never a
+   second line, whatever the list's width (the container query above folds a
+   task's source under its title; an event has none to fold). */
+.lam-row.lam-row-event {
 	--lam-row-cross-shift: 0px;
 	grid-template-columns: max-content minmax(0, 1fr) auto;
 }
 
-.lam-rows-edged .lam-row-event .lam-row-lead {
+.lam-row.lam-row-event .lam-row-lead {
 	grid-column: 1;
 	grid-row: 1;
 	align-self: center;
 }
 
-.lam-rows-edged .lam-row-event .lam-row-main {
+.lam-row.lam-row-event .lam-row-main {
 	grid-column: 2;
 	grid-row: 1;
 }
 
-.lam-rows-edged .lam-row-event .lam-row-right {
+.lam-row.lam-row-event .lam-row-right {
 	grid-column: 3;
 	grid-row: 1;
 	display: flex;
@@ -2270,7 +2221,6 @@ textarea.lam-input {
 
 .lam-block .lam-row {
 	padding-right: 0;
-	padding-left: 0;
 }
 
 .lam-block-head {

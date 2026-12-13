@@ -36,7 +36,6 @@ import { descriptionDoc, type BlockNode, type InlineNode } from "../description"
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
 import { eventDueRow, type EventState } from "../passed";
-import { sourcePlacement, sourceText } from "../rows";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
@@ -507,9 +506,6 @@ const LEAD_CLASS = "lam-row-lead";
 /** The title cell: the title, and a task's priority letter in front of it. */
 const MAIN_CLASS = "lam-row-main";
 
-/** A row whose source is too wide for the title's line, so it gets its own. */
-const SOURCE_BELOW_CLASS = "is-source-below";
-
 interface DoneTarget {
 	done: boolean;
 	toggle: () => void;
@@ -535,41 +531,24 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 	}
 }
 
-function rowSource(
-	row: HTMLElement,
-	name: string,
-	when: WhenLabel | null,
-	color?: string,
-	target?: DoneTarget,
-	late = "",
-): void {
-	const label = when?.text ?? "";
-	const placed = late === "" ? name : `${late} · ${name}`;
-	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(placed, label)) === "below");
-
+/** A task's trailing cell: the note it lives in, then its when label. */
+function rowSource(row: HTMLElement, name: string, when: WhenLabel | null, color?: string): void {
 	const right = el(row, "span", "lam-row-right");
-	if (late !== "") {
-		el(right, "span", "lam-row-when is-late lam-row-late", late);
-		if (name !== "") el(right, "span", "lam-row-sep", " · ");
-	}
 	if (name !== "") {
-		if (target) {
-			const source = clickable(right, "span", "lam-row-source lam-row-toggle", (evt) => {
-				evt.stopPropagation();
-				target.toggle();
-			}, name);
-			if (color) source.style.color = color;
-			source.setAttribute("aria-label", doneLabel(target.done));
-			source.title = doneLabel(target.done);
-		} else {
-			const source = el(right, "span", "lam-row-source", name);
-			if (color) source.style.color = color;
-		}
+		const source = el(right, "span", "lam-row-source", name);
+		if (color) source.style.color = color;
 	}
 	if (when) {
 		if (name !== "") el(right, "span", "lam-row-sep", " · ");
 		el(right, "span", `lam-row-when is-${when.kind}`, when.text);
 	}
+}
+
+/** An event's trailing cell: nothing but how late it is, when it is. */
+function rowLate(row: HTMLElement, late: string): void {
+	if (late === "") return;
+	const right = el(row, "span", "lam-row-right");
+	el(right, "span", "lam-row-when is-late lam-row-late", late);
 }
 
 /** The note a task lives in, without its path or `.md` — the row's source. */
@@ -741,7 +720,8 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
-	rowSource(row, event.calendarName, null, event.color, target, state.late);
+	// No calendar name: the row's colour edge says which calendar it is.
+	rowLate(row, state.late);
 	row.addEventListener("click", () => showEventModal(host, event));
 	watchEventLongPress(host, row, event);
 }
