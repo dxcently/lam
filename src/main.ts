@@ -63,6 +63,7 @@ import {
 	deleteCalendarObject,
 	fetchCalendarObjects,
 	fetchCalendarWritable,
+	normalizeServerUrl,
 	putCalendarObject,
 	sendRequest,
 	type CalendarResource,
@@ -1933,7 +1934,9 @@ function readServers(raw: unknown): CalDavServer[] {
 	for (const value of raw) {
 		if (!value || typeof value !== "object") continue;
 		const entry = value as Partial<CalDavServer>;
-		const url = typeof entry.url === "string" ? entry.url.trim() : "";
+		// Normalised on the way in as well as on save: a stored `…/.web` address
+		// (or one with trailing slashes) must not put every path one level deep.
+		const url = typeof entry.url === "string" ? normalizeServerUrl(entry.url) : "";
 		if (url === "") continue;
 		let id = typeof entry.id === "string" ? entry.id.trim() : "";
 		if (id === "" || seen.has(id)) id = newServerId(out);

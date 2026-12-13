@@ -8,7 +8,9 @@ import {
 	normalizeServerUrl,
 	parseCalendarResources,
 	parseDiscovery,
+	principalPath,
 	principalUrl,
+	PrincipalAccessError,
 } from "./caldavXml";
 import { parseCalendarData } from "./ics";
 
@@ -152,6 +154,19 @@ describe("URLs and dates", () => {
 		expect(normalizeServerUrl("")).toBe("");
 	});
 
+	it("reduces a pasted web-calendar address to the server root", () => {
+		// What the browser's address bar shows when a calendar web UI lives one
+		// segment below the DAV root — pasting it must not push every path deeper.
+		expect(normalizeServerUrl("https://host/radicale/.web")).toBe("https://host/radicale");
+		expect(normalizeServerUrl(" https://host/radicale/.web/ ")).toBe("https://host/radicale");
+		expect(normalizeServerUrl("https://host/.web//")).toBe("https://host");
+		// Only that exact last segment: a collection named `.webdav` is a real path.
+		expect(normalizeServerUrl("https://host/khoa/.webdav")).toBe("https://host/khoa/.webdav");
+		// Case is kept everywhere else — CalDAV paths are case-sensitive, and a
+		// lowercased owner is a different path.
+		expect(normalizeServerUrl("https://Host/Radicale/Khoa/")).toBe("https://Host/Radicale/Khoa");
+	});
+
 	it("builds an absolute collection URL from a server-relative path", () => {
 		expect(calendarUrl("https://host/radicale/", "/khoa/personal/")).toBe(
 			"https://host/radicale/khoa/personal/",
@@ -167,6 +182,22 @@ describe("URLs and dates", () => {
 
 	it("formats a CalDAV time-range bound in UTC", () => {
 		expect(icsDate(new Date(Date.UTC(2026, 0, 5, 7, 8, 9)))).toBe("20260105T070809Z");
+	});
+});
+
+describe("principalPath", () => {
+	it("names the path Discovery actually asks for, capitals included", () => {
+		expect(principalPath("https://host/radicale", "magi", "Khoa")).toBe("/Khoa/");
+		expect(principalPath("https://host/radicale", "magi", "")).toBe("/magi/");
+		// A base URL that already ends at the principal is not folded in twice.
+		expect(principalPath("https://host/radicale/Khoa", "magi", "Khoa")).toBe("/");
+	});
+
+	it("builds the notice a refused or missing owner path gets", () => {
+		const error = new PrincipalAccessError("/Khoa/");
+		expect(error).toBeInstanceOf(Error);
+		expect(error.path).toBe("/Khoa/");
+		expect(error.message).toBe("No access to /Khoa/ — check the calendar owner's spelling and capitals.");
 	});
 });
 

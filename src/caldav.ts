@@ -45,7 +45,9 @@ import {
 	normalizeServerUrl,
 	parseCalendarResources,
 	parseDiscovery,
+	principalPath,
 	principalUrl,
+	PrincipalAccessError,
 	type CalendarResource,
 	type DiscoveredCalendar,
 } from "./caldavXml";
@@ -62,7 +64,9 @@ export {
 	mergeCalendarData,
 	normalizeServerUrl,
 	parseDiscovery,
+	principalPath,
 	principalUrl,
+	PrincipalAccessError,
 	responseBlocks,
 	calendarDataBlocks,
 } from "./caldavXml";
@@ -175,8 +179,14 @@ export async function discoverCalendars(
 		throw: false,
 	});
 
-	if (response.status === 401 || response.status === 403) {
-		throw new Error("CalDAV refused the credentials (HTTP 401/403). Check the username and password.");
+	if (response.status === 401) {
+		throw new Error("CalDAV refused the credentials (HTTP 401). Check the username and password.");
+	}
+	// 403/404 on the principal path is nearly always a path that does not exist:
+	// a hand-typed owner whose capitals a phone keyboard changed, or an owner
+	// segment that is simply wrong. Name the path that was tried.
+	if (response.status === 403 || response.status === 404) {
+		throw new PrincipalAccessError(principalPath(serverUrl, username, owner));
 	}
 	if (response.status !== 207 && response.status !== 200) {
 		throw new Error(`Calendar discovery failed with HTTP ${response.status}.`);

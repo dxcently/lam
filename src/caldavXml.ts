@@ -40,8 +40,21 @@ export interface CalendarResource {
 	data: string;
 }
 
+/**
+ * A server base URL as Lam should use it: whitespace and trailing slashes gone,
+ * and a web-calendar UI address reduced to the server root.
+ *
+ * People paste what the browser shows them, and a calendar web UI often lives one
+ * segment below the DAV root (`…/.web`); keeping that segment would put every
+ * principal path one level too deep. Nothing else is rewritten — in particular
+ * the case of a path is kept, because CalDAV paths are case-sensitive.
+ */
 export function normalizeServerUrl(url: string): string {
-	return url.trim().replace(/\/+$/, "");
+	return url
+		.trim()
+		.replace(/\/+$/, "")
+		.replace(/\/\.web$/i, "")
+		.replace(/\/+$/, "");
 }
 
 function safeDecode(value: string): string {
@@ -109,6 +122,27 @@ export function hrefToPath(href: string, serverUrl: string): string {
 	}
 	if (!path.startsWith("/")) path = `/${path}`;
 	return path;
+}
+
+/**
+ * The server-relative path of the principal collection, exactly as it will be
+ * requested: `/Khoa/`, not `/khoa/`. That is what a 403/404 should name, because
+ * the usual cause is a capital the keyboard added.
+ */
+export function principalPath(serverUrl: string, username: string, owner: string): string {
+	return hrefToPath(principalUrl(serverUrl, username, owner), serverUrl);
+}
+
+/**
+ * A Discover that was refused or answered with nothing at the principal path.
+ * It carries the path so the notice can name it: `No access to /Khoa/ — check the
+ * calendar owner's spelling and capitals.`
+ */
+export class PrincipalAccessError extends Error {
+	constructor(readonly path: string) {
+		super(`No access to ${path} — check the calendar owner's spelling and capitals.`);
+		this.name = "PrincipalAccessError";
+	}
 }
 
 /** `YYYYMMDDTHHMMSSZ` as CalDAV's `time-range` wants it. */

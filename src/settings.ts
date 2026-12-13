@@ -32,7 +32,7 @@ import {
 	SettingGroup,
 	type SecretStorage,
 } from "obsidian";
-import { discoverCalendars, type DiscoveredCalendar } from "./caldav";
+import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "./caldav";
 import {
 	calendarEntries,
 	DEFAULT_CALENDAR_FOLDER,
@@ -85,6 +85,20 @@ function looksLikeSecretId(value: string): boolean {
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * An input that holds a URL, an account or a path — text that is used verbatim
+ * and is case-sensitive on the server. Mobile keyboards otherwise capitalise the
+ * first letter (`khoa` → `Khoa`, which is a different CalDAV path and a 403) and
+ * the spellchecker underlines every path. Nothing here changes the VALUE: only
+ * the keyboard's help is switched off.
+ */
+function noTextAssist(input: HTMLInputElement): HTMLInputElement {
+	input.setAttribute("autocapitalize", "none");
+	input.setAttribute("autocorrect", "off");
+	input.spellcheck = false;
+	return input;
 }
 
 export class LamSettingTab extends PluginSettingTab {
@@ -430,34 +444,42 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Base URL")
-				.setDesc("e.g. https://radicale.example.com. The owner's path is appended to it.")
-				.addText((text) =>
+				.setDesc(
+					"e.g. https://radicale.example.com. The owner's path is appended to it; a web " +
+						"calendar address ending in /.web is accepted and reduced to the server root.",
+				)
+				.addText((text) => {
+					noTextAssist(text.inputEl);
 					text
 						.setPlaceholder("https://radicale.example.com")
 						.setValue(server.url)
 						.onChange(async (value) => {
-							const next = value.trim();
+							// Pasting the address the browser shows is normal, so the value
+							// is normalised rather than rejected: trailing `/.web` and
+							// slashes are the two things a copied UI URL always carries.
+							const next = normalizeServerUrl(value);
 							if (next === server.url) return;
 							server.url = next;
 							// A different server means every cached body is suspect.
 							this.forgetServerCalendars(server, false);
 							await this.plugin.saveSettings();
-						}),
-				),
+						});
+				}),
 		);
 
 		group.addSetting((setting) =>
 			setting
 				.setName("Username")
 				.setDesc("The account used to log in.")
-				.addText((text) =>
+				.addText((text) => {
+					noTextAssist(text.inputEl);
 					text.setValue(server.username).onChange(async (value) => {
 						const next = value.trim();
 						if (next === server.username) return;
 						server.username = next;
 						await this.plugin.saveSettings();
-					}),
-				),
+					});
+				}),
 		);
 
 		this.renderPassword(group, server);
@@ -465,8 +487,12 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Calendar owner")
-				.setDesc("Optional. Whose calendars to list, when that is not the login account.")
-				.addText((text) =>
+				.setDesc(
+					"Optional. Whose calendars to list, when that is not the login account. " +
+						"Paths are case-sensitive, so the capitals must match the server's.",
+				)
+				.addText((text) => {
+					noTextAssist(text.inputEl);
 					text
 						.setPlaceholder("same as username")
 						.setValue(server.owner)
@@ -476,8 +502,8 @@ export class LamSettingTab extends PluginSettingTab {
 							server.owner = next;
 							this.forgetServerCalendars(server, false);
 							await this.plugin.saveSettings();
-						}),
-				),
+						});
+				}),
 		);
 
 		group.addSetting((setting) =>
@@ -603,7 +629,13 @@ export class LamSettingTab extends PluginSettingTab {
 								);
 							} catch (error) {
 								this.discovered.delete(server.id);
-								new Notice(`Lam: discovery failed — ${errorMessage(error)}`);
+								// A refused/missing principal path already says which path
+								// it tried, so it is reported as it is rather than wrapped.
+								new Notice(
+									error instanceof PrincipalAccessError
+										? `Lam: ${error.message}`
+										: `Lam: discovery failed — ${errorMessage(error)}`,
+								);
 							} finally {
 								button.setDisabled(false);
 								button.setButtonText("Discover calendars");
