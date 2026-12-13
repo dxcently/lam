@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	dayDistanceLabel,
 	dayHeadingSeparator,
-	hasDeadlineWarning,
 	highPriorityTasks,
 	isHighPriority,
 	isWithinWarningWindow,
@@ -154,16 +153,6 @@ describe("isWithinWarningWindow", () => {
 		expect(isWithinWarningWindow(TODAY, TODAY, 0)).toBe(false);
 		expect(isWithinWarningWindow("2026-01-11", TODAY, 0)).toBe(false);
 	});
-
-	it("agrees with the deadline warning about a due date, day for day", () => {
-		const due = (date: string): VaultTask => task(`- [ ] call 📅 ${date}`);
-		for (const date of ["2026-01-09", "2026-01-10", "2026-01-11", "2026-01-13", "2026-01-14"]) {
-			// The warning is about days AFTER today, and skips today's own tasks.
-			const warned = hasDeadlineWarning(due(date), TODAY, 3);
-			const inside = isWithinWarningWindow(date, TODAY, 3);
-			expect(warned).toBe(inside && date !== TODAY);
-		}
-	});
 });
 
 describe("dayDistanceLabel", () => {
@@ -203,66 +192,40 @@ describe("dayHeadingSeparator", () => {
 	});
 });
 
-describe("hasDeadlineWarning", () => {
-	it("warns for an unscheduled task due inside the window", () => {
-		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-12"), TODAY, 3)).toBe(true);
-	});
-
-	it("does not warn for a scheduled task — it already has its own day", () => {
-		expect(hasDeadlineWarning(task("- [ ] call ⏳ 2026-01-11 📅 2026-01-12"), TODAY, 3)).toBe(false);
-	});
-
-	it("does not warn on the due day itself, which is already today's", () => {
-		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-10"), TODAY, 3)).toBe(false);
-	});
-
-	it("does not warn for an overdue or a distant task", () => {
-		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-09"), TODAY, 3)).toBe(false);
-		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-02-09"), TODAY, 3)).toBe(false);
-	});
-
-	it("does not warn for a finished task, or with the warning off", () => {
-		expect(hasDeadlineWarning(task("- [x] call 📅 2026-01-12"), TODAY, 3)).toBe(false);
-		expect(hasDeadlineWarning(task("- [ ] call 📅 2026-01-12"), TODAY, 0)).toBe(false);
-	});
-});
-
-describe("deadline warning placement", () => {
+describe("a task appears only under its own day", () => {
 	const options = {
 		showDone: false,
 		overdueOnToday: true,
 		today: TODAY,
 		horizonFrom: "2025-12-01",
 		horizonTo: "2026-03-01",
-		warningDays: 3,
 	};
 
-	it("puts a soon-due unscheduled task under today as well", () => {
+	it("leaves a task due in the coming days out of today's rows", () => {
 		const due = task("- [ ] report 📅 2026-01-12");
 		const index = buildTaskIndex([due], options);
 		expect(index.get("2026-01-12")?.map((i) => i.date)).toEqual(["2026-01-12"]);
-		const today = index.get(TODAY) ?? [];
-		expect(today).toHaveLength(1);
-		expect(today[0].deadline).toBe(true);
-		expect(today[0].overdue).toBe(false);
+		expect(index.get(TODAY) ?? []).toEqual([]);
 	});
 
-	it("leaves a scheduled or distant task where it is", () => {
+	it("leaves a scheduled or a distant task out of today too", () => {
 		const scheduled = task("- [ ] report ⏳ 2026-01-11 📅 2026-01-12");
 		const distant = task("- [ ] later 📅 2026-03-01");
 		const index = buildTaskIndex([scheduled, distant], options);
 		expect(index.get(TODAY) ?? []).toEqual([]);
 	});
 
-	it("does not list a task twice on one day", () => {
-		// Overdue AND due inside the window: one row, not two.
-		const task1 = task("- [ ] carry over ⏳ 2026-01-05 📅 2026-01-12");
+	it("still pulls an overdue task onto today, once", () => {
+		const task1 = task("- [ ] carry over 📅 2026-01-05");
 		const index = buildTaskIndex([task1], options);
+		expect(index.get("2026-01-05")).toHaveLength(1);
 		expect(index.get(TODAY)).toHaveLength(1);
+	});
 
-		// A task placed on today whose 📅 is inside the window is already today's.
-		const here = task("- [ ] here ⏳ 2026-01-10 📅 2026-01-12");
-		expect(buildTaskIndex([here], options).get(TODAY)).toHaveLength(1);
+	it("repeats nothing: a repeating task keeps its own days", () => {
+		const index = buildTaskIndex([task("- [ ] water 📅 2026-01-08 🔁 every day")], options);
+		expect(index.get(TODAY)?.map((i) => i.date)).toEqual([TODAY]);
+		expect(index.get("2026-01-12")?.map((i) => i.date)).toEqual(["2026-01-12"]);
 	});
 });
 

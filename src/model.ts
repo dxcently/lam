@@ -1,7 +1,6 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
 import { addDays, dayOf, formatTime, minutesOfDay } from "./dates";
-import { hasDeadlineWarning } from "./agenda";
 import { expandOccurrences } from "./recur";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
@@ -63,7 +62,6 @@ interface TaskIndexOptions {
 	today: string;
 	horizonFrom: string;
 	horizonTo: string;
-	warningDays?: number;
 }
 
 export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): Map<string, TaskInstance[]> {
@@ -81,8 +79,6 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 		if (bucket.some((existing) => existing.task === instance.task)) return;
 		bucket.push(instance);
 	};
-
-	const warningDays = options.warningDays ?? 0;
 
 	for (const task of tasks) {
 		const done = isDone(task);
@@ -105,10 +101,6 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 
 		if (!done && options.overdueOnToday && task.placement < options.today) {
 			push({ date: options.today, task, future: false, overdue: true });
-		}
-
-		if (hasDeadlineWarning(task, options.today, warningDays)) {
-			push({ date: options.today, task, future: false, overdue: false, deadline: true });
 		}
 	}
 

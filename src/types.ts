@@ -137,7 +137,6 @@ export interface TaskInstance {
 	future: boolean;
 	/** True when this is an unfinished past task pulled onto today. */
 	overdue: boolean;
-	deadline?: boolean;
 }
 
 /** A task line parsed from the vault. */

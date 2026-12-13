@@ -40,14 +40,6 @@ function priorityRank(task: VaultTask): number {
 	return 2;
 }
 
-export function hasDeadlineWarning(task: VaultTask, today: string, warningDays: number): boolean {
-	if (!Number.isFinite(warningDays) || warningDays <= 0) return false;
-	if (!task.due || task.scheduled) return false;
-	if (isDone(task)) return false;
-	const days = diffDays(today, task.due);
-	return days > 0 && days <= Math.round(warningDays);
-}
-
 export function isWithinWarningWindow(day: string, today: string, warningDays: number): boolean {
 	if (!Number.isFinite(warningDays) || warningDays <= 0) return false;
 	const days = diffDays(today, day);

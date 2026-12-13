@@ -634,7 +634,6 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const classes = ["lam-row", "lam-row-task"];
 	if (instance.future) classes.push("is-future");
 	if (instance.overdue) classes.push("is-overdue");
-	if (instance.deadline) classes.push("is-deadline");
 	if (type === "DONE") classes.push("is-done");
 	if (type === "CANCELLED") classes.push("is-cancelled");
 	const row = el(parent, "div", classes.join(" "));
@@ -792,7 +791,6 @@ export function renderHighPrioritySection(
 			task,
 			future: false,
 			overdue: task.placement < today,
-			deadline: false,
 		});
 	}
 	return new Set(tasks);
