@@ -1,10 +1,12 @@
 /**
- * The one form in Lam: create or edit an event in the own calendar.
+ * The one form in Lam: create or edit an event.
  *
- * It edits an `OwnEventDraft` and nothing else — the writing (which file, which
- * properties, `SEQUENCE`, note links) belongs to `own.ts`, and the host's
- * `saveOwnEvent` puts it in the vault. Nothing here can touch a read-only
- * calendar, because the caller only ever opens it for an own event.
+ * It edits an `OwnEventDraft` and nothing else — the writing (which file or
+ * resource, which properties, `SEQUENCE`, note links) belongs to `own.ts` and
+ * `main.ts`. Since 0.6.0 the same form serves both calendars Lam may write: the
+ * own one (a file per event in the vault) and any server collection whose
+ * privilege set grants write. A **Calendar** row picks between them; an existing
+ * event never changes calendar — the row is fixed when editing.
  *
  * Linked notes ("tracking notes within events") are the interesting part:
  *
@@ -21,16 +23,44 @@
 
 import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsidian";
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "./dates";
-import { OWN_CALENDAR_NAME, type OwnEventDraft } from "./own";
+import type { OwnEventDraft } from "./own";
+import { OWN_KEY } from "./sources";
+
+/** Which event the form is editing: an own-calendar file, or a server resource. */
+export type FormTarget =
+	| { kind: "own"; path: string }
+	| { kind: "server"; calendarKey: string; uid: string };
+
+/** One calendar a NEW event may be created on. */
+export interface CalendarChoice {
+	/** `own`, or the `caldav:<server id>:<collection path>` key. */
+	key: string;
+	/** What the dropdown shows. */
+	name: string;
+}
+
+/**
+ * How a write ended. `conflict` means the event changed elsewhere: Lam reloaded
+ * that calendar, showed its notice and reopened the fresh version, so this form
+ * closes rather than overwriting it. `failed` leaves the form open.
+ */
+export type SaveOutcome = "saved" | "conflict" | "failed";
 
 /** What the form needs from the plugin. */
 export interface OwnCalendarHost {
 	app: App;
+	/** The own calendar first, then every server calendar Lam may write. */
+	eventCalendars(): CalendarChoice[];
 	/**
 	 * Write one draft to the vault: a new file named after the UID, or
-	 * `existingPath` rewritten in place with its unknown properties kept.
+	 * `existing` rewritten in place with its unknown properties kept.
 	 */
-	saveOwnEvent(draft: OwnEventDraft, existingPath: string | null): Promise<void>;
+	saveOwnEvent(draft: OwnEventDraft, existing: FormTarget | null): Promise<void>;
+	/**
+	 * Write one draft to a server collection: a new resource (`uid` `null`), or
+	 * the resource `uid` rewritten from its own fetched body.
+	 */
+	saveServerEvent(draft: OwnEventDraft, calendarKey: string, uid: string | null): Promise<SaveOutcome>;
 }
 
 /** A name that is safe as a note file name, from an event title. */
@@ -69,8 +99,12 @@ class NoteSuggest extends FuzzySuggestModal<TFile> {
 export class EventFormModal extends Modal {
 	private readonly host: OwnCalendarHost;
 	private draft: OwnEventDraft;
-	/** The file being edited; `null` creates a new one. */
-	private readonly existingPath: string | null;
+	/** The event being edited; `null` creates a new one. */
+	private readonly target: FormTarget | null;
+	/** Every calendar this form may create on, own first. */
+	private readonly choices: CalendarChoice[];
+	/** The calendar selected now — the one a new event is created on. */
+	private calendarKey: string;
 
 	private titleInput: HTMLInputElement | null = null;
 	private locationInput: HTMLInputElement | null = null;
@@ -83,29 +117,46 @@ export class EventFormModal extends Modal {
 	/** True once the user has set the end themselves — then it stops following the start. */
 	private endTouched = false;
 
-	constructor(host: OwnCalendarHost, draft: OwnEventDraft, existingPath: string | null = null) {
+	constructor(
+		host: OwnCalendarHost,
+		draft: OwnEventDraft,
+		target: FormTarget | null = null,
+		selectedKey = "",
+	) {
 		super(host.app);
 		this.host = host;
 		this.draft = { ...draft, notes: [...draft.notes] };
-		this.existingPath = existingPath;
+		this.target = target;
+		this.choices = host.eventCalendars();
+		this.calendarKey = resolveCalendar(this.choices, target, selectedKey);
 	}
 
 	onOpen(): void {
 		const { contentEl, titleEl } = this;
-		titleEl.setText(
-			this.existingPath === null ? `New ${OWN_CALENDAR_NAME} event` : `Edit ${OWN_CALENDAR_NAME} event`,
-		);
+		titleEl.setText(this.target === null ? "New event" : "Edit event");
 		contentEl.addClass("lam-form");
+
+		// A repeating OWN event is not editable — the form says so instead of
+		// flattening the series. A repeating SERVER event reaches this form only
+		// through "Edit series", which changes the master and keeps the RRULE.
+		if (this.draft.recurring && this.target !== null && this.target.kind === "own") {
+			contentEl.createEl("p", {
+				cls: "lam-form-note",
+				text:
+					"This event repeats. Recurring own events are not editable yet — remove its RRULE line " +
+					"in the .ics file to edit it as a single event.",
+			});
+			new Setting(contentEl).addButton((button) => button.setButtonText("Close").onClick(() => this.close()));
+			return;
+		}
 
 		if (this.draft.recurring) {
 			contentEl.createEl("p", {
 				cls: "lam-form-note",
 				text:
-					"This event repeats. Recurring events are not editable yet — remove its RRULE line " +
-					"in the .ics file to edit it as a single event.",
+					"This event repeats. The change applies to the whole series — its repeat rule is kept " +
+					"as it is, and single occurrences are not edited here.",
 			});
-			new Setting(contentEl).addButton((button) => button.setButtonText("Close").onClick(() => this.close()));
-			return;
 		}
 
 		this.renderFields(contentEl);
@@ -114,7 +165,7 @@ export class EventFormModal extends Modal {
 		new Setting(contentEl)
 			.addButton((button) =>
 				button
-					.setButtonText(this.existingPath === null ? "Create" : "Save")
+					.setButtonText(this.target === null ? "Create" : "Save")
 					.setCta()
 					.onClick(() => void this.save()),
 			)
@@ -130,6 +181,8 @@ export class EventFormModal extends Modal {
 	/* ---------------- fields ---------------- */
 
 	private renderFields(parent: HTMLElement): void {
+		this.renderCalendarField(parent);
+
 		new Setting(parent)
 			.setName("Title")
 			.addText((text) => {
@@ -195,6 +248,24 @@ export class EventFormModal extends Modal {
 			});
 
 		this.setAllDay(this.draft.allDay);
+	}
+
+	/**
+	 * Where the event goes: the own calendar, or any server collection whose
+	 * server granted Lam write. Disabled while editing — moving an event between
+	 * calendars is not in this version.
+	 */
+	private renderCalendarField(parent: HTMLElement): void {
+		const setting = new Setting(parent).setName("Calendar");
+		if (this.target !== null) setting.setDesc("The calendar of an existing event is fixed.");
+		setting.addDropdown((dropdown) => {
+			for (const choice of this.choices) dropdown.addOption(choice.key, choice.name);
+			dropdown.setValue(this.calendarKey);
+			dropdown.setDisabled(this.target !== null);
+			dropdown.onChange((value) => {
+				this.calendarKey = value;
+			});
+		});
 	}
 
 	private setAllDay(allDay: boolean): void {
@@ -338,13 +409,39 @@ export class EventFormModal extends Modal {
 			new Notice(`Lam: ${problem}`);
 			return;
 		}
+		const draft = { ...this.draft, notes: [...this.draft.notes] };
 		try {
-			await this.host.saveOwnEvent({ ...this.draft, notes: [...this.draft.notes] }, this.existingPath);
+			if (this.target === null) {
+				if (this.calendarKey === OWN_KEY) {
+					await this.host.saveOwnEvent(draft, null);
+				} else if ((await this.host.saveServerEvent(draft, this.calendarKey, null)) === "failed") {
+					return;
+				}
+			} else if (this.target.kind === "own") {
+				await this.host.saveOwnEvent(draft, this.target);
+			} else if ((await this.host.saveServerEvent(draft, this.target.calendarKey, this.target.uid)) === "failed") {
+				return;
+			}
 			this.close();
 		} catch (error) {
 			new Notice(`Lam: could not save the event — ${message(error)}`);
 		}
 	}
+}
+
+/**
+ * The calendar the form starts on: the target's own when editing, else the one
+ * the caller asked for, else the own calendar — so a new event lands in Lam's
+ * calendar unless another one is picked for it.
+ */
+function resolveCalendar(
+	choices: readonly CalendarChoice[],
+	target: FormTarget | null,
+	wanted: string,
+): string {
+	if (target !== null) return target.kind === "own" ? OWN_KEY : target.calendarKey;
+	if (choices.some((choice) => choice.key === wanted)) return wanted;
+	return choices[0]?.key ?? OWN_KEY;
 }
 
 function message(error: unknown): string {

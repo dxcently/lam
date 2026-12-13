@@ -37,6 +37,11 @@ export interface IcsOccurrence {
 	description: string;
 	/** True when the occurrence came from a repeating series. */
 	recurring: boolean;
+	/**
+	 * True when this occurrence is one instance of a series that was changed on its
+	 * own (`RECURRENCE-ID`) — the exception's own VEVENT, not its master.
+	 */
+	override: boolean;
 }
 
 /** Safety valve: never walk more than this many instances of one event. */
@@ -83,6 +88,7 @@ function makeOccurrence(
 	to: string,
 	start?: ICAL.Time,
 	duration?: { ms: number; days: number },
+	override = false,
 ): IcsOccurrence | null {
 	let startTime: ICAL.Time;
 	try {
@@ -107,6 +113,7 @@ function makeOccurrence(
 			location: textOf(event, "location"),
 			description: textOf(event, "description"),
 			recurring,
+			override,
 		};
 	}
 
@@ -138,6 +145,7 @@ function makeOccurrence(
 		location: textOf(event, "location"),
 		description: textOf(event, "description"),
 		recurring,
+		override,
 	};
 }
 
@@ -240,7 +248,7 @@ export class IcsCalendar {
 				const recurrenceId = exception.component.getFirstPropertyValue("recurrence-id") as ICAL.Time | null;
 				const key = instanceKey(recurrenceId);
 				if (key !== null) overriddenStarts.add(key);
-				const occurrence = makeOccurrence(exception, uid, true, from, to);
+				const occurrence = makeOccurrence(exception, uid, true, from, to, undefined, undefined, true);
 				if (occurrence) out.push(occurrence);
 			}
 

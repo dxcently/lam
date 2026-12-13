@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
 	calendarUrl,
+	grantsWrite,
 	hrefToPath,
 	icsDate,
 	mergeCalendarData,
 	normalizeServerUrl,
+	parseCalendarResources,
 	parseDiscovery,
+	principalPath,
 	principalUrl,
+	PrincipalAccessError,
 } from "./caldavXml";
 import { parseCalendarData } from "./ics";
 
@@ -37,6 +41,10 @@ const DISCOVERY = `<?xml version="1.0" encoding="utf-8"?>
         <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
         <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
         <cs:calendar-color>#4f7cff</cs:calendar-color>
+        <d:current-user-privilege-set>
+          <d:privilege><d:read/></d:privilege>
+          <d:privilege><d:write/></d:privilege>
+        </d:current-user-privilege-set>
       </d:prop>
     </d:propstat>
   </d:response>
@@ -146,6 +154,19 @@ describe("URLs and dates", () => {
 		expect(normalizeServerUrl("")).toBe("");
 	});
 
+	it("reduces a pasted web-calendar address to the server root", () => {
+		// What the browser's address bar shows when a calendar web UI lives one
+		// segment below the DAV root — pasting it must not push every path deeper.
+		expect(normalizeServerUrl("https://host/radicale/.web")).toBe("https://host/radicale");
+		expect(normalizeServerUrl(" https://host/radicale/.web/ ")).toBe("https://host/radicale");
+		expect(normalizeServerUrl("https://host/.web//")).toBe("https://host");
+		// Only that exact last segment: a collection named `.webdav` is a real path.
+		expect(normalizeServerUrl("https://host/khoa/.webdav")).toBe("https://host/khoa/.webdav");
+		// Case is kept everywhere else — CalDAV paths are case-sensitive, and a
+		// lowercased owner is a different path.
+		expect(normalizeServerUrl("https://Host/Radicale/Khoa/")).toBe("https://Host/Radicale/Khoa");
+	});
+
 	it("builds an absolute collection URL from a server-relative path", () => {
 		expect(calendarUrl("https://host/radicale/", "/khoa/personal/")).toBe(
 			"https://host/radicale/khoa/personal/",
@@ -164,6 +185,22 @@ describe("URLs and dates", () => {
 	});
 });
 
+describe("principalPath", () => {
+	it("names the path Discovery actually asks for, capitals included", () => {
+		expect(principalPath("https://host/radicale", "magi", "Khoa")).toBe("/Khoa/");
+		expect(principalPath("https://host/radicale", "magi", "")).toBe("/magi/");
+		// A base URL that already ends at the principal is not folded in twice.
+		expect(principalPath("https://host/radicale/Khoa", "magi", "Khoa")).toBe("/");
+	});
+
+	it("builds the notice a refused or missing owner path gets", () => {
+		const error = new PrincipalAccessError("/Khoa/");
+		expect(error).toBeInstanceOf(Error);
+		expect(error.path).toBe("/Khoa/");
+		expect(error.message).toBe("No access to /Khoa/ — check the calendar owner's spelling and capitals.");
+	});
+});
+
 describe("parseDiscovery", () => {
 	it("lists the event calendars, skipping the principal, VTODO-only and plain collections", () => {
 		const found = parseDiscovery(DISCOVERY, "https://host/radicale", "https://host/radicale/khoa/");
@@ -174,8 +211,63 @@ describe("parseDiscovery", () => {
 		expect(found[1].components).toEqual(["VEVENT", "VTODO"]);
 	});
 
+	it("marks a calendar writable only when its privilege set grants write", () => {
+		const found = parseDiscovery(DISCOVERY, "https://host/radicale", "https://host/radicale/khoa/");
+		// Personal grants <write/>; Chores and Work report no privilege set at all,
+		// which is read-only — missing information is never permission.
+		expect(found.map((calendar) => [calendar.name, calendar.writable])).toEqual([
+			["Personal", true],
+			["Work", false],
+		]);
+
+		const granted = (privilege: string): string => `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/khoa/shared/</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:displayname>Shared</d:displayname>
+        <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+        <d:current-user-privilege-set>${privilege}</d:current-user-privilege-set>
+      </d:prop>
+    </d:propstat>
+  </d:response>
+</d:multistatus>`;
+
+		expect(parseDiscovery(granted("<d:privilege><d:write/></d:privilege>"), "https://host", "https://host/khoa/")[0].writable).toBe(true);
+		expect(
+			parseDiscovery(granted("<d:privilege><d:write-content/></d:privilege>"), "https://host", "https://host/khoa/")[0]
+				.writable,
+		).toBe(true);
+		expect(
+			parseDiscovery(granted("<d:privilege><d:read/></d:privilege>"), "https://host", "https://host/khoa/")[0].writable,
+		).toBe(false);
+		// `write-properties` is not `write`: it must not open the calendar to events.
+		expect(grantsWrite("<d:privilege><d:write-properties/></d:privilege>")).toBe(false);
+		expect(grantsWrite("")).toBe(false);
+	});
+
 	it("returns nothing for a reply with no calendars", () => {
 		expect(parseDiscovery("<d:multistatus xmlns:d=\"DAV:\"/>", "https://host", "https://host/khoa/")).toEqual([]);
+	});
+});
+
+describe("parseCalendarResources", () => {
+	it("keeps each resource's href, etag and own body for an edit", () => {
+		const resources = parseCalendarResources(REPORT);
+		expect(resources.map((resource) => resource.href)).toEqual([
+			"/radicale/khoa/personal/one.ics",
+			"/radicale/khoa/personal/two.ics",
+		]);
+		expect(resources.map((resource) => resource.etag)).toEqual(['"1"', '"2"']);
+		// The body is the resource's own text, not the merged wrapper.
+		expect(resources[0].data.startsWith("BEGIN:VCALENDAR")).toBe(true);
+		expect(resources[0].data).toContain("UID:one@example.com");
+		expect(resources[0].data).not.toContain("UID:two@example.com");
+	});
+
+	it("skips a response with no calendar object in it", () => {
+		const empty = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/x/</d:href></d:response></d:multistatus>`;
+		expect(parseCalendarResources(empty)).toEqual([]);
 	});
 });
 

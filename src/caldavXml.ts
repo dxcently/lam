@@ -21,10 +21,40 @@ export interface DiscoveredCalendar {
 	color: string;
 	/** Reported calendar components (`VEVENT`, `VTODO`, …). */
 	components: string[];
+	/**
+	 * True when the collection's `current-user-privilege-set` grants `write` or
+	 * `write-content`, so Lam may create, edit and delete events on it. A reply
+	 * with no privilege information reads as `false`: missing information is never
+	 * taken as permission.
+	 */
+	writable: boolean;
 }
 
+/** One calendar object (one `.ics` resource) as a `calendar-query` reply gives it. */
+export interface CalendarResource {
+	/** Server-relative path of the resource, e.g. `/khoa/personal/abc.ics`. */
+	href: string;
+	/** The resource's `getetag`, or "" when the server sent none. */
+	etag: string;
+	/** The resource's own iCalendar text, verbatim — the body an edit starts from. */
+	data: string;
+}
+
+/**
+ * A server base URL as Lam should use it: whitespace and trailing slashes gone,
+ * and a web-calendar UI address reduced to the server root.
+ *
+ * People paste what the browser shows them, and a calendar web UI often lives one
+ * segment below the DAV root (`…/.web`); keeping that segment would put every
+ * principal path one level too deep. Nothing else is rewritten — in particular
+ * the case of a path is kept, because CalDAV paths are case-sensitive.
+ */
 export function normalizeServerUrl(url: string): string {
-	return url.trim().replace(/\/+$/, "");
+	return url
+		.trim()
+		.replace(/\/+$/, "")
+		.replace(/\/\.web$/i, "")
+		.replace(/\/+$/, "");
 }
 
 function safeDecode(value: string): string {
@@ -92,6 +122,27 @@ export function hrefToPath(href: string, serverUrl: string): string {
 	}
 	if (!path.startsWith("/")) path = `/${path}`;
 	return path;
+}
+
+/**
+ * The server-relative path of the principal collection, exactly as it will be
+ * requested: `/Khoa/`, not `/khoa/`. That is what a 403/404 should name, because
+ * the usual cause is a capital the keyboard added.
+ */
+export function principalPath(serverUrl: string, username: string, owner: string): string {
+	return hrefToPath(principalUrl(serverUrl, username, owner), serverUrl);
+}
+
+/**
+ * A Discover that was refused or answered with nothing at the principal path.
+ * It carries the path so the notice can name it: `No access to /Khoa/ — check the
+ * calendar owner's spelling and capitals.`
+ */
+export class PrincipalAccessError extends Error {
+	constructor(readonly path: string) {
+		super(`No access to ${path} — check the calendar owner's spelling and capitals.`);
+		this.name = "PrincipalAccessError";
+	}
 }
 
 /** `YYYYMMDDTHHMMSSZ` as CalDAV's `time-range` wants it. */
@@ -183,10 +234,61 @@ export function calendarDataBlocks(xml: string): string[] {
 }
 
 /**
+ * True when a `current-user-privilege-set` grants `write` or `write-content` —
+ * the two privileges that mean "this collection accepts Lam's PUTs". A body with
+ * no privilege element at all answers `false`: an absent privilege set is taken
+ * as "read-only", never as permission.
+ */
+export function grantsWrite(xml: string): boolean {
+	return /<(?:[\w.-]+:)?(?:write|write-content)(?=[\s/>])/i.test(xml);
+}
+
+/**
+ * One `calendar-query` reply as its resources: each `response` with a calendar
+ * object's `href`, its `getetag` and its own iCalendar text. This is what an edit
+ * needs — the href to PUT, the etag to guard it with, and the body to keep every
+ * property Lam does not manage.
+ */
+export function parseCalendarResources(xml: string): CalendarResource[] {
+	const out: CalendarResource[] = [];
+	for (const block of responseBlocks(xml)) {
+		const href = textOf(block, "href");
+		const data = textOf(block, "calendar-data");
+		if (href === "" || data === "") continue;
+		out.push({ href, etag: textOf(block, "getetag"), data });
+	}
+	return out;
+}
+
+/** Every resource of a reply merged into one `VCALENDAR` body, for parsing. */
+export function mergeResources(resources: readonly CalendarResource[]): string {
+	const inner: string[] = [];
+	for (const resource of resources) {
+		const body = resource.data;
+		const begin = body.indexOf("BEGIN:VCALENDAR");
+		const end = body.lastIndexOf("END:VCALENDAR");
+		if (begin === -1 || end === -1) continue;
+		inner.push(
+			body
+				.slice(begin + "BEGIN:VCALENDAR".length, end)
+				.replace(/^\s*VERSION:[^\r\n]*\r?\n/m, "")
+				.replace(/^\s*PRODID:[^\r\n]*\r?\n/m, "")
+				.trim(),
+		);
+	}
+	if (inner.length === 0) return "";
+
+	return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lam//Calendar//EN", ...inner, "END:VCALENDAR"].join(
+		"\r\n",
+	);
+}
+
+/**
  * The calendars a discovery (`PROPFIND Depth: 1`) reply lists: every
  * `<response>` whose resourcetype is a calendar, skipping the principal
  * collection itself and any collection that publishes only non-event
- * components. Sorted by display name.
+ * components. Sorted by display name. Each one carries whether its
+ * `current-user-privilege-set` lets Lam write to it.
  */
 export function parseDiscovery(xml: string, serverUrl: string, principal: string): DiscoveredCalendar[] {
 	const selfPath = safeDecode(new URL(principal, "http://localhost/").pathname).replace(/\/+$/, "");
@@ -206,7 +308,13 @@ export function parseDiscovery(xml: string, serverUrl: string, principal: string
 
 		const color = textOf(block, "calendar-color");
 		const name = textOf(block, "displayname") || safeDecode(path.replace(/\/+$/, "").split("/").pop() ?? path);
-		found.push({ path: path.endsWith("/") ? path : `${path}/`, name, color, components });
+		found.push({
+			path: path.endsWith("/") ? path : `${path}/`,
+			name,
+			color,
+			components,
+			writable: grantsWrite(block),
+		});
 	}
 
 	found.sort((a, b) => a.name.localeCompare(b.name));
@@ -222,25 +330,5 @@ export function parseDiscovery(xml: string, serverUrl: string, principal: string
  * TZIDs; only the wrapper's VERSION/PRODID are dropped from each.
  */
 export function mergeCalendarData(xml: string): string {
-	const bodies = calendarDataBlocks(xml);
-	if (bodies.length === 0) return "";
-
-	const inner: string[] = [];
-	for (const body of bodies) {
-		const begin = body.indexOf("BEGIN:VCALENDAR");
-		const end = body.lastIndexOf("END:VCALENDAR");
-		if (begin === -1 || end === -1) continue;
-		inner.push(
-			body
-				.slice(begin + "BEGIN:VCALENDAR".length, end)
-				.replace(/^\s*VERSION:[^\r\n]*\r?\n/m, "")
-				.replace(/^\s*PRODID:[^\r\n]*\r?\n/m, "")
-				.trim(),
-		);
-	}
-	if (inner.length === 0) return "";
-
-	return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lam//Calendar//EN", ...inner, "END:VCALENDAR"].join(
-		"\r\n",
-	);
+	return mergeResources(parseCalendarResources(xml));
 }

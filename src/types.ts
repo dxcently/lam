@@ -18,12 +18,21 @@ export interface CalendarSettings {
 	 * leave it unset.
 	 */
 	name?: string;
+	/**
+	 * Server calendars only: true when the collection's
+	 * `DAV:current-user-privilege-set` granted `write`/`write-content` at the last
+	 * Discover or refresh, so Lam may create, edit and delete events on it. A
+	 * missing privilege set reads as `false`, and a vault `.ics` file calendar
+	 * leaves it unset — those are read-only, always.
+	 */
+	writable?: boolean;
 }
 
 /**
  * Which of the three sources a calendar, and every event it yields, comes from:
- * a read-only `.ics` file in the calendar folder, a read-only CalDAV collection,
- * or Lam's OWN calendar — the one Lam writes itself.
+ * a read-only `.ics` file in the calendar folder, a CalDAV collection (writable
+ * only when its server grants it — see `CalendarSettings.writable`), or Lam's
+ * OWN calendar — the one Lam writes itself.
  */
 export type CalendarSource = "vault" | "caldav" | "own";
 
@@ -55,8 +64,10 @@ export interface CalDavServer {
 
 /**
  * The last successful fetch of one server calendar. Occurrences only — no
- * response bodies, no credentials — and rewritten only when the fetch changed
- * something, so an offline start still shows the calendar.
+ * response bodies, no etags, no credentials — and rewritten only when the fetch
+ * changed something, so an offline start still shows the calendar. The raw
+ * iCalendar of each resource (href, etag, body) is what an edit starts from; it
+ * is kept in memory for the session, not here.
  */
 export interface CalDavCacheEntry {
 	/** When the fetch that produced this entry succeeded (ms since epoch). */
@@ -122,10 +133,18 @@ export interface CalendarEvent {
 	/** Which source produced it; the own-calendar copy wins when two agree. */
 	source: CalendarSource;
 	/**
-	 * Vault paths of the notes an OWN event links to (`X-LAM-NOTE`). Absent for
+	 * Vault paths of the notes an editable event links to (`X-LAM-NOTE`). Set for
+	 * Lam's own events and for events on a writable server calendar; absent for
 	 * every event Lam cannot edit.
 	 */
 	notes?: string[];
+	/** True when the occurrence came from a repeating series (`RRULE`/`RDATE`). */
+	recurring?: boolean;
+	/**
+	 * True when this occurrence is itself a `RECURRENCE-ID` override — one instance
+	 * of a series that was changed separately. Server overrides are read-only.
+	 */
+	recurrenceOverride?: boolean;
 }
 
 /** Where a new own event should start: the day (and, for a slot, the hour). */
