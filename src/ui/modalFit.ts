@@ -51,6 +51,8 @@ function trimModalGap(modal: Modal): void {
 		important(node, "min-height", "0");
 		important(node, "height", "auto");
 		important(node, "flex-grow", "0");
+		// A margin the platform's phone rules hang under the row is empty space too.
+		important(node, "margin-bottom", "0");
 		important(node, "padding-bottom", node === content ? CONTENT_PAD : "0");
 	}
 	important(card, "min-height", "0");

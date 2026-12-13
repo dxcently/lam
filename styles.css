@@ -2141,10 +2141,32 @@ textarea.lam-input {
 	border-bottom-color: var(--interactive-accent);
 }
 
+/* Lam's own row, never Obsidian's `modal-button-container`: its phone rules give
+   that class a safe-area margin and a padding of its own under the buttons. */
 .lam-modal-buttons {
-	margin-top: 0;
-	margin-bottom: 0;
-	padding-bottom: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	width: 100%;
+	margin: var(--size-4-3) 0 0;
+	padding: 0;
+}
+
+/* The column runs bottom-up, as Obsidian's own reversed container did: the DOM
+   order (Done, then Edit) is the desktop row's left-to-right order. */
+.is-phone .lam-modal-buttons {
+	flex-direction: column-reverse;
+}
+
+.is-phone .lam-modal-buttons button {
+	width: 100%;
+	margin: 0;
+}
+
+/* Desktop: one row at the right edge, the order it had in Obsidian's container. */
+body:not(.is-phone) .lam-modal-buttons {
+	flex-direction: row;
+	justify-content: flex-end;
 }
 
 .lam-modal-notes {
