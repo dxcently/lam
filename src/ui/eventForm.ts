@@ -3,6 +3,7 @@
 import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsidian";
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "../dates";
 import type { OwnEventDraft } from "../own";
+import { eventNoteFrontmatter } from "../eventNote";
 import { OWN_KEY } from "../sources";
 import type { CalendarEvent } from "../types";
 import { confirmDeleteEvent, lamModalShell } from "./view";
@@ -340,6 +341,13 @@ export class EventFormModal extends Modal {
 			return;
 		}
 		const day = this.startDate?.value && isValidYmd(this.startDate.value) ? this.startDate.value : todayYmd();
+		// The UID comes from the file or the server, so it is quoted — and an event
+		// whose UID cannot be written gets no note rather than a broken one.
+		const frontmatter = eventNoteFrontmatter(this.draft.uid, day);
+		if (frontmatter === null) {
+			new Notice("Lam: this event's UID holds characters a note cannot store, so no note was made.");
+			return;
+		}
 
 		try {
 			const parent = this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? "");
@@ -348,10 +356,7 @@ export class EventFormModal extends Modal {
 			let path = `${base}.md`;
 			for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${base} ${n}.md`;
 
-			const file = await this.app.vault.create(
-				path,
-				`---\nevent: ${this.draft.uid}\ndate: ${day}\n---\n\n`,
-			);
+			const file = await this.app.vault.create(path, frontmatter);
 			this.draft.notes.push(file.path);
 			this.renderNotes();
 			await this.app.workspace.getLeaf(false).openFile(file);
