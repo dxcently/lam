@@ -21,7 +21,7 @@
  */
 
 import { AbstractInputSuggest, FuzzySuggestModal, prepareFuzzySearch, TFolder, type App } from "obsidian";
-import { rankPaths } from "./paths";
+import { rankPaths } from "../paths";
 
 /** What a picker offers: the vault's folders, or its `.ics` files and folders. */
 /**

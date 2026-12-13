@@ -43,12 +43,12 @@ import {
 	weekNumber,
 	weekdayHeaders,
 	compactDayLabel,
-} from "./dates";
+} from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { MARK_SLOTS } from "./marks";
-import { daySlice, upcomingDays, type EventIndex } from "./model";
-import { filterEvents, filterTasks } from "./search";
-import { tasksColor } from "./sources";
+import { MARK_SLOTS } from "../marks";
+import { daySlice, upcomingDays, type EventIndex } from "../model";
+import { filterEvents, filterTasks } from "../search";
+import { tasksColor } from "../sources";
 import {
 	GoToDateModal,
 	HeaderSearch,
@@ -70,7 +70,7 @@ import {
 	watchLongPress,
 	type LamHost,
 } from "./view";
-import type { TaskInstance } from "./types";
+import type { TaskInstance } from "../types";
 
 /** How many days with items the Upcoming list shows after the selected day. */
 const UPCOMING_LIMIT = 7;

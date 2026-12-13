@@ -114,7 +114,7 @@ import {
 	type FormTarget,
 	type OwnCalendarHost,
 	type SaveOutcome,
-} from "./eventForm";
+} from "./ui/eventForm";
 import { pruneDoneEvents, readDoneEvents, toggleDoneEvent } from "./done";
 import { IcsCalendar } from "./ics";
 import {
@@ -151,12 +151,12 @@ import {
 	upsertOwnEvent,
 	type OwnEventDraft,
 } from "./own";
-import { LamPanelView } from "./panel";
+import { LamPanelView } from "./ui/panel";
 import { eventState as eventRowState, type EventState } from "./passed";
 import { publishDiff, type LocalEvent } from "./publish";
 import { isPublishedTask, taskPublishSet } from "./publishTasks";
-import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
-import { LamSidebarView } from "./sidebar";
+import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./ui/settings";
+import { LamSidebarView } from "./ui/sidebar";
 import {
 	caldavKey,
 	caldavKeyParts,
@@ -184,7 +184,7 @@ import type {
 	TaskStatus,
 	VaultTask,
 } from "./types";
-import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./view";
+import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./ui/view";
 import { clampHourHeight } from "./zoom";
 
 /** How far either side of today's month the one task index reaches. */

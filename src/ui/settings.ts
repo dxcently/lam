@@ -47,7 +47,7 @@ import {
 	type SecretStorage,
 	type TextComponent,
 } from "obsidian";
-import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "./caldav";
+import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "../caldav";
 import {
 	calendarEntries,
 	DEFAULT_CALENDAR_FOLDER,
@@ -56,13 +56,13 @@ import {
 	PALETTE,
 	sourceToAdd,
 	type CalendarEntry,
-} from "./icsFiles";
-import { weekdayName } from "./dates";
-import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "./model";
-import { addExcludedFolder, hasFolder, removeExcludedFolder } from "./paths";
+} from "../icsFiles";
+import { weekdayName } from "../dates";
+import { UPCOMING_RANGE_DEFAULT, UPCOMING_RANGE_MAX, UPCOMING_RANGE_MIN } from "../model";
+import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
-import type LamPlugin from "./main";
-import { normalizePath, OWN_FILE_NAME } from "./own";
+import type LamPlugin from "../main";
+import { normalizePath, OWN_FILE_NAME } from "../own";
 import {
 	caldavKey,
 	caldavKeyParts,
@@ -70,9 +70,9 @@ import {
 	serverSectionTitle,
 	tasksColor,
 	TASKS_KEY,
-} from "./sources";
-import type { CalDavServer, CalendarSettings, LamData } from "./types";
-import { HOUR_HEIGHT_DEFAULT } from "./zoom";
+} from "../sources";
+import type { CalDavServer, CalendarSettings, LamData } from "../types";
+import { HOUR_HEIGHT_DEFAULT } from "../zoom";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;

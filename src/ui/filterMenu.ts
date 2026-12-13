@@ -43,7 +43,7 @@
  */
 
 import { Menu, type MenuPositionDef } from "obsidian";
-import { WHEN_OPTIONS, filterIsActive, type WhenFilter } from "./filter";
+import { WHEN_OPTIONS, filterIsActive, type WhenFilter } from "../filter";
 import {
 	filterSections,
 	setAllCalendarsShown,
@@ -52,8 +52,8 @@ import {
 	TASKS_KEY,
 	type FilterEntry,
 	type FilterSection,
-} from "./sources";
-import { ownFilePath } from "./own";
+} from "../sources";
+import { ownFilePath } from "../own";
 import { iconButton, type LamHost } from "./view";
 
 /**

@@ -40,10 +40,10 @@
  */
 
 import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsidian";
-import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "./dates";
-import type { OwnEventDraft } from "./own";
-import { OWN_KEY } from "./sources";
-import type { CalendarEvent } from "./types";
+import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "../dates";
+import type { OwnEventDraft } from "../own";
+import { OWN_KEY } from "../sources";
+import type { CalendarEvent } from "../types";
 import { confirmDeleteEvent, lamModalShell } from "./view";
 
 /**

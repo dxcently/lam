@@ -85,19 +85,19 @@ import {
 	todayYmd,
 	weekNumber,
 	weekdayHeaders,
-} from "./dates";
+} from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { dayNumberClass, focusRange, stepFocus, weekDays } from "./focus";
-import { IcsCalendar } from "./ics";
-import { paletteColor } from "./icsFiles";
-import { MARK_SLOTS, SMALL_MARK_SLOTS } from "./marks";
-import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "./model";
-import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
-import { OWN_CALENDAR_NAME, ownFilePath } from "./own";
-import { filterEvents, filterTasks } from "./search";
-import { OWN_KEY, TASKS_KEY, tasksColor } from "./sources";
-import { isDone } from "./tasks";
-import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
+import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
+import { IcsCalendar } from "../ics";
+import { paletteColor } from "../icsFiles";
+import { MARK_SLOTS, SMALL_MARK_SLOTS } from "../marks";
+import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "../model";
+import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
+import { OWN_CALENDAR_NAME, ownFilePath } from "../own";
+import { filterEvents, filterTasks } from "../search";
+import { OWN_KEY, TASKS_KEY, tasksColor } from "../sources";
+import { isDone } from "../tasks";
+import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
 import {
 	GoToDateModal,
 	HeaderSearch,
@@ -121,7 +121,7 @@ import {
 	watchLongPress,
 	type LamHost,
 } from "./view";
-import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "./zoom";
+import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
 const MODES: { mode: ViewMode; label: string }[] = [
 	{ mode: "year", label: "Year" },

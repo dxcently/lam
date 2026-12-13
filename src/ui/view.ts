@@ -73,7 +73,7 @@ import {
 	todayYmd,
 	weekNumber,
 	weekday,
-} from "./dates";
+} from "../dates";
 import {
 	dayDistanceLabel,
 	dayHeadingSeparator,
@@ -82,19 +82,19 @@ import {
 	priorityLetter,
 	taskWhenLabel,
 	type WhenLabel,
-} from "./agenda";
-import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "./filter";
+} from "../agenda";
+import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
-import { descriptionMarkdown } from "./description";
-import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "./marks";
-import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
-import { eventDueRow, type EventState } from "./passed";
-import { sourcePlacement, sourceText } from "./rows";
-import { matchesTask, parseQuery, type SearchQuery } from "./search";
-import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "./sources";
-import { isDone } from "./tasks";
-import { ownFilePath } from "./own";
-import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
+import { descriptionMarkdown } from "../description";
+import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
+import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
+import { eventDueRow, type EventState } from "../passed";
+import { sourcePlacement, sourceText } from "../rows";
+import { matchesTask, parseQuery, type SearchQuery } from "../search";
+import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
+import { isDone } from "../tasks";
+import { ownFilePath } from "../own";
+import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "../types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
 export const VIEW_TYPE_LAM = "lam-view";
