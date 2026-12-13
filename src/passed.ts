@@ -33,9 +33,10 @@
  * the tri-state override are all directly testable (`passed.test.ts`).
  */
 
-import { diffDays, formatYmd, isValidYmd, parseLocalDateTime } from "./dates";
+import { compactDayLabel, diffDays, formatTime, formatYmd, isValidYmd, parseLocalDateTime } from "./dates";
 import type { DoneEvents } from "./done";
 import { eventDoneMark } from "./done";
+import { eventTimeRange } from "./model";
 import type { CalendarEvent, CalendarSettings } from "./types";
 
 /**
@@ -156,4 +157,55 @@ export function eventState(
 		return { done: false, overdue: true, late: eventLateLabel(event, now) };
 	}
 	return mark === "not" ? OPEN_EVENT_STATE : DONE_EVENT_STATE;
+}
+
+/** The first row of an event's details popup: what to call it, and what it says. */
+export interface EventFirstRow {
+	/** `Due` for a deadline, `When` for every other event. */
+	label: "Due" | "When";
+	value: string;
+}
+
+/**
+ * The details popup's FIRST ROW (0.6.20): **When** for an event, **Due** for a
+ * deadline.
+ *
+ * A deadline's date is the thing the user is looking for — "when do I have to hand
+ * this in" — and the row says so in its own label. The value is the event's START,
+ * written the way a deadline reads:
+ *
+ *  - all day (a date and no time): `Wed 16 Dec` — never "all day", which says
+ *    nothing about when a deadline is due;
+ *  - with a real time: `Wed 16 Dec, 23:59`.
+ *
+ * A deadline that has passed and is not marked done carries the state every other
+ * surface gives it — `state.late`, the red `late` / `N d. late` a row shows —
+ * appended to the same value, so the popup cannot disagree with the list it was
+ * opened from.
+ *
+ * Everything else keeps "When" exactly as it was: `all day`, `2026-01-05 →
+ * 2026-01-07` for a multi-day all-day event, `09:00–10:00` for a timed one. Pure:
+ * the state is handed in, so the rule is testable without a clock.
+ */
+export function eventDueRow(
+	event: CalendarEvent,
+	calendars: Record<string, CalendarSettings>,
+	state: EventState,
+): EventFirstRow {
+	if (!isDeadline(event, calendars)) {
+		return { label: "When", value: event.allDay ? allDaySpan(event) : eventTimeRange(event) };
+	}
+	const date = compactDayLabel(event.start.slice(0, 10));
+	const time = event.allDay ? "" : formatTime(event.start);
+	const due = time === "" ? date : `${date}, ${time}`;
+	return { label: "Due", value: state.late === "" ? due : `${due} · ${state.late}` };
+}
+
+/**
+ * An all-day event's dates as one string: `all day` when it is a single day, else
+ * its first and last day (`2026-01-05 → 2026-01-07`, the drafts' inclusive last).
+ */
+function allDaySpan(event: CalendarEvent): string {
+	if (event.start === event.end) return "all day";
+	return `${event.start} → ${event.end}`;
 }

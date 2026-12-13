@@ -1613,6 +1613,9 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	 * from its file; a server event is edited from the resource's fetched body, so
 	 * everything Lam does not manage survives (a recurring series is edited at its
 	 * master, with the RRULE kept).
+	 *
+	 * The EVENT goes with the form since 0.6.20: the form owns the Delete button
+	 * now, and deleting is `deleteEvent` on what was opened.
 	 */
 	editEvent(event: CalendarEvent): void {
 		if (event.source === "own") {
@@ -1621,7 +1624,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 					new Notice("Lam: could not read that event's file.");
 					return;
 				}
-				new EventFormModal(this, draft, { kind: "own", path: event.calendarPath }).open();
+				new EventFormModal(this, draft, { kind: "own", path: event.calendarPath }, "", event).open();
 			});
 			return;
 		}
@@ -1630,11 +1633,11 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			new Notice("Lam: that is one changed occurrence of a series — it is read-only.");
 			return;
 		}
-		void this.openServerEventForm(event.calendarPath, event.uid);
+		void this.openServerEventForm(event.calendarPath, event.uid, event);
 	}
 
 	/** Read a server resource and open the form on it. */
-	private async openServerEventForm(key: string, uid: string): Promise<void> {
+	private async openServerEventForm(key: string, uid: string, event: CalendarEvent | null = null): Promise<void> {
 		// The publish target is Lam's own mirror: never edited in place.
 		if (this.settings.calendars[key]?.writable !== true || key === this.publishKey()) return;
 		const resource = await this.ensureResource(key, uid);
@@ -1643,7 +1646,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			new Notice("Lam: could not read that event from the server.");
 			return;
 		}
-		new EventFormModal(this, draft, { kind: "server", calendarKey: key, uid }, key).open();
+		new EventFormModal(this, draft, { kind: "server", calendarKey: key, uid }, key, event).open();
 	}
 
 	/** LamHost: the Delete button, after the modal asked for confirmation. */

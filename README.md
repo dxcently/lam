@@ -97,14 +97,36 @@ filter menu's **Refresh** runs one by hand.
 Both views share one parsed index, so they always agree about a day.
 
 - **Sidebar** — a month grid, the selected day's agenda, and **Upcoming**. Tap a
-  day to change the agenda; it never opens the panel.
+  day to change the agenda; it never opens the panel. Its rows wear a 3px colour
+  edge down their left side in their calendar's colour instead of their calendar's
+  name (a task's edge is the Tasks calendar's colour): the sidebar is narrow, and
+  an edge costs the title no room.
 - **Panel** — Year (twelve mini-months), Month (a grid plus the selected day's
   list), Week and Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom), and
-  Agenda (a run of days, one row per item).
+  Agenda (a run of days, one row per item). Rows here keep the calendar's name,
+  coloured, and get no edge.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
 date**, and the search icon opens a field that narrows what is on screen.
+
+## The event popup
+
+Tap an event — a row, a block, a chip — and it opens: the title in full (it wraps,
+never truncates), the status word if the event is cancelled or tentative,
+**Due** with the date for a deadline or **When** with the times for anything else,
+where it is, its **Calendar**, and its description as **Markdown** — bold, lists,
+`[[note]]` links and web links all behave as they do in a note. **Show more** adds
+where that calendar comes from: the `.ics` file's path, or the server, its account
+and the collection's path. It never prints a password or a secret id.
+
+Both buttons are about the event: **Mark done** writes Lam's own mark (never the
+calendar's), and **Edit** opens the form. **Delete** lives in the form, behind a
+confirmation, not in the popup — a popup that only reads an event should not hold
+a destructive button one stray tap away.
+
+A **press-and-hold** on a row (or a right click) skips the popup and opens the
+edit form directly, on an event Lam may change.
 
 Opening an `.ics` file (file explorer, quick switcher, a link) opens the panel
 filtered to that one calendar, with a chip in the header to clear the filter.
@@ -144,10 +166,11 @@ The icon turns accent-coloured whenever anything differs from the defaults.
 puts both kinds on, When back to All, Open on, Done off, and every calendar
 shown.
 
-An event row's time or calendar name flips that event's own done mark — Lam's
-data, never written to a calendar, so a read-only file can be marked too. A
-task's checkbox is its status; right-clicking it (or a long press) offers every
-status you defined.
+An event row's time flips that event's own done mark — Lam's data, never written
+to a calendar, so a read-only file can be marked too — and in the panel its
+calendar's name does the same. In the sidebar the name is replaced by the row's
+colour edge, so the time is the control there. A task's checkbox is its status;
+right-clicking it (or a long press) offers every status you defined.
 
 ### Passed events
 

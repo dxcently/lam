@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	accountLabel,
 	caldavKey,
 	caldavKeyParts,
 	dedupeEvents,
@@ -62,6 +63,27 @@ describe("calendar keys", () => {
 		expect(newServerId([])).toBe("server-1");
 		expect(newServerId([server("server-1")])).toBe("server-2");
 		expect(newServerId([server("server-1"), server("server-2")])).toBe("server-3");
+	});
+});
+
+describe("the account behind a server calendar (0.6.20)", () => {
+	it("is the owner the calendars were listed for, plus the login when they differ", () => {
+		expect(accountLabel({ ...server("server-1"), username: "magi", owner: "khoa" })).toBe("khoa (login magi)");
+	});
+
+	it("is the login alone when it is also the owner", () => {
+		expect(accountLabel({ ...server("server-1"), username: "khoa", owner: "khoa" })).toBe("khoa");
+	});
+
+	it("falls back to whichever of the two is set", () => {
+		expect(accountLabel(server("server-1"))).toBe("u");
+		expect(accountLabel({ ...server("server-1"), username: "", owner: "khoa" })).toBe("khoa");
+	});
+
+	it("names no secret: the secret id is never part of it", () => {
+		const label = accountLabel({ ...server("server-1"), owner: "khoa", secretId: "app:lam/password" });
+		expect(label).toBe("khoa (login u)");
+		expect(label).not.toContain("app:lam/password");
 	});
 });
 

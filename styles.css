@@ -754,6 +754,29 @@
 	flex: 0 0 auto;
 }
 
+/* ---------------- an event that answers to a long press (0.6.20) ---------- */
+
+/*
+ * Every surface that draws an EVENT wears this: list rows, month chips, all-day
+ * strips and Week/Day blocks (see `watchEventLongPress()` in view.ts). A press on
+ * one opens the edit form, and while the finger is down three things must not
+ * happen — the platform's own callout (`-webkit-touch-callout`, which on iOS
+ * raises the share/select sheet after half a second), a text selection, and the
+ * magnifier that comes with one. `user-select: none` on the event's own box is
+ * the whole fix; nothing here changes its look, its colour or its layout, and a
+ * task's row is left exactly as it was (it answers to its own press, the status
+ * menu).
+ *
+ * `touch-action` is deliberately NOT set: the hold is cancelled by the 10px
+ * movement rule in the helper instead, so a finger that slides away still
+ * scrolls the list it started in.
+ */
+.lam-hold {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
 /*
@@ -835,7 +858,9 @@
 /* A plain row, like one `tree-item-self` line: no box, no fill of its own.
    Three columns — leading cell, title, source — with the same left padding the
    day heading above it has, so nothing is indented against the heading. A row
-   carries no colour bar of its own (0.6.10): its colours stay in the text.
+   carries no colour bar and no dot here (0.6.10): its calendar's colour is in its
+   TEXT — except in the sidebar, whose lists put a 3px edge down the row instead
+   (`.lam-rows-edged`, after the narrow-list block below).
 
    The source column is `fit-content(40%)` since 0.6.11, not `max-content`: a
    source may never take more than 40% of the row, so the TITLE always keeps 60%
@@ -1300,6 +1325,79 @@
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}
+}
+
+/*
+ * THE SIDEBAR'S COLOUR EDGE (0.6.20). In the sidebar only — the day agenda under
+ * the month, and Upcoming — a row says which calendar it belongs to with a 3px
+ * square edge down its left side, in that calendar's colour, instead of with the
+ * calendar's name in that colour at the right of the line. The sidebar is the
+ * compact surface: the edge costs the row no width, while a calendar's name was
+ * the first thing to take the title's line or to drop onto a second one.
+ *
+ * The class is on the sidebar's LIST containers (`lam-rows-edged`, sidebar.ts) and
+ * not on the rows, so the shared row renderer stays shared: it writes the colour
+ * onto the row as `--lam-row-edge` wherever the row is drawn, and only a list
+ * carrying this class draws it. The full panel's lists and its Agenda keep the
+ * calendar's name and get no edge. `--lam-row-edge` falls back to `--text-muted`,
+ * exactly as a month cell's dot does for a calendar with no colour stored.
+ *
+ * `border-left`, not a pseudo-element: it is part of the row's own box, so it is
+ * the row's full height whatever the row holds and square whatever radius a theme
+ * gives `.lam-row`. The row's left padding is reduced by the edge's width, so the
+ * edge eats into the row's own inset rather than shifting every title 3px away
+ * from the day heading above it — what is left of that inset is the small gap
+ * between the edge and the row's content.
+ */
+.lam-rows-edged .lam-row {
+	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
+	padding-left: calc(var(--size-4-2) - 3px);
+}
+
+/* …and the one hairline across a done or cancelled row still starts where that
+   inset used to (see `.lam-row.is-done::after`), so it spans the row's content and
+   not part of the edge. */
+.lam-rows-edged .lam-row.is-done::after,
+.lam-rows-edged .lam-row.is-cancelled::after {
+	left: calc(var(--size-4-2) - 3px);
+}
+
+/* …and the calendar's NAME goes with it (0.6.20): an event row in the sidebar shows
+   the edge instead, so the name — and the ` · ` that would have introduced it — is
+   not drawn. It was also the one thing that took a SECOND line under the title when
+   it was long, so an event row here is always one line: no `is-source-below` grid
+   and no second row, whatever the name would have measured. A task keeps its source
+   (the note it lives in) and its "when" label: neither is a calendar's name, and
+   the edge does not say either of them. */
+.lam-rows-edged .lam-row-event .lam-row-source,
+.lam-rows-edged .lam-row-event .lam-row-sep {
+	display: none;
+}
+
+.lam-rows-edged .lam-row-event {
+	--lam-row-cross-shift: 0px;
+	grid-template-columns: max-content minmax(0, 1fr) auto;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-lead {
+	grid-column: 1;
+	grid-row: 1;
+	align-self: center;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-main {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-right {
+	grid-column: 3;
+	grid-row: 1;
+	display: flex;
+	align-items: baseline;
+	max-width: none;
+	overflow: visible;
+	white-space: nowrap;
 }
 
 .lam-check {
@@ -2270,63 +2368,21 @@
 
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
-/* LAM'S OWN POPUP CHROME (0.6.19). `lam-modal-shell` is Lam's class on the modal
-   BOX and on its container (see `lamModalShell()` in view.ts), so the two rules
-   below — the close ✕ and, further down, the popup's height — reach Lam's modals
-   only and no other Obsidian modal changes. The box rules say
-   `.modal.lam-modal-shell`, so the container (a full-screen flex wrapper) never
-   takes a height meant for the popup; the ✕ rules say
-   `.lam-modal-shell .modal-close-button`, which finds the button whether Obsidian
-   put it inside the box or beside it.
+/* LAM'S OWN POPUP CHROME — THE PART THAT SIZES IT (0.6.19). `lam-modal-shell` is
+   Lam's class on the modal BOX and on its container (see `lamModalShell()` in
+   view.ts), so the height rules further down reach Lam's modals only and no other
+   Obsidian modal changes. Those rules say `.modal.lam-modal-shell`, so the
+   container — a full-screen flex wrapper that must never be given a height meant
+   for the popup — is not matched by them; they reach it only as the parent in a
+   child selector (see the phone block).
 
-   The close ✕ (0.6.19): Obsidian's own is a small icon, but mobile and some themes
-   turn it into a big, filled, round button. Lam's popup wants the quiet one — an
-   18px icon in a 32px tap target, and NO background at all (no fill, no border, no
-   shadow) in the normal, hover and active states; only the icon's colour moves,
-   `--text-muted` → `--text-normal`. The `.is-mobile` / `.is-phone` selectors repeat
-   each rule at three classes deep, which is what makes it win against Obsidian's
-   own `.is-phone .modal-close-button` on a phone — there is no `!important` here.
-   The ✕'s SIZE and background are set once for every state; the state rule only
-   re-declares the empty box (a theme may fill it on hover) and moves the colour. */
-.lam-modal-shell .modal-close-button,
-.is-mobile .lam-modal-shell .modal-close-button,
-.is-phone .lam-modal-shell .modal-close-button {
-	display: flex;
-	flex: 0 0 auto;
-	align-items: center;
-	justify-content: center;
-	width: 32px;
-	height: 32px;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	background: none;
-	box-shadow: none;
-	color: var(--text-muted);
-}
-
-.lam-modal-shell .modal-close-button:hover,
-.lam-modal-shell .modal-close-button:active,
-.lam-modal-shell .modal-close-button:focus,
-.is-mobile .lam-modal-shell .modal-close-button:hover,
-.is-mobile .lam-modal-shell .modal-close-button:active,
-.is-mobile .lam-modal-shell .modal-close-button:focus,
-.is-phone .lam-modal-shell .modal-close-button:hover,
-.is-phone .lam-modal-shell .modal-close-button:active,
-.is-phone .lam-modal-shell .modal-close-button:focus {
-	border: 0;
-	background: none;
-	box-shadow: none;
-	color: var(--text-normal);
-}
-
-/* The glyph inside it: 18px, whatever size the platform or the theme gave it. */
-.lam-modal-shell .modal-close-button .svg-icon,
-.is-mobile .lam-modal-shell .modal-close-button .svg-icon,
-.is-phone .lam-modal-shell .modal-close-button .svg-icon {
-	width: 18px;
-	height: 18px;
-}
+   The close ✕ is OBSIDIAN'S, untouched (0.6.20). 0.6.19 tried to make it quiet —
+   an 18px glyph in a 32px unfilled box — with three rules at three classes deep
+   and a repeat for each of `.is-mobile` and `.is-phone`. It was a fight with the
+   platform over chrome that was never Lam's, and chrome Obsidian owns should stay
+   native; every one of those rules is gone. What Lam still owes the native button
+   is ROOM: the title reserves enough on the right that no title ever runs under it
+   (see `.lam-modal-titlebar`). */
 
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
@@ -2339,102 +2395,155 @@
 	user-select: text;
 }
 
-/* THE POPUP FITS ITS CONTENT ON A PHONE (0.6.19). Obsidian's phone modal is a sheet
-   as tall as the screen and `.modal-content` is `flex: 1 1 auto` inside it, so the
-   content box stretched to the sheet's height whatever Lam drew in it — and since
-   the button row is the last thing in that box, the surplus showed up as blank
-   space UNDER the buttons (about 150px below "Mark done" in the report). Lam's own
-   `max-height: 70vh` above capped that box; it could not un-stretch it.
+/* THE POPUP FITS ITS CONTENT ON A PHONE — SECOND ATTEMPT (0.6.20).
 
-   Two declarations put it right: the sheet is as tall as its content, and the
-   content stops stretching (it may still SHRINK, so a long event scrolls inside as
-   before). Under the buttons sits the popup's own side padding, `--size-4-4`, and
-   nothing else: this is a centred popup, so the home-bar inset
-   (`env(safe-area-inset-bottom)`) that a phone adds on top of a modal's padding
-   does not apply here. Both Lam popups are covered — the details popup
-   (`.lam-modal`) and the event form (`.lam-form`) — because the stretch was
-   Obsidian's, not either content's. */
-.is-mobile .modal.lam-modal-shell,
-.is-phone .modal.lam-modal-shell {
+   0.6.19 tried this and it did NOT work on the device: about 130px of blank space
+   still stood under "Mark done" in the details popup — a centred, rounded card on
+   Android. So this cannot be reproduced outside Obsidian; the reasoning below is
+   from Obsidian's own layout, and the fix is written to win by SPECIFICITY rather
+   than by guessing at the numbers.
+
+   What Obsidian does on a phone: the container is a flex wrapper, the modal BOX is
+   laid out as a sheet, and `.modal-content` is `flex: 1 1 auto` inside it — so the
+   content box takes whatever height the box has, and since the button row is the
+   last thing in that box, the surplus shows up UNDER the buttons. 0.6.19's
+   `.modal.lam-modal-shell` rules were too SHALLOW to win against Obsidian's mobile
+   `.modal` / `.modal-content` rules, which is the likeliest way they lost.
+
+   These are three classes deep plus the `body` tag, matched as CHILDREN of Lam's
+   own container (both elements carry `lam-modal-shell`), and there is no
+   `!important` anywhere:
+
+     - the box is as tall as its content, never taller, and never taller than 85vh
+       (`height`, `min-height` and `max-height` together: a mobile theme may set any
+       of the three);
+     - `.modal-content` stops GROWING but may still SHRINK (`flex: 0 1 auto`), so a
+       long event scrolls inside the popup instead of pushing the buttons off;
+     - under the buttons sits the popup's own bottom padding, `--size-4-4`, and
+       nothing else: this is a centred popup, so the home-bar inset
+       (`env(safe-area-inset-bottom)`) a phone adds to a sheet's padding does not
+       belong here.
+
+   Both Lam popups are covered — the details popup and the event form — because the
+   stretch is Obsidian's, not either content's. Lam's own wrappers bring nothing to
+   undo: `.lam-modal` (no min-height, no auto margin, no grow), the form's setting
+   rows, and `.lam-modal-buttons` (which zeroes its own margins and bottom padding,
+   see below). */
+body.is-mobile .modal-container.lam-modal-shell > .modal.lam-modal-shell,
+body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell {
 	height: auto;
+	min-height: 0;
+	max-height: 85vh;
 	padding-bottom: var(--size-4-4, 16px);
 }
 
-.is-mobile .lam-modal-shell .modal-content,
-.is-phone .lam-modal-shell .modal-content {
+body.is-mobile .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal-content,
+body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal-content {
 	flex: 0 1 auto;
+	height: auto;
 	min-height: 0;
 }
 
-/* The title bar (0.6.15): the calendar's colour marker and the event's title go in
-   Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
-   body, so the body starts with When / Where / Calendar. In the order of its
-   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner — room
-   is left at the end for that ✕, its own `--size-4-4` inset plus its 32px box, so
-   a long title wraps before it and never under it. */
+/* The title bar (0.6.15): the event's title goes in Obsidian's own `Modal.titleEl`,
+   on the same line as the close ✕ and NOT in the body, so the body starts with
+   When / Where. Room is left at the end of that element for Obsidian's own close
+   ✕, which the theme pins to the modal's corner, so a long title wraps before that
+   ✕ and never under it.
+
+   On a phone that ✕ is a big round button — about 48px including its own inset —
+   and the title bar is narrow, so the reserve there is a flat 56px rather than the
+   desktop `--size-4-4 + 32px`. This is the ONLY thing Lam does about that button
+   (0.6.20 left the button itself alone entirely).
+
+   This element is Obsidian's, and Obsidian's `.is-mobile` / `.is-phone` rules
+   restyle it — on a phone a flex row put here floated the marker above-left of a
+   CENTRED, two-line title. So the bar carries no layout of its own; the flex row
+   is Lam's own element inside it (`.lam-modal-titleline`). */
 .lam-modal-titlebar {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--size-4-2, 8px);
 	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
 }
 
-/* The calendar's colour MARKER (0.6.16; it renders for every event and task since
-   0.6.19): 10px, FIRST in the bar and never shrunk away from the title, centred
-   on its first line.
+.is-mobile .lam-modal-titlebar,
+.is-phone .lam-modal-titlebar {
+	padding-inline-end: 56px;
+}
+
+/* The row Lam lays out itself, inside Obsidian's title element: the calendar's
+   colour MARKER, then the title's text. `align-items: flex-start` and not
+   `center`: a title may wrap onto any number of lines (0.6.20), and the marker
+   belongs to the FIRST of them — its own `margin-top` centres it on that line. */
+.lam-modal-titleline {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2, 8px);
+}
+
+/* The calendar's colour MARKER (0.6.16; restored in 0.6.20 after one release
+   drew the colour as the box's left edge instead): 10px, first in the title bar
+   and never shrunk away from the title, centred on the title's first line.
 
    `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
    `<span>` is inline, and width/height do not apply to a non-replaced inline box,
    so the marker only had a size while the flex run it sat in happened to give it
-   one. Obsidian's own `.is-phone` / `.is-mobile` rules restyle the title element
-   this bar is, and outside that flex context the span collapsed to 0×0 — in the
-   DOM, invisible on the phone. Its colour arrives as `--lam-marker-color` from
-   the event's calendar (`markerColor()` in marks.ts) and falls back to
-   `--text-muted`: exactly what a month cell's dot falls back to for a calendar
-   with no colour of its own. */
+   one — in the DOM, invisible on the phone. Its colour arrives as
+   `--lam-marker-color` from the event's calendar (`markerColor()` in marks.ts)
+   and falls back to `--text-muted`: exactly what a month cell's dot falls back to
+   for a calendar with no colour of its own.
+
+   Its `margin-top` is half of what a line box leaves over its 10px: the title sets
+   `line-height: 1.4` (below), and `1em` here is that same size, so the marker's
+   centre lands on the centre of the first line's text. */
 .lam-modal-marker {
 	display: block;
 	flex: 0 0 auto;
 	width: 10px;
 	height: 10px;
-	margin-top: calc((1em * 1.3 - 10px) / 2);
+	margin-top: calc((1em * 1.4 - 10px) / 2);
 	border-radius: 50%;
 	background: var(--lam-marker-color, var(--text-muted));
 }
 
-/* "Marker style: Squares" reaches the popup too (0.6.19): the bar carries the same
-   class a view root does, so the marker is a square when the setting says so. */
+/* "Marker style: Squares" reaches the popup too (0.6.19): the title bar's own
+   wrapper carries the same class a view root does, so the marker is a square when
+   the setting says so. */
 .lam-markers-squares .lam-modal-marker {
 	border-radius: 0;
 }
 
-/* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
-   sentence, and a modal should not open on a paragraph of one. */
+/* The title in FULL (0.6.20). Until 0.6.20 it was clamped to two lines with an
+   ellipsis, which cut the one thing the popup is named after: a sentence-long
+   title, or a long one on a phone, showed as "Dentist — bring the form and the…".
+   The popup is where an event is READ, so the title wraps onto as many lines as it
+   needs, left-aligned (Obsidian centres a phone modal's title; a wrapped paragraph
+   centred under its own marker is unreadable) and broken mid-word only when a word
+   is wider than the line. Lists and grids are untouched: a row still truncates. */
 .lam-modal-title {
-	display: -webkit-box;
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
 	color: var(--text-normal);
+	/* The marker's centring is computed from this: `1em * 1.4` (see above). */
+	line-height: 1.4;
+	text-align: left;
 	white-space: normal;
 	overflow-wrap: anywhere;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
 }
 
-/* A cancelled or tentative event says so beside its title, faintly — the body's
-   old title block used to carry the word. */
-.lam-modal-flag {
-	flex: 0 0 auto;
-	margin-top: 0.15em;
-	color: var(--text-faint);
+/* A cancelled or tentative event says so on its OWN LINE, directly under the title,
+   small and muted (0.6.20 — it sat beside the title in the title bar and competed
+   with it). The body's old title block used to carry the word; the bar is now the
+   title and the close ✕, and nothing else. It takes no grid column of the rows
+   below: it is the first child of the content, before them. */
+.lam-modal-status {
+	margin-bottom: var(--size-4-2);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
-	font-weight: var(--font-normal);
+	line-height: 1.3;
 }
 
-/* The popup's facts — When / Where / Calendar, then the description and the notes
-   (0.6.19, replacing 0.6.15's per-row grids): ONE grid, so the label column is as
-   wide as the widest label the popup shows. The track is `max-content`, not a
+/* The popup's facts — When (Due for a deadline), Where and Calendar, then the
+   description, the extra details "Show more" reveals, and the notes (0.6.19,
+   replacing 0.6.15's per-row grids): ONE grid, so the label column is as wide as
+   the widest label the popup shows. The track is `max-content`, not a
    fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
    word "Calendar", and a label that outgrows its track paints straight over the
    value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
@@ -2456,6 +2565,20 @@
 	display: contents;
 }
 
+/* A row "Show more" reveals (0.6.20): where the calendar comes from — a file path,
+   or a server, its account and the collection's path. Written into the same
+   grid, so a revealed row lands under the same label column as the facts above it;
+   simply not drawn until the grid is expanded, which is the one class the toggle
+   puts on it. `display` is the only thing either rule changes: no box, no gap, no
+   ordering of its own. */
+.lam-modal-more {
+	display: none;
+}
+
+.lam-modal-rows.is-expanded .lam-modal-more {
+	display: contents;
+}
+
 .lam-modal-label {
 	color: var(--text-muted);
 }
@@ -2467,10 +2590,24 @@
 	overflow-wrap: anywhere;
 }
 
-/* The description as plain text — never parsed as Markdown — clamped to six
-   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other) and
-   SPANNING both columns of the grid above, so it lines up with the popup's
-   edges rather than with the value column. */
+/* The description is MARKDOWN (0.6.20): Obsidian's own `MarkdownRenderer` fills this
+   block, so a bullet list, bold, italics, an external link and an internal
+   `[[note]]` link all come out as the user's theme draws them — and are clickable.
+   Until 0.6.20 it was `white-space: pre-wrap` PLAIN TEXT, which showed a
+   description's asterisks and brackets.
+
+   The clamp is unchanged: six lines of `-webkit-line-clamp` — which clamps the
+   RENDERED blocks too, because Chromium breaks a `-webkit-box`'s block children
+   into its line boxes — SPANNING both columns of the grid above, so it lines up
+   with the popup's edges rather than with the value column.
+
+   The block is compact on purpose: the popup is a summary, not a note. Paragraphs
+   and every other block carry ONE `--size-4-1` below them instead of the theme's
+   `1em`-ish margins, the first and last block are flush with the block's edges (so
+   the clamp measures text and not margin), lists keep a small indent, and the font
+   size is the popup's own — `.lam-modal-desc` is where it is set, and the rendered
+   children inherit. `.lam-modal-desc` is the popup's own class, so nothing here
+   reaches a rendered note. */
 .lam-modal-desc {
 	display: -webkit-box;
 	grid-column: 1 / -1;
@@ -2481,13 +2618,48 @@
 	font-size: var(--font-ui-small);
 	line-height: 1.5;
 	overflow-wrap: anywhere;
-	white-space: pre-wrap;
 }
 
 .lam-modal-desc.is-expanded {
 	display: block;
 	overflow: visible;
 	-webkit-line-clamp: unset;
+}
+
+.lam-modal-desc > :first-child {
+	margin-top: 0;
+}
+
+.lam-modal-desc > :last-child {
+	margin-bottom: 0;
+}
+
+.lam-modal-desc :is(p, ul, ol, blockquote, pre, table, .callout) {
+	margin: 0 0 var(--size-4-1);
+}
+
+.lam-modal-desc :is(ul, ol) {
+	margin-bottom: var(--size-4-1);
+	padding-inline-start: 1.3em;
+}
+
+.lam-modal-desc :is(ul, ol) :is(ul, ol) {
+	margin-top: var(--size-4-1);
+}
+
+.lam-modal-desc h1,
+.lam-modal-desc h2,
+.lam-modal-desc h3,
+.lam-modal-desc h4,
+.lam-modal-desc h5,
+.lam-modal-desc h6 {
+	margin: var(--size-4-2) 0 var(--size-4-1);
+	font-size: 1em;
+	font-weight: var(--font-semibold);
+}
+
+.lam-modal-desc a {
+	color: var(--text-accent);
 }
 
 /* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined

@@ -51,9 +51,20 @@
  * actually moved (`LamViewBase.tickClock`).
  */
 
-import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
-	dayLabel,
+	Component,
+	getIconIds,
+	ItemView,
+	MarkdownRenderer,
+	Menu,
+	Modal,
+	Setting,
+	TFile,
+	setIcon,
+	type App,
+	type WorkspaceLeaf,
+} from "obsidian";
+import {
 	dayOfYear,
 	formatTime,
 	isValidYmd,
@@ -73,13 +84,15 @@ import {
 } from "./agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "./filter";
 import type { FilterMenuView } from "./filterMenu";
+import { descriptionMarkdown } from "./description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
-import type { EventState } from "./passed";
+import { eventDueRow, type EventState } from "./passed";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
-import { tasksColor, tasksShown } from "./sources";
+import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "./sources";
 import { isDone } from "./tasks";
+import { ownFilePath } from "./own";
 import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "./types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
@@ -222,18 +235,130 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * Lam's own popup chrome (0.6.19): one class on the modal BOX and on its container,
- * so `styles.css` can style the close `✕` and size Lam's popups for LAM's modals
- * only — every other Obsidian modal keeps Obsidian's own chrome.
+ * so `styles.css` can size Lam's popups for LAM's modals only — every other
+ * Obsidian modal keeps Obsidian's own chrome.
  *
- * Both elements carry it deliberately. The `✕` is `.modal-close-button` and has
- * lived inside the box and beside it across Obsidian releases, so a descendant
- * selector off either one finds it; and the popup's own box rules say
- * `.modal.lam-modal-shell`, which the container — a full-screen flex wrapper that
- * must never be given a height meant for the popup — does not match.
+ * Both elements carry it deliberately, and both are needed: the height rules are
+ * child selectors off the container (`body.is-phone .modal-container.lam-modal-shell
+ * > .modal.lam-modal-shell`), and the container itself — a full-screen flex wrapper
+ * — must never take a height meant for the popup, which is why the box rules say
+ * `.modal.lam-modal-shell` and it does not match them.
+ *
+ * Since 0.6.20 the class does nothing to Obsidian's close `✕`: that button is
+ * Obsidian's and stays exactly as the platform draws it. Lam only reserves room for
+ * it in the title bar.
  */
 export function lamModalShell(modal: Modal): void {
 	modal.modalEl.addClass("lam-modal-shell");
 	modal.containerEl.addClass("lam-modal-shell");
+}
+
+/**
+ * True when Lam may CHANGE this event: it is one of Lam's own, or one on a server
+ * collection whose privilege set granted write — and it is not a single changed
+ * occurrence of a series, which this version does not edit.
+ *
+ * 0.6.20 moved the question out of the popup's `onOpen` because the long press
+ * asks it too (see `watchEventLongPress`): both must answer it the same way, or a
+ * press on a read-only event would open a form with nothing it may save.
+ */
+export function canEditEvent(host: LamHost, event: CalendarEvent): boolean {
+	if (event.recurrenceOverride === true) return false;
+	if (event.source === "own") return true;
+	if (event.source !== "caldav") return false;
+	return host.settings.calendars[event.calendarPath]?.writable === true;
+}
+
+/**
+ * A LONG PRESS on an event opens the EDIT FORM directly (0.6.20), skipping the
+ * details popup a tap would open.
+ *
+ * Every surface that draws an event attaches this — a list row, a month chip, a
+ * Week/Day block — so the gesture is written once, here. A hold is
+ * `LONG_PRESS_MS` of stillness: moving more than `LONG_PRESS_SLOP` is a scroll
+ * (the hold is cancelled, the list scrolls as it always would) and lifting before
+ * the time is up is a tap (nothing happens). A desktop has no hold worth waiting
+ * for, so there the same gesture is a RIGHT CLICK (`contextmenu`).
+ *
+ * Only an event Lam may write gets the form (`canEditEvent`): a read-only one, and
+ * a single changed occurrence of a series, does what a tap does — opens its
+ * details — because there is no form to open for it.
+ *
+ * Three things must NOT follow a press:
+ *
+ *  - the tap that ends it, since the browser still raises a `click` on release.
+ *    It is swallowed in the CAPTURE phase on `window`, which runs before any
+ *    handler on the element or on a child of it — a list row's "tap the time or
+ *    the calendar name to mark done" is a child, and it must not fire either;
+ *  - text selection, and on a phone the platform's own callout: the element wears
+ *    `lam-hold` (styles.css), and `contextmenu` — which is what a phone's press
+ *    raises — never reaches the platform;
+ *  - a second action when the phone raises BOTH the timer and `contextmenu` for
+ *    one hold: a gesture that ran within `LONG_PRESS_GRACE_MS` is not repeated.
+ *
+ * The timer and the coordinates are the caller's element's own; nothing is kept
+ * once the element leaves the DOM, which is what every re-render does.
+ */
+export function watchEventLongPress(host: LamHost, element: HTMLElement, event: CalendarEvent): void {
+	element.addClass("lam-hold");
+	let timer: number | null = null;
+	let origin: { x: number; y: number } | null = null;
+	/** When this element's gesture last ran — see `LONG_PRESS_GRACE_MS`. */
+	let firedAt = 0;
+
+	const clear = (): void => {
+		if (timer !== null) {
+			window.clearTimeout(timer);
+			timer = null;
+		}
+		origin = null;
+	};
+
+	/** The click that ends a press, stopped before anything on the page hears it. */
+	const swallow = (evt: Event): void => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		window.removeEventListener("click", swallow, true);
+	};
+
+	const fire = (): void => {
+		clear();
+		const now = Date.now();
+		if (now - firedAt < LONG_PRESS_GRACE_MS) return;
+		firedAt = now;
+		window.addEventListener("click", swallow, true);
+		// A press that produces no click at all must not leave the swallow listening
+		// for a later, unrelated one.
+		window.setTimeout(() => window.removeEventListener("click", swallow, true), LONG_PRESS_GRACE_MS);
+		if (canEditEvent(host, event)) host.editEvent(event);
+		else showEventModal(host, event);
+	};
+
+	element.addEventListener("pointerdown", (evt) => {
+		// A mouse waits for no hold: the right click below is its gesture.
+		if (evt.pointerType === "mouse") return;
+		// The press is THIS element's. A month chip sits inside a day cell whose own
+		// hold makes a new all-day event there; without this, one press would start
+		// both timers and open two forms.
+		evt.stopPropagation();
+		clear();
+		origin = { x: evt.clientX, y: evt.clientY };
+		timer = window.setTimeout(fire, LONG_PRESS_MS);
+	});
+
+	element.addEventListener("pointermove", (evt) => {
+		if (!origin) return;
+		if (Math.abs(evt.clientX - origin.x) > LONG_PRESS_SLOP || Math.abs(evt.clientY - origin.y) > LONG_PRESS_SLOP) {
+			clear();
+		}
+	});
+	element.addEventListener("pointerup", clear);
+	element.addEventListener("pointercancel", clear);
+
+	element.addEventListener("contextmenu", (evt) => {
+		evt.preventDefault();
+		fire();
+	});
 }
 
 /**
@@ -297,6 +422,14 @@ const LONG_PRESS_MS = 500;
 
 /** How far a finger may drift before a long press is cancelled (px). */
 const LONG_PRESS_SLOP = 10;
+
+/**
+ * How long one press stays "the gesture that just ran" (ms): the window in which
+ * the `click` it ends is swallowed, the window in which a phone's `contextmenu`
+ * is recognised as the SAME press rather than a second one, and how long a
+ * swallow that no click ever came for stays armed.
+ */
+const LONG_PRESS_GRACE_MS = 700;
 
 /**
  * The icon the header's **Today** button asks for: lucide's `calendar-1`, the
@@ -615,11 +748,6 @@ export function formatRange(from: string, to: string): string {
 	return `${shortMonth(from)} ${dayNum(from)}, ${from.slice(0, 4)} – ${shortMonth(to)} ${dayNum(to)}, ${to.slice(0, 4)}`;
 }
 
-/** e.g. `Mon 12 Jan` — a compact day heading for lists. */
-export function compactDayLabel(day: string): string {
-	return `${dayLabel(day)} ${monthName(Number(day.slice(5, 7)) - 1).slice(0, 3)}`;
-}
-
 /* ------------------------------------------------------------------ */
 /* Shared row renderers (views and the code block)                     */
 /* ------------------------------------------------------------------ */
@@ -672,6 +800,13 @@ export function compactDayLabel(day: string): string {
  * task box already use (see styles.css). A list of rows stays a list of rows; the
  * only colour BARS in Lam are inside the Week/Day grid, where a block's extent
  * is the event itself.
+ *
+ * One exception, since 0.6.20: the SIDEBAR's two lists wear a 3px colour EDGE down
+ * the row instead of the calendar's name (see `--lam-row-edge` below). That is a
+ * class on the sidebar's list container (`lam-rows-edged`, `sidebar.ts`) and CSS,
+ * not a second renderer: the row writes its calendar's colour onto itself wherever
+ * it is drawn, and only an edged list draws it. The panel's lists and Agenda are
+ * unchanged, calendar names and all.
  */
 
 /** The row's marker: the real Obsidian checkbox, inside the leading cell. */
@@ -691,7 +826,9 @@ const SOURCE_BELOW_CLASS = "is-source-below";
  * stands, and how to flip it. Two things on an event's line carry it — the TIME
  * and the CALENDAR'S NAME — because they are the parts of the row that are not
  * the title, and the title (and the rest of the row) belongs to the details
- * modal. Left off where the row has nothing to mark: a cancelled event.
+ * modal. In the SIDEBAR the name is not drawn (0.6.20 draws a colour edge in its
+ * place), so there the time is the only control. Left off where the row has
+ * nothing to mark: a cancelled event.
  */
 interface DoneTarget {
 	done: boolean;
@@ -710,7 +847,8 @@ function doneLabel(done: boolean): string {
  * calendar's name at the right is the other), so on an event that can be marked
  * the cell is a `role="button"` with a pointer cursor and a hover: it reads as
  * something to tap, and the row underneath stays what opens the details. It stops
- * its own click, so one tap never does both.
+ * its own click, so one tap never does both. In the sidebar, where the name gives
+ * way to the colour edge (0.6.20), it is the ONE control, and it still works.
  *
  * A done occurrence carries NO mark here (0.6.16 removed the small `✓` that used
  * to sit before the time, and with it the trick that kept it out of the flow):
@@ -748,7 +886,10 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
  *
  * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
  * is no dot in front of it (0.6.10), so nothing is reserved before the source and
- * every row is exactly as wide as its text.
+ * every row is exactly as wide as its text. In the SIDEBAR the name is not drawn
+ * at all (0.6.20 — the row wears the colour as a left edge instead, see
+ * `.lam-rows-edged`), which is CSS: the source is still built here, and the
+ * colour is still written onto the row for that edge.
  *
  * `late` (0.6.17) is the red `N d. late` an OVERDUE deadline carries: it is drawn
  * at the right of the title's line, BEFORE the calendar's name (`2 d. late ·
@@ -966,7 +1107,13 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	// Since 0.6.12 a task belongs to the Tasks CALENDAR, so its note's name is
 	// drawn in that calendar's colour — the same rule an event's calendar name
 	// follows. The "when" label keeps its own status colour.
-	rowSource(row, taskSource(task), when, tasksColor(host.settings.calendars));
+	//
+	// That colour is also the row's EDGE in the sidebar, which is why it is
+	// resolved once: a task's edge is the Tasks calendar's colour (0.6.20).
+	const color = tasksColor(host.settings.calendars);
+	const edge = markerColor(color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
+	rowSource(row, taskSource(task), when, color);
 }
 
 /**
@@ -1008,6 +1155,13 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (state.overdue) classes.push("is-overdue");
 	const row = el(parent, "div", classes.join(" "));
 
+	// The row's calendar colour, for the EDGE only the sidebar draws (0.6.20): the
+	// same colour its calendar's name is drawn in, through `markerColor()` so a
+	// stored "none" leaves the CSS fallback (`--text-muted`, the month dot's) in
+	// place instead of painting a bar in nothing.
+	const edge = markerColor(event.color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
+
 	// A cancelled event has no done mark to flip, so neither of its two controls
 	// exists; every other event — a read-only calendar's included — has both.
 	const target: DoneTarget | undefined =
@@ -1030,6 +1184,8 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 
 	rowSource(row, event.calendarName, null, event.color, target, state.late);
 	row.addEventListener("click", () => showEventModal(host, event));
+	// A long press (or a right click) is the way straight into the form — 0.6.20.
+	watchEventLongPress(host, row, event);
 }
 
 /**
@@ -1266,6 +1422,9 @@ export function renderDayChips(
 			evt.stopPropagation();
 			showEventModal(host, event);
 		});
+		// A long press on the chip goes straight to the form (0.6.20) — and never
+		// reaches the month CELL under it, whose own hold makes a new event.
+		watchEventLongPress(host, chip, event);
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
@@ -1347,56 +1506,76 @@ export function renderDayMarks(
  * closed by Esc, a tap outside it, or the system back button — all chrome we no
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
- * 0.6.19 keeps Obsidian's chrome but takes charge of two things about it, through
- * `lamModalShell()` and two rules in styles.css scoped to it (so no other Obsidian
- * modal changes): the close `×` is Lam's quiet one — an 18px icon in a 32px tap
- * target with no fill, border or shadow in any state, only the icon's colour
- * moving, `--text-muted` → `--text-normal` — instead of mobile's big filled round
- * button; and on a phone the popup is as tall as its CONTENT. It used to be as
+ * 0.6.19 keeps Obsidian's chrome and takes charge of ONE thing about it, through
+ * `lamModalShell()` and rules in styles.css scoped to it (so no other Obsidian
+ * modal changes): on a phone the popup is as tall as its CONTENT. It used to be as
  * tall as the sheet Obsidian gives a mobile modal, because `.modal-content` is a
  * stretching flex item inside it, and the surplus read as blank space under the
  * buttons; the bottom padding under them is now the popup's own side padding and
  * nothing else (a centred popup needs no home-bar inset).
  *
- * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
- * colour marker (10px since 0.6.16) and the event's TITLE are in the modal's
- * own title bar (`Modal.titleEl`), on the line with the close `×` and wrapping
- * to at most two lines with an ellipsis — so the body no longer opens with a
- * title block of its own and starts with what the modal is FOR: When, Where,
- * Calendar. Those are ONE two-column grid (0.6.19): its label column is
- * `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
+ * The close `×` is Obsidian's own, and 0.6.20 took Lam's hands off it: 0.6.19 had
+ * restyled it into an 18px glyph in an unfilled 32px box, repeated for `.is-mobile`
+ * and `.is-phone` to beat the platform's big round phone button — a fight with
+ * chrome Obsidian owns. All of those rules are gone; what is left is ROOM for the
+ * native button at the end of the title bar, so no title runs under it.
+ *
+ * 0.6.15 is a clean-up of how the content sits in that chrome. The event's TITLE is
+ * in the modal's own title bar (`Modal.titleEl`), on the line with the close `×`
+ * and wrapped in full — any number of lines, left-aligned, since 0.6.20 — so the
+ * body no longer opens with a title block of its own and starts with what the
+ * modal is FOR: When, Where. Those are ONE two-column grid (0.6.19): its label
+ * column is `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
  * had a fixed 56px track, which on a phone was narrower than the word "Calendar"
  * and let the label paint over its value — with a `--size-4-3` column gap, a
  * `--size-4-2` row gap, and every value wrapping inside its own column. Then the
- * description, clamped to six lines (`-webkit-line-clamp` in styles.css) across
- * both columns with a "Show more" / "Show less" text link that only appears when
- * there really is more. The body scrolls when it has to, inside Obsidian's own
- * modal padding.
+ * description, MARKDOWN since 0.6.20 and clamped to six lines
+ * (`-webkit-line-clamp` in styles.css) across both columns, with a "Show more" /
+ * "Show less" text link under it that opens the source details too. The body
+ * scrolls when it has to, inside Obsidian's own modal padding.
+ *
+ * 0.6.20 moved two things around that bar: the status word has its own line under
+ * the title (rather than beside it), and the description is Markdown. The
+ * calendar's colour stayed where 0.6.16 put it — a 10px marker first in the title
+ * bar — after one release drew it as the popup's left edge instead; the marker's
+ * placement is `renderTitleBar`, the edge is gone.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
- * notes as real links and **Edit** / **Delete** buttons (Delete asks first), and
- * NO footer note (0.6.16: the buttons say what happens to it). A recurring server
- * event offers **Edit series** / **Delete series** instead, because this version
- * does not edit a single occurrence; an occurrence that IS a `RECURRENCE-ID`
- * override is shown read-only. Every other event says so, in one faint word:
- * "Read-only".
+ * notes as real links and an **Edit** button, and NO footer note (0.6.16: the
+ * button says what happens to it). A recurring server event offers **Edit series**
+ * instead, because this version does not edit a single occurrence; an occurrence
+ * that IS a `RECURRENCE-ID` override is shown read-only. Every other event says
+ * so, in one faint word: "Read-only".
  *
  * Since 0.6.13 EVERY event that is not cancelled also offers **Mark done** /
- * **Mark not done**, read-only ones included and beside Edit/Delete where those
- * exist: the mark is Lam's own data, so "read-only" (a file Lam never writes) is
- * still not "nothing you can do with it".
+ * **Mark not done**, read-only ones included and beside Edit where it exists: the
+ * mark is Lam's own data, so "read-only" (a file Lam never writes) is still not
+ * "nothing you can do with it".
+ *
+ * 0.6.20 moved **Delete** out of this popup and into the edit form: a popup that
+ * only READS an event — opened by every tap on every row and block — should not
+ * hold a destructive button. The form asks the same question first
+ * (`deleteEventPrompt`), so the wording did not change, only the place.
  *
  * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
- * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
- * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
- * them. Since 0.6.19 the row is the popup's last line, with no bottom margin or
- * padding of its own.
+ * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`,
+ * and no bespoke styling of ours on any of them. Since 0.6.19 the row is the
+ * popup's last line, with no bottom margin or padding of its own.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
 	private readonly event: CalendarEvent;
 	private expanded = false;
+	/** The description block "Show more" un-clamps; null when there is none. */
+	private descEl: HTMLElement | null = null;
+	/**
+	 * The lifecycle the rendered description's own handlers hang from (0.6.20):
+	 * `MarkdownRenderer.render` takes a `Component` and attaches the link handling it
+	 * sets up to it, so it is loaded with the popup and unloaded with it — nothing
+	 * rendered into a closed popup keeps listening.
+	 */
+	private markdown: Component | null = null;
 
 	constructor(host: LamHost, event: CalendarEvent) {
 		super(host.app);
@@ -1408,45 +1587,62 @@ class EventModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 		lamModalShell(this);
-
-		// The title goes through Obsidian's own `setTitle` first, and the marker and
-		// the status word are drawn into the element AFTER it: on mobile a modal's
-		// title element is rebuilt when the modal opens, so anything written into
-		// `titleEl` before that is thrown away.
+		this.markdown = new Component();
+		this.markdown.load();
+		// The title goes through Obsidian's own `setTitle` first, and the title bar is
+		// drawn into the element AFTER it: on mobile a modal's title element is
+		// rebuilt when the modal opens, so anything written into `titleEl` before that
+		// is thrown away.
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
+		this.renderStatus();
 
 		// The body opens with what the modal is FOR (0.6.15): the title lives in the
 		// title bar above, so When is the first thing here. The facts are one grid
 		// (0.6.19) — a label column as wide as the widest label, a value column that
 		// wraps inside itself — and the description and the notes are its items too,
 		// so every row shares one label width.
+		//
+		// 0.6.20 keeps the "Calendar" row here, right after Where: the popup says
+		// which calendar the event is from in words. The title-bar marker says the
+		// same thing in colour, and the two do different jobs — a colour needs a
+		// name beside it before it means anything. Where that calendar comes FROM (a
+		// file path, or a server and its account) is what "Show more" adds
+		// (`renderSource`), so nothing is said twice.
+		// The first row is the one that changes for a deadline (0.6.20): **Due** and
+		// the date it is due, instead of **When** and the event's span — the rule, and
+		// the wording an overdue one appends, are `eventDueRow` in passed.ts, where the
+		// rest of the deadline logic already lives.
 		const rows = el(contentEl, "div", "lam-modal-rows");
-		const facts: [string, string][] = [];
-		facts.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
+		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
+		const facts: [string, string][] = [[due.label, due.value]];
 		if (this.event.location) facts.push(["Where", this.event.location]);
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
 		if (this.event.description.trim() !== "") this.renderDescription(rows);
+		// Always drawn (0.6.20): "Show more" opens the source details below, so it
+		// earns its place on every popup — not only on one whose description the clamp
+		// cuts off.
+		this.renderToggle(rows);
+		this.renderSource(rows);
 
 		const notes = this.event.notes ?? [];
 		if (notes.length > 0) this.renderNotes(rows, notes);
 
-		const own = this.event.source === "own";
-		const writable = own || (this.event.source === "caldav" && this.writable());
 		const cancelled = (this.event.status ?? "confirmed") === "cancelled";
-		const override = this.event.source === "caldav" && this.event.recurrenceOverride === true;
 
 		// What the footer says, and which buttons follow it: an event Lam may change
-		// gets Edit and Delete; anything else can still be marked done (Lam's own
-		// data, 0.6.13); a cancelled one has nothing left to do.
+		// gets Edit; anything else can still be marked done (Lam's own data, 0.6.13);
+		// a cancelled one has nothing left to do. DELETE is not here at all since
+		// 0.6.20 — it lives in the edit form, where a change to the event is what the
+		// user came for.
 		//
 		// Since 0.6.16 there is NO footer note for an event Lam can edit — the
 		// buttons say what happens to it. A read-only one still says so, in ONE
 		// faint word. A RECURRENCE-ID override is read-only too, even on a calendar
 		// Lam may write: this version does not edit one occurrence of a series.
-		const editable = (own || writable) && !override;
+		const editable = canEditEvent(this.host, this.event);
 		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
 		if (cancelled && !editable) return;
 		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
@@ -1455,32 +1651,25 @@ class EventModal extends Modal {
 	}
 
 	/**
-	 * The event's calendar COLOUR and its title, in the modal's OWN title bar (0.6.15)
-	 * — the line the close `×` sits on. Since 0.6.16 the colour is a 10px marker at
-	 * the very start of that bar, in the calendar's own colour, and the title wraps
-	 * beside it rather than pushing it away (`styles.css`: the bar is a flex run with
-	 * a non-shrinking marker).
+	 * The event's TITLE, in the modal's OWN title bar (0.6.15) — the line
+	 * Obsidian's close `×` sits on.
 	 *
-	 * 0.6.19 fixes why that marker did not always appear. Three things were wrong,
-	 * and each is now the same rule the grids use, asked through `marks.ts`:
+	 * The bar opens with the calendar's colour MARKER (0.6.16; restored in 0.6.20
+	 * after one release drew the colour as the box's left edge instead): 10px, in
+	 * the calendar's own colour, round for **Dots** and square for **Squares**, on
+	 * the same line as the FIRST line of the title and vertically centred on it.
 	 *
-	 *  - The marker had NO BOX of its own. `.lam-modal-dot` gave it a width, a height
-	 *    and a radius but never a `display`, and a `<span>` is inline: width and
-	 *    height do not apply to a non-replaced inline box, so it only ever had a size
-	 *    while the flex run it sat in gave it one. The title element is Obsidian's,
-	 *    and a mobile `.is-phone` / `.is-mobile` rule restyles it, so outside that
-	 *    flex context the span collapsed to 0×0 — in the DOM, nothing on screen.
-	 *    styles.css gives it `display: block` and its own 10px box.
-	 *  - Its colour arrived only as an inline background from `event.color`, and the
-	 *    CSS fallback was `--text-faint`: fainter than a month cell's dot, which falls
-	 *    back to `--text-muted`. A calendar whose stored colour is empty (a read-only
-	 *    vault `.ics` calendar whose entry has `color: ""`) therefore drew a marker
-	 *    the eye could not find. The colour goes through `markerColor()` now, onto
-	 *    `--lam-marker-color`, and the CSS falls back to `--text-muted` — the same
-	 *    colour a month cell's dot gives that calendar.
-	 *  - "Marker style: Squares" never reached the popup at all: it is ONE class on
-	 *    the VIEW root, and a modal is drawn outside `.lam-root`, so a Squares user
-	 *    still got a round marker. The bar carries the same class now.
+	 * It is not put directly in Obsidian's title element. `.modal-title` is
+	 * Obsidian's, and its `.is-mobile` / `.is-phone` rules restyle it — on the
+	 * phone the marker ended up floating above-left of a centred, two-line title
+	 * — so Lam owns a wrapper INSIDE it (`.lam-modal-titleline`) and puts the flex
+	 * row on that: `align-items: flex-start`, so the marker sits on the title's
+	 * first line rather than in the middle of a wrapped one, and the marker's own
+	 * `margin-top` (half of what is left of a line box) centres it on that line.
+	 *
+	 * "Marker style: Squares" reaches the popup as the one class a view root wears
+	 * (`MARKERS_SQUARES_CLASS`), on the wrapper that holds the marker: a modal sits
+	 * outside `.lam-root`, so nothing else would carry it here.
 	 *
 	 * The element is read fresh from the modal each time instead of trusting the
 	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
@@ -1489,47 +1678,168 @@ class EventModal extends Modal {
 		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
+		const line = el(titleEl, "div", "lam-modal-titleline");
 		// Round for Dots, square for Squares — the same one class a view root wears,
 		// on the element that wraps the marker (0.6.19).
-		titleEl.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
-		const marker = el(titleEl, "span", "lam-modal-marker");
+		line.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		const marker = el(line, "span", "lam-modal-marker");
 		const color = markerColor(this.event.color);
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
 		marker.setAttribute("aria-hidden", "true");
-		el(titleEl, "span", "lam-modal-title", this.event.title);
-		const status = this.event.status ?? "confirmed";
-		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
+		el(line, "span", "lam-modal-title", this.event.title);
 	}
 
-	/** True when this event's server calendar granted Lam write at the last read. */
-	private writable(): boolean {
-		return this.host.settings.calendars[this.event.calendarPath]?.writable === true;
+	/**
+	 * The event's `STATUS` — `cancelled`, `tentative` — on its own line directly
+	 * under the title, small and muted (0.6.20). It used to sit beside the title in
+	 * the title bar, where it competed with the one thing that bar is for: the line
+	 * a long title has to wrap inside is now the whole width.
+	 *
+	 * A confirmed event says nothing: "confirmed" is what an event is, not news.
+	 */
+	private renderStatus(): void {
+		const status = this.event.status ?? "confirmed";
+		if (status === "confirmed") return;
+		el(this.contentEl, "div", "lam-modal-status", status);
 	}
 
 	onClose(): void {
+		// The rendered description's handlers die with the popup (0.6.20), before the
+		// nodes they were attached to go.
+		this.markdown?.unload();
+		this.markdown = null;
 		this.contentEl.empty();
 	}
 
-	/** One label/value row of the popup's grid: the label, then its value beside it. */
-	private renderRow(parent: HTMLElement, label: string, value: string): void {
-		const line = el(parent, "div", "lam-modal-row");
+	/**
+	 * One label/value row of the popup's grid: the label, then its value beside it.
+	 * `more` marks a row "Show more" reveals (0.6.20, `renderSource`): it is written
+	 * into the same grid — same label column, same gap — and simply not drawn until
+	 * the grid carries `is-expanded` (`styles.css`), because a row wrapper is
+	 * `display: contents` and has no box of its own to hide.
+	 */
+	private renderRow(parent: HTMLElement, label: string, value: string, more = false): void {
+		const line = el(parent, "div", more ? "lam-modal-row lam-modal-more" : "lam-modal-row");
 		el(line, "span", "lam-modal-label", label);
 		el(line, "span", "lam-modal-value", value);
 	}
 
-	/** Plain text, clamped — never parsed as Markdown, and across both grid columns. */
+	/**
+	 * WHERE this event comes from (0.6.20) — the thing behind the calendar's name
+	 * that a user actually needs when a calendar looks wrong or an event is being
+	 * written somewhere unexpected:
+	 *
+	 *  - Lam's own calendar: **File**, the vault path of the one `.ics` Lam writes;
+	 *  - a vault `.ics` file: **File**, that file's path;
+	 *  - a server calendar: **Server** (the host that identifies it, the same heading
+	 *    settings shows), **Account** (the owner the calendars were listed for, and
+	 *    the login when it is a different account), and **Path** (the collection).
+	 *
+	 * Every one of them is behind "Show more", and not one repeats the calendar's
+	 * NAME — that is a row of its own in the body (`onOpen`), said once.
+	 *
+	 * A password and a secret id are NEVER shown: the account is the user's name,
+	 * which is public to the server, and the password lives in Obsidian's secret
+	 * storage under a name this row has no business printing.
+	 */
+	private renderSource(parent: HTMLElement): void {
+		const event = this.event;
+		if (event.source === "own") {
+			this.renderRow(parent, "File", ownFilePath(this.host.settings.ownCalendarFile), true);
+			return;
+		}
+		const parts = caldavKeyParts(event.calendarPath);
+		if (event.source !== "caldav" || parts === null) {
+			this.renderRow(parent, "File", event.calendarPath, true);
+			return;
+		}
+		const server = this.host.settings.servers.find((entry) => entry.id === parts.serverId);
+		if (server) {
+			this.renderRow(parent, "Server", serverSectionTitle(server), true);
+			this.renderRow(parent, "Account", accountLabel(server), true);
+		}
+		this.renderRow(parent, "Path", parts.path, true);
+	}
+
+	/**
+	 * The description as MARKDOWN (0.6.20), rendered by Obsidian's own renderer — so
+	 * bullet lists, bold, italics, external hyperlinks and `[[internal links]]` all
+	 * read and behave as they do in a note. Until 0.6.20 it was plain text in a
+	 * `white-space: pre-wrap` box: a description holding Markdown showed its
+	 * asterisks, and a link was a string.
+	 *
+	 * Three guards, because a description comes from a calendar the user does not
+	 * control:
+	 *
+	 *  - the TEXT is unescaped and stripped of embed syntax first
+	 *    (`descriptionMarkdown` in description.ts), so `![[…]]` and `![…](…)` never
+	 *    reach the renderer and nothing is ever fetched for them;
+	 *  - whatever the renderer produced that could still load something —
+	 *    `img`, `iframe`, `audio`, `video`, `.internal-embed`, `.external-embed`,
+	 *    from raw HTML in the text — is deleted as soon as it lands;
+	 *  - the `Component` the renderer registers its handlers on is loaded with the
+	 *    popup and unloaded with it, so nothing outlives the block.
+	 *
+	 * Clicking an `a.internal-link` opens the note and closes the popup — a link in
+	 * a popup is a way to leave it. The click is caught in the CAPTURE phase here,
+	 * so it is decided before any handler the renderer itself put on the anchor.
+	 * An external link is left to Obsidian, which opens it in the browser.
+	 *
+	 * `sourcePath` is the first linked note's path when the event has one — that is
+	 * what makes a relative link inside the description resolve against the note the
+	 * event belongs to — and "" otherwise.
+	 */
 	private renderDescription(parent: HTMLElement): void {
-		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
+		const text = descriptionMarkdown(this.event.description);
+		if (text === "") return;
+		const desc = el(parent, "div", "lam-modal-desc");
+		this.descEl = desc;
+		const component = this.markdown;
+		if (component === null) return;
+
+		desc.addEventListener(
+			"click",
+			(evt) => {
+				const target = evt.target;
+				const link = target instanceof HTMLElement ? target.closest("a.internal-link") : null;
+				if (link === null) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				const note = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
+				this.close();
+				void this.app.workspace.openLinkText(note, this.descriptionSourcePath(), false);
+			},
+			true,
+		);
+
+		void MarkdownRenderer.render(this.app, text, desc, this.descriptionSourcePath(), component).then(() => {
+			// Nothing remote survives, whatever way it got in.
+			const remote = desc.querySelectorAll("img, iframe, audio, video, .internal-embed, .external-embed");
+			for (const node of Array.from(remote)) node.remove();
+		});
+	}
+
+	/** What a relative link in the description resolves against: the event's note, or "". */
+	private descriptionSourcePath(): string {
+		return this.event.notes?.[0] ?? "";
+	}
+
+	/**
+	 * **Show more** / **Show less** (0.6.15), under the description it belongs to: a
+	 * text link, not a bar, underlined and muted.
+	 *
+	 * 0.6.20 made it do more than un-clamp the description — it opens the source
+	 * details too (`renderSource`), so it is always drawn. 0.6.19's "only when the
+	 * clamp actually cuts something off" check is gone with that: there is always
+	 * more behind it now, and it can no longer vanish a frame after the popup opens.
+	 */
+	private renderToggle(parent: HTMLElement): void {
 		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");
 		toggle.type = "button";
-		// The toggle only earns its place when the clamp actually cuts text off;
-		// that is only knowable once the modal has been laid out.
-		window.requestAnimationFrame(() => {
-			if (toggle.isConnected && desc.scrollHeight <= desc.clientHeight + 1) toggle.remove();
-		});
 		toggle.addEventListener("click", () => {
 			this.expanded = !this.expanded;
-			desc.toggleClass("is-expanded", this.expanded);
+			parent.toggleClass("is-expanded", this.expanded);
+			this.descEl?.toggleClass("is-expanded", this.expanded);
 			toggle.setText(this.expanded ? "Show less" : "Show more");
 		});
 	}
@@ -1570,14 +1880,16 @@ class EventModal extends Modal {
 	/**
 	 * The buttons of an event Lam may change: **Mark done** (unless it is
 	 * cancelled), then **Edit** — the call to action, since it is the one that
-	 * changes the event — and **Delete**, in the theme's warning style.
+	 * changes the event.
+	 *
+	 * 0.6.20 took **Delete** out of here: the popup is where an event is READ, and
+	 * a destructive button in it sat one tap from a stray press. It is in the edit
+	 * form now, behind the same confirmation (`deleteEventPrompt`).
 	 */
 	private renderActions(actions: HTMLElement, cancelled = false): void {
-		// Only a server series gets the "series" wording: a deleting an own event
-		// file already removes the whole event, and its form refuses an RRULE.
+		// Only a server series gets the "series" wording: deleting an own event
+		// removes the whole event from its file, and its form refuses an RRULE.
 		const series = this.event.source === "caldav" && this.event.recurring === true;
-		const own = this.event.source === "own";
-		const where = own ? "Lam's own calendar" : `“${this.event.calendarName}”`;
 
 		if (!cancelled) this.renderDoneAction(actions);
 		const edit = el(actions, "button", "mod-cta", series ? "Edit series" : "Edit");
@@ -1585,23 +1897,6 @@ class EventModal extends Modal {
 		edit.addEventListener("click", () => {
 			this.close();
 			this.host.editEvent(this.event);
-		});
-
-		const remove = el(actions, "button", "mod-warning", series ? "Delete series" : "Delete");
-		remove.type = "button";
-		remove.addEventListener("click", () => {
-			this.close();
-			new ConfirmModal(
-				this.app,
-				series ? "Delete this series?" : "Delete this event?",
-				series
-					? `Every occurrence of “${this.event.title}” will be removed from ${where}. This cannot be undone.`
-					: own
-						? `“${this.event.title}” will be removed from Lam's own calendar. This cannot be undone.`
-						: `“${this.event.title}” will be deleted from ${where}. This cannot be undone.`,
-				series ? "Delete series" : "Delete",
-				() => void this.host.deleteEvent(this.event),
-			).open();
 		});
 	}
 }
@@ -1644,14 +1939,60 @@ class ConfirmModal extends Modal {
 	}
 }
 
+/**
+ * What a deletion needs from the plugin — nothing the details popup or the event
+ * form does not already have.
+ */
+export interface DeleteHost {
+	app: App;
+	deleteEvent(event: CalendarEvent): Promise<void>;
+}
+
+/**
+ * What deleting THIS event asks, and the word that does it: a server series loses
+ * every occurrence of it, an own event goes out of Lam's one file, and anything
+ * else is deleted from the collection its calendar names.
+ *
+ * "Delete series" is the server wording only: deleting an own event already
+ * removes the whole event, and its form refuses an RRULE in the first place.
+ */
+export function deleteEventPrompt(event: CalendarEvent): { question: string; message: string; label: string } {
+	const series = event.source === "caldav" && event.recurring === true;
+	const own = event.source === "own";
+	const where = own ? "Lam's own calendar" : `“${event.calendarName}”`;
+	if (series) {
+		return {
+			question: "Delete this series?",
+			message: `Every occurrence of “${event.title}” will be removed from ${where}. This cannot be undone.`,
+			label: "Delete series",
+		};
+	}
+	return {
+		question: "Delete this event?",
+		message: own
+			? `“${event.title}” will be removed from Lam's own calendar. This cannot be undone.`
+			: `“${event.title}” will be deleted from ${where}. This cannot be undone.`,
+		label: "Delete",
+	};
+}
+
+/**
+ * Ask, then delete (0.6.20): the one confirmation and the one call, now that the
+ * edit form owns the button rather than the details popup. `after` runs when the
+ * user has confirmed and before the write starts — the form closes itself with it,
+ * so a cancelled confirmation leaves the form exactly where it was.
+ */
+export function confirmDeleteEvent(host: DeleteHost, event: CalendarEvent, after?: () => void): void {
+	const { question, message, label } = deleteEventPrompt(event);
+	new ConfirmModal(host.app, question, message, label, () => {
+		after?.();
+		void host.deleteEvent(event);
+	}).open();
+}
+
 /** Open one event's details. */
 export function showEventModal(host: LamHost, event: CalendarEvent): void {
 	new EventModal(host, event).open();
-}
-
-function allDayLabel(event: CalendarEvent): string {
-	if (event.start === event.end) return "all day";
-	return `${event.start} → ${event.end}`;
 }
 
 /* ------------------------------------------------------------------ */

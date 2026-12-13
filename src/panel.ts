@@ -117,6 +117,7 @@ import {
 	renderSyncNote,
 	showEventModal,
 	todayIcon,
+	watchEventLongPress,
 	watchLongPress,
 	type LamHost,
 } from "./view";
@@ -1161,6 +1162,7 @@ export class LamPanelView extends LamViewBase {
 				evt.stopPropagation();
 				showEventModal(this.host, event);
 			});
+			watchEventLongPress(this.host, chip, event);
 			chip.style.setProperty("--lam-cal-color", event.color);
 			el(chip, "span", "lam-chip-title", event.title);
 			chip.toggleClass("is-done", this.host.isEventDone(event));
@@ -1213,6 +1215,7 @@ export class LamPanelView extends LamViewBase {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", segment.event.color);
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
@@ -1381,6 +1384,7 @@ export class LamPanelView extends LamViewBase {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", segment.event.color);
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;

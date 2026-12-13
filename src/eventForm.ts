@@ -22,6 +22,11 @@
  * A recurring own event (one that somehow carries an `RRULE`) is not editable in
  * this version: the form says so instead of flattening the series.
  *
+ * Since 0.6.20 the form is also where an existing event is DELETED from: the
+ * details popup no longer offers it. Editing an event — not creating one — adds a
+ * **Delete** button beside Save and Cancel, which asks the popup's old question
+ * first and closes the form only once the deletion is confirmed.
+ *
  * The form's controls are Obsidian's own, never a look of Lam's: every row is a
  * `Setting`, and every text-like field — a text box, a native `date`, a native
  * `time`, the Notes textarea — carries the one shared class `lam-input`, which
@@ -38,7 +43,8 @@ import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsi
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "./dates";
 import type { OwnEventDraft } from "./own";
 import { OWN_KEY } from "./sources";
-import { lamModalShell } from "./view";
+import type { CalendarEvent } from "./types";
+import { confirmDeleteEvent, lamModalShell } from "./view";
 
 /**
  * Which event the form is editing: one of Lam's own (0.6.17 — `path` is the one
@@ -79,6 +85,11 @@ export interface OwnCalendarHost {
 	 * the resource `uid` rewritten from its own fetched body.
 	 */
 	saveServerEvent(draft: OwnEventDraft, calendarKey: string, uid: string | null): Promise<SaveOutcome>;
+	/**
+	 * Delete one event (0.6.20 — the form is where the button lives now; the popup
+	 * only reads an event). The form asks first, with the popup's old confirmation.
+	 */
+	deleteEvent(event: CalendarEvent): Promise<void>;
 }
 
 /** A name that is safe as a note file name, from an event title. */
@@ -119,6 +130,11 @@ export class EventFormModal extends Modal {
 	private draft: OwnEventDraft;
 	/** The event being edited; `null` creates a new one. */
 	private readonly target: FormTarget | null;
+	/**
+	 * The EVENT the form was opened on (0.6.20), when there is one: what the
+	 * **Delete** button deletes. Null when creating.
+	 */
+	private readonly event: CalendarEvent | null;
 	/** Every calendar this form may create on, own first. */
 	private readonly choices: CalendarChoice[];
 	/** The calendar selected now — the one a new event is created on. */
@@ -140,11 +156,13 @@ export class EventFormModal extends Modal {
 		draft: OwnEventDraft,
 		target: FormTarget | null = null,
 		selectedKey = "",
+		event: CalendarEvent | null = null,
 	) {
 		super(host.app);
 		this.host = host;
 		this.draft = { ...draft, notes: [...draft.notes] };
 		this.target = target;
+		this.event = event;
 		this.choices = host.eventCalendars();
 		this.calendarKey = resolveCalendar(this.choices, target, selectedKey);
 	}
@@ -180,8 +198,25 @@ export class EventFormModal extends Modal {
 
 		this.renderFields(contentEl);
 		this.renderNotesField(contentEl);
+		this.renderButtons(contentEl);
 
-		new Setting(contentEl)
+		window.setTimeout(() => this.titleInput?.focus(), 0);
+	}
+
+	/**
+	 * The form's last row: **Create** / **Save** (the call to action), **Cancel**,
+	 * and — since 0.6.20, and only when this form is EDITING an event — **Delete**,
+	 * in the theme's warning style.
+	 *
+	 * Delete is here rather than in the details popup because this is the form that
+	 * changes an event: the popup reads one, and a destructive button sitting in it
+	 * was one stray press from the thing it says. The confirmation is the popup's
+	 * old one, word for word (`deleteEventPrompt`), and a user who thinks better of
+	 * it gets the form back exactly as it was — the form closes only once the
+	 * deletion is confirmed.
+	 */
+	private renderButtons(parent: HTMLElement): void {
+		const row = new Setting(parent)
 			.addButton((button) =>
 				button
 					.setButtonText(this.target === null ? "Create" : "Save")
@@ -189,8 +224,15 @@ export class EventFormModal extends Modal {
 					.onClick(() => void this.save()),
 			)
 			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()));
-
-		window.setTimeout(() => this.titleInput?.focus(), 0);
+		if (this.event === null) return;
+		const event = this.event;
+		const series = event.source === "caldav" && event.recurring === true;
+		row.addButton((button) =>
+			button
+				.setButtonText(series ? "Delete series" : "Delete")
+				.setWarning()
+				.onClick(() => confirmDeleteEvent(this.host, event, () => this.close())),
+		);
 	}
 
 	onClose(): void {
