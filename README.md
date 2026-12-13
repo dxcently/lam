@@ -370,41 +370,50 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   day number. The selected day's agenda then takes the height that is left below
   the grid and scrolls inside itself when the day is long.
 - **Week** / **Day** — a real 24-hour time grid: hour labels in a left gutter,
-  hour lines, events placed and sized from their start and end, overlapping
-  events side by side, the all-day events and tasks in a strip on top, and a red
-  line at the current time. Opening the mode scrolls to the current hour (or to
-  08:00 when today is not on screen).
+  hour lines, events placed and sized from their start and end as **colour
+  blocks** (a soft tint of the calendar's colour, a solid bar down the left, the
+  title, and the time range + location on a second line when the block is tall
+  enough), overlapping events side by side with a small gap between them, the
+  all-day events and tasks in a strip on top, and a red line at the current time.
+  Opening the mode scrolls to the current hour (or to 08:00 when today is not on
+  screen).
 - **Week on a narrow pane** is a phone calendar's week: the whole week **fits the
   width** — a fixed ~40px hour gutter and seven equal day columns, nothing
   scrolling sideways. The three rows (day header, all-day strip, hours) share one
   column template, so each weekday label sits exactly over its column. A sticky
   header shows the weekday and the day number (today's in accent bold, the
-  selected day in a 1px accent box), and under it a compact strip shows at most
+  focus day underlined in the accent), and under it a compact strip shows at most
   three dots (events, in their calendar's colour) and rings (tasks) per day.
-  Tapping a day header or its strip opens that **Day**. Timed events are a
-  calendar-colour bar and a title; two overlapping events sit side by side and a
+  Tapping a day header or its strip opens that **Day**. Timed events are colour
+  blocks — a soft tint of the calendar's colour with a solid bar down the left
+  and the title on one line; two overlapping events sit side by side and a
   third becomes a small `+N`. Hour rows are ~44px and the red now line appears
   only in today's column. **Day** view on a narrow pane is the same grid with one
   column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped.
-- `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
-  days), the calendar icon returns to today, the reload button re-reads the
-  files and the [calendar filter](#the-calendar-filter-064) icon beside it shows
-  or hides any calendar. The view switcher is a compact segmented control in the
-  same header.
+- The panel keeps **one focus date** — the day last selected or navigated to —
+  across all five views, so picking the 17th in Month and switching to Week shows
+  the week that holds the 17th. `‹ ›` step that date by the unit you are in (a
+  year, a month, a week, a day, or 30 days), the calendar icon returns to today,
+  the reload button re-reads the files and the [calendar
+  filter](#the-calendar-filter-064) icon beside it shows or hides any calendar.
+  The view switcher is a compact segmented control in the same header, and the
+  view plus the focus date are saved in the tab, so a reload restores both.
 
 The two views carry almost no chrome of their own, so they look native in light
 and dark themes alike: the pane's background is inherited (never painted), and
-**nothing is filled** — day cells, chips, agenda rows, Upcoming headings and the
-view switcher are all transparent, because they are plain elements rather than
-`<button>`s (a theme's button skin cannot leak onto a calendar cell). What
-separates things is a hairline: the full panel's grids use single
-`--background-modifier-border` lines, the sidebar's mini-month one line under
-each week. Text uses `--text-normal` / `--text-muted` / `--text-faint`, today is
-the accent-coloured bold day number, the selected day is a 1px
-`--interactive-accent` box and the active view is accent text over an accent
-underline. Rows keep the thin calendar-colour bar and answer a hover with a
-colour change, not a grey wash. The only literal colours are the per-calendar
+**nothing is filled except an event block**, whose tint is
+`color-mix(… 22%, transparent)` of its own calendar's colour — day cells, chips
+outside the Week/Day strip, agenda rows, Upcoming headings and the view switcher
+are all transparent, because they are plain elements rather than `<button>`s (a
+theme's button skin cannot leak onto a calendar cell). What separates things is a
+hairline: the full panel's grids use single `--background-modifier-border`
+lines, the sidebar's mini-month one line under each week. Text uses
+`--text-normal` / `--text-muted` / `--text-faint`, today is the accent-coloured
+bold day number, the focus day is a 1px accent underline in Week/Day and a 1px
+`--interactive-accent` box in Month, and the active view is accent text over an
+accent underline. Rows keep the thin calendar-colour bar and answer a hover with
+a colour change, not a grey wash. The only literal colours are the per-calendar
 colours you pick and the red "now" line.
 
 On mobile the views clear Obsidian's floating toolbar at the bottom:
@@ -430,6 +439,16 @@ coloured, so a filter that is on is visible without opening anything. The
 temporary one-calendar filter from [opening an `.ics`
 file](#opening-an-ics-file-061) still wins while it is on: the menu's first line
 then reads `Showing only: <name>` with a **Clear** action.
+
+### Search and go to date (0.6.5)
+
+- **Search** — the search icon beside the filter icon opens one field under the
+  header; while it has text, every view shows only matching events and tasks
+  (case-insensitive, all terms must match, `#tag` matches tags by prefix), and the
+  query lives in that view alone — never in the settings, gone when it closes.
+- **Go to date** — tap the header's range label (the sidebar's month label too) to
+  open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
+  its view and moves its focus date there.
 
 ### Opening an `.ics` file (0.6.1)
 

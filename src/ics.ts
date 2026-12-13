@@ -35,6 +35,11 @@ export interface IcsOccurrence {
 	end: string;
 	location: string;
 	description: string;
+	/**
+	 * The event's `CATEGORIES`, one entry per value. Optional because occurrences
+	 * cached by an older Lam carry none — search treats a missing list as empty.
+	 */
+	categories?: string[];
 	/** True when the occurrence came from a repeating series. */
 	recurring: boolean;
 	/**
@@ -59,6 +64,25 @@ function textOf(event: ICAL.Event, prop: string): string {
 	const value = event.component.getFirstPropertyValue(prop);
 	if (value == null) return "";
 	return String(value);
+}
+
+/**
+ * An event's `CATEGORIES` as a list: ical.js hands back one value per
+ * comma-separated entry (`CATEGORIES:work,deep` is two), and one written with
+ * its own separator is split again here so both spellings read the same. The
+ * header search matches these as `#work` / `#deep`, by prefix.
+ */
+function categoriesOf(event: ICAL.Event): string[] {
+	const property = event.component.getFirstProperty("categories");
+	if (!property) return [];
+	const out: string[] = [];
+	for (const value of property.getValues()) {
+		for (const part of String(value).split(",")) {
+			const category = part.trim();
+			if (category !== "") out.push(category);
+		}
+	}
+	return out;
 }
 
 /** Days (all-day) or milliseconds (timed) a series instance lasts. */
@@ -112,6 +136,7 @@ function makeOccurrence(
 			end,
 			location: textOf(event, "location"),
 			description: textOf(event, "description"),
+			categories: categoriesOf(event),
 			recurring,
 			override,
 		};
@@ -144,6 +169,7 @@ function makeOccurrence(
 		end: formatLocalDateTime(endDate),
 		location: textOf(event, "location"),
 		description: textOf(event, "description"),
+		categories: categoriesOf(event),
 		recurring,
 		override,
 	};

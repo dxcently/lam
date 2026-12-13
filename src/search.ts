@@ -1,0 +1,146 @@
+/**
+ * The header search: one pure matcher, and the two helpers that narrow what a
+ * view draws with it.
+ *
+ * Both views carry a search icon next to the filter icon (0.6.5). Tapping it
+ * reveals one text field under the header; while that field has text, EVERY
+ * view shows only matching items — the sidebar's month dots, agenda and
+ * Upcoming list, and the panel's Year, Month, Week, Day and Agenda. The query
+ * is VIEW-LEVEL: each view holds its own, it is never written to `data.json`,
+ * and it is dropped when that view closes.
+ *
+ * The rules, and nothing beyond them:
+ *
+ *  - case-insensitive, and every whitespace-separated term must match (an AND);
+ *  - events match on title, location, description, calendar name and their
+ *    `CATEGORIES`;
+ *  - tasks match on their line text (so `#tags` are searchable as plain text
+ *    too) and on the name of the note they live in;
+ *  - a term starting with `#` matches TAGS ONLY, by prefix: `#sch` finds
+ *    `#school` on a task and the `school` category on an event.
+ *
+ * Everything here is pure — no DOM, no Obsidian — so the matching rules are
+ * directly testable (`search.test.ts`), and the views only decide *when* to
+ * rebuild with it.
+ */
+
+import { EventIndex } from "./model";
+import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
+
+/** A parsed search field: lowercase terms, in the order they were typed. */
+export interface SearchQuery {
+	terms: string[];
+}
+
+/** Split a search field into terms. Empty text is the empty query. */
+export function parseQuery(text: string): SearchQuery {
+	return { terms: text.toLowerCase().split(/\s+/).filter((term) => term !== "") };
+}
+
+/** True when nothing is being searched for — the view draws everything. */
+export function isEmptyQuery(query: SearchQuery): boolean {
+	return query.terms.length === 0;
+}
+
+/** `#tag`, lowercased, always with its `#` — however the value was written. */
+function tagOf(value: string): string {
+	const trimmed = value.trim().toLowerCase();
+	const tag = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+	return tag.length > 1 ? tag : "";
+}
+
+/**
+ * The `#tags` a task line carries — the same `#school` style Obsidian Tasks and
+ * Lam both read. Only the line's own text is scanned.
+ */
+export function taskTags(task: VaultTask): string[] {
+	const tags: string[] = [];
+	for (const match of task.text.matchAll(/#[^\s#,.;:!?()[\]{}]+/gu)) tags.push(match[0].toLowerCase());
+	return tags;
+}
+
+/** An event's `CATEGORIES`, as tags — an event has no `#` text of its own. */
+export function eventTags(event: CalendarEvent): string[] {
+	const tags: string[] = [];
+	for (const category of event.categories ?? []) {
+		const tag = tagOf(category);
+		if (tag !== "") tags.push(tag);
+	}
+	return tags;
+}
+
+/**
+ * A note's file name, both as written and without its `.md` — so "errands" and
+ * "errands.md" both find `Notes/Errands.md`.
+ */
+function noteNames(path: string): string[] {
+	const name = path.split("/").pop() ?? "";
+	const bare = name.replace(/\.md$/i, "");
+	return bare === name ? [name] : [name, bare];
+}
+
+/** Split the terms into the `#tag` ones and the free-text ones. */
+function splitTerms(terms: string[]): { tags: string[]; text: string[] } {
+	const tags: string[] = [];
+	const text: string[] = [];
+	for (const term of terms) {
+		if (term.startsWith("#")) tags.push(term);
+		else text.push(term);
+	}
+	return { tags, text };
+}
+
+/** Every free term must appear somewhere in `haystack`. */
+function matchesText(terms: string[], haystack: string): boolean {
+	for (const term of terms) if (!haystack.includes(term)) return false;
+	return true;
+}
+
+/** Every tag term must be a PREFIX of one of the tags — `#sch` finds `#school`. */
+function matchesTags(terms: string[], tags: string[]): boolean {
+	for (const term of terms) if (!tags.some((tag) => tag.startsWith(term))) return false;
+	return true;
+}
+
+/** True when the event should stay on screen for this query. */
+export function matchesEvent(query: SearchQuery, event: CalendarEvent): boolean {
+	if (isEmptyQuery(query)) return true;
+	const { tags, text } = splitTerms(query.terms);
+	if (!matchesTags(tags, eventTags(event))) return false;
+	const haystack = [event.title, event.location, event.description, event.calendarName, ...(event.categories ?? [])]
+		.join("\n")
+		.toLowerCase();
+	return matchesText(text, haystack);
+}
+
+/** True when the task occurrence should stay on screen for this query. */
+export function matchesTask(query: SearchQuery, instance: TaskInstance): boolean {
+	if (isEmptyQuery(query)) return true;
+	const { tags, text } = splitTerms(query.terms);
+	if (!matchesTags(tags, taskTags(instance.task))) return false;
+	const haystack = [instance.task.text, ...noteNames(instance.task.file)].join("\n").toLowerCase();
+	return matchesText(text, haystack);
+}
+
+/** The events of `index` that match — the same index when nothing is searched. */
+export function filterEvents(index: EventIndex, query: SearchQuery): EventIndex {
+	if (isEmptyQuery(query)) return index;
+	return new EventIndex(index.all().filter((event) => matchesEvent(query, event)));
+}
+
+/**
+ * The task index narrowed to what matches. A day whose every task was filtered
+ * out loses its entry, so it reads exactly like a day with no tasks at all.
+ */
+export function filterTasks(
+	tasks: Map<string, TaskInstance[]>,
+	query: SearchQuery,
+): Map<string, TaskInstance[]> {
+	if (isEmptyQuery(query)) return tasks;
+	const out = new Map<string, TaskInstance[]>();
+	for (const [day, instances] of tasks) {
+		const matched = instances.filter((instance) => matchesTask(query, instance));
+		if (matched.length > 0) out.set(day, matched);
+	}
+	return out;
+}

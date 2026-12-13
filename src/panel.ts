@@ -34,6 +34,17 @@
  * filter icon opens the calendar show/hide menu (`filterMenu.ts`), the same one
  * the sidebar has.
  *
+ * Since 0.6.5 the panel holds ONE focus date (`focus`, the day last selected or
+ * navigated to) across all five modes: switching Year → Month → Week → Day no
+ * longer falls back to today, `‹ ›` step that date by the view's unit, and the
+ * view plus the date are saved in the leaf's state, so a reload restores both
+ * while a freshly opened panel still starts on today (`focus.ts` decides what
+ * each mode shows around it). Two more things live in the header: a **search**
+ * icon beside the filter, which opens one text field under the header and
+ * narrows every mode to what matches (`search.ts`), and a **range label** that
+ * opens "Go to date" (`GoToDateModal`) — see item 3 of the 0.6.5 notes in the
+ * README.
+ *
  * Since 0.6.1 the `ics` extension is registered to this view, so opening a
  * calendar file — from the file explorer, the quick switcher or a link — opens
  * this panel. It reads the file itself (`openFile.ts` decides what the path
@@ -49,7 +60,6 @@
 import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
-	addMonths,
 	dayLabel,
 	firstOfMonth,
 	formatTime,
@@ -63,15 +73,19 @@ import {
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
+import { focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
 import { EventIndex, daySlice, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
 import { ownFolderFrom, parseOwnEvent } from "./own";
+import { filterEvents, filterTasks } from "./search";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, ViewMode } from "./types";
 import {
+	GoToDateModal,
 	HOUR_HEIGHT,
+	HeaderSearch,
 	LamViewBase,
 	MAX_DAY_MARKS,
 	VIEW_TYPE_LAM_PANEL,
@@ -110,6 +124,48 @@ const COMPACT_COLUMNS = 2;
 /** A horizontal drag shorter than this does not count as a swipe. */
 const SWIPE_MIN = 40;
 
+/** The gap between two event blocks, and from a block to its neighbours (px). */
+const SEGMENT_GAP = 1;
+/** The shortest a timed block can be and still hold a readable title (px). */
+const SEGMENT_MIN_HEIGHT = 20;
+/** The height at which a block can carry its second line — time and location. */
+const SEGMENT_META_HEIGHT = 36;
+/** A block whose narrow-column minimum keeps one line of small text readable. */
+const COMPACT_MIN_HEIGHT = 16;
+/** Half an hour or less: the title alone, on one centred line. */
+const SHORT_MINUTES = 30;
+
+/**
+ * An hour label in the gutter. The text sits in its own span, half a line above
+ * its own hour line (`translateY(-50%)` in styles.css), which is why the grid
+ * carries a little top padding: the first label must not be cut off.
+ */
+function hourLabel(parent: HTMLElement, cls: string, hour: number): void {
+	const cell = el(parent, "div", cls);
+	el(cell, "span", "lam-hour-text", `${pad2(hour)}:00`);
+}
+
+/** `HH:MM – HH:MM` for a timed event; `""` when it has no times. */
+function eventTimeRange(event: CalendarEvent): string {
+	const start = formatTime(event.start);
+	const end = formatTime(event.end);
+	if (start === "" || end === "") return "";
+	return `${start} – ${end}`;
+}
+
+/** A block's second line: `HH:MM – HH:MM · location`. */
+function eventTimeMeta(event: CalendarEvent): string {
+	const range = eventTimeRange(event);
+	if (range === "") return event.location;
+	return event.location === "" ? range : `${range} · ${event.location}`;
+}
+
+/** What a block shows on hover: the whole time range, then the title. */
+function eventTooltip(event: CalendarEvent): string {
+	const range = eventTimeRange(event);
+	return range === "" ? event.title : `${range} ${event.title}`;
+}
+
 /**
  * What a filtered panel returns for tasks: nothing. A shared empty map, so the
  * render path never builds one per call.
@@ -118,8 +174,16 @@ const EMPTY_TASKS: Map<string, TaskInstance[]> = new Map();
 
 export class LamPanelView extends LamViewBase {
 	mode: ViewMode = "month";
-	anchor: string = todayYmd();
-	private selectedDay: string | null = null;
+	/**
+	 * THE day this panel is looking at — the one `‹ ›`, a tapped day, the Year
+	 * grid and "Go to date" all move. Every mode is drawn around it (`focus.ts`),
+	 * and only the Today button puts it back on today.
+	 */
+	focus: string = todayYmd();
+	/** The search icon and, while it is open, the field under the header. */
+	private readonly search: HeaderSearch;
+	/** The box under the header, so a search keystroke re-draws only that. */
+	private bodyEl: HTMLElement | null = null;
 	private detailEl: HTMLElement | null = null;
 	/**
 	 * The temporary, view-level filter set by opening an `.ics` file: only this
@@ -138,6 +202,10 @@ export class LamPanelView extends LamViewBase {
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
+		this.search = new HeaderSearch(
+			() => this.redraw(),
+			() => this.refreshBody(),
+		);
 	}
 
 	getViewType(): string {
@@ -152,7 +220,16 @@ export class LamPanelView extends LamViewBase {
 		return "calendar-days";
 	}
 
-	/* ---------------- opened from a file ---------------- */
+	/* ---------------- opened from a file, and what a reload restores ---------------- */
+
+	/**
+	 * Everything this leaf keeps across a reload: which view is on screen and the
+	 * day it is looking at. Both are read back in `setState` — that is what makes
+	 * a reload land on the same month/week/day instead of on today.
+	 */
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), mode: this.mode, focus: this.focus };
+	}
 
 	/**
 	 * Obsidian hands a file to a view through the view's state: opening a `.ics`
@@ -160,14 +237,22 @@ export class LamPanelView extends LamViewBase {
 	 * with `state.file`, because the `ics` extension is registered to this view
 	 * type. `openFile.ts` decides what that path means.
 	 *
+	 * The same state carries `mode` and `focus` when a reload is restoring this
+	 * leaf (see `getState`); anything unreadable is ignored, so a freshly opened
+	 * panel still starts on Month + today.
+	 *
 	 * This view is deliberately NOT a `FileView`: it owns no file, keeps none in
 	 * its state, and opening the panel the normal way (ribbon, command, sidebar
 	 * button) carries no file at all — `setState` is simply never called with one.
 	 */
 	async setState(state: any, result: ViewStateResult): Promise<void> {
 		await super.setState(state, result);
+		this.restoreState(state);
 		const path = typeof state?.file === "string" ? state.file : null;
-		if (!path) return;
+		if (!path) {
+			if (this.contentEl.childElementCount > 0) this.redraw();
+			return;
+		}
 		// Obsidian opened this file into a leaf of its own. A full calendar that is
 		// already open somewhere else would make that a second panel, so it is
 		// dropped instead: exactly one panel is left, the one the file opened into.
@@ -178,6 +263,15 @@ export class LamPanelView extends LamViewBase {
 			window.setTimeout(() => leaf.detach(), 0);
 		}
 		await this.openIcsFile(path);
+	}
+
+	/** Put the view and the day back from a leaf's saved state, when they are sane. */
+	private restoreState(state: any): void {
+		const mode = state?.mode;
+		if (typeof mode === "string" && MODES.some((entry) => entry.mode === mode)) {
+			this.mode = mode as ViewMode;
+		}
+		if (typeof state?.focus === "string" && isValidYmd(state.focus)) this.focus = state.focus;
 	}
 
 	/** Another full-calendar tab in this workspace, when there is one. */
@@ -230,19 +324,21 @@ export class LamPanelView extends LamViewBase {
 		const draft = source === null ? null : parseOwnEvent(source);
 		const day = draft ? draft.start.slice(0, 10) : "";
 		if (draft && isValidYmd(day)) {
-			// Day view is the simpler of the two: one day on screen, nothing to select.
+			// Day view is the simpler of the two: one day on screen, which IS the focus.
 			this.mode = "day";
-			this.anchor = day;
-			this.selectedDay = null;
+			this.focus = day;
 		}
 		this.redraw();
 		if (!draft || !isValidYmd(day)) return;
 
 		// The event is in the plugin's index — one refresh covers the case of a file
 		// the scan has not reached yet. Anything else (a hand-written file that is
-		// not really an own event) still opens its day, just without a modal.
+		// not really an own event) still opens its day, just without a modal. The
+		// index is asked for directly, not through `eventIndex()`, so an active
+		// header search cannot hide the very event the file was opened for.
 		const found = (): CalendarEvent | undefined =>
-			this.eventIndex()
+			this.host
+				.getEventIndex({ from: day, to: day })
 				.on(day)
 				.find((candidate) => candidate.uid === draft.uid);
 		let event = found();
@@ -274,21 +370,33 @@ export class LamPanelView extends LamViewBase {
 		return source === null ? null : IcsCalendar.parse(source);
 	}
 
-	/** Closing the panel ends the temporary filter: it is never persisted. */
+	/**
+	 * Closing the panel ends the temporary filter and the search: neither is ever
+	 * persisted, so the next opening starts clean.
+	 */
 	async onClose(): Promise<void> {
 		this.filter = null;
 		this.session = null;
 		this.filterCache = null;
+		this.search.reset();
 		await super.onClose();
 	}
 
 	/* ---------------- shell ---------------- */
 
 	protected renderView(root: HTMLElement): void {
-		this.detailEl = null;
 		this.renderHeader(root);
+		// The search field sits in a row of its own, under the header (0.6.5).
+		this.search.row(root);
 
 		const body = el(root, "div", "lam-body");
+		this.bodyEl = body;
+		this.renderBody(body);
+	}
+
+	/** What is under the header: the mode on screen, drawn around the focus date. */
+	private renderBody(body: HTMLElement): void {
+		this.detailEl = null;
 		switch (this.mode) {
 			case "year":
 				this.renderYear(body);
@@ -297,12 +405,12 @@ export class LamPanelView extends LamViewBase {
 				this.renderMonth(body);
 				break;
 			case "week":
-				if (this.narrow) this.renderCompactGrid(body, this.weekDays(this.anchor));
-				else this.renderTimeGrid(body, this.weekDays(this.anchor));
+				if (this.narrow) this.renderCompactGrid(body, this.weekDays(this.focus));
+				else this.renderTimeGrid(body, this.weekDays(this.focus));
 				break;
 			case "day":
-				if (this.narrow) this.renderCompactGrid(body, [this.anchor]);
-				else this.renderTimeGrid(body, [this.anchor]);
+				if (this.narrow) this.renderCompactGrid(body, [this.focus]);
+				else this.renderTimeGrid(body, [this.focus]);
 				break;
 			case "agenda":
 				this.renderAgenda(body);
@@ -310,26 +418,23 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
+	/**
+	 * Re-draw only what is under the header. A search keystroke goes through
+	 * here: the field itself is left alone, so focus and the caret stay put.
+	 */
+	private refreshBody(): void {
+		const body = this.bodyEl;
+		if (!body || !body.isConnected) {
+			this.redraw();
+			return;
+		}
+		body.empty();
+		this.renderBody(body);
+	}
+
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
-		switch (this.mode) {
-			case "year": {
-				const year = this.anchor.slice(0, 4);
-				return { from: `${year}-01-01`, to: `${year}-12-31` };
-			}
-			case "month": {
-				const days = monthGrid(monthKey(this.anchor), this.host.settings.weekStartsMonday);
-				return { from: days[0], to: days[days.length - 1] };
-			}
-			case "week": {
-				const days = this.weekDays(this.anchor);
-				return { from: days[0], to: days[days.length - 1] };
-			}
-			case "day":
-				return { from: this.anchor, to: this.anchor };
-			case "agenda":
-				return { from: this.anchor, to: addDays(this.anchor, 29) };
-		}
+		return focusRange(this.mode, this.focus, this.host.settings.weekStartsMonday);
 	}
 
 	/**
@@ -343,11 +448,18 @@ export class LamPanelView extends LamViewBase {
 	 * every calendar with a tick for its saved show/hide flag. While the
 	 * temporary one-calendar filter is on it says `Showing only: <name>` first
 	 * and offers **Clear** — that filter decides what is drawn, not the flags.
+	 *
+	 * Since 0.6.5 the range label is a control: tapping it opens "Go to date"
+	 * (`GoToDateModal`), which moves the focus date and keeps the view. And the
+	 * **search** icon sits beside the filter icon — its field opens under the
+	 * header and narrows every mode to what matches (`search.ts`).
 	 */
 	private renderHeader(root: HTMLElement): void {
 		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
-		el(start, "span", "lam-range", this.rangeLabel());
+		const range = clickable(start, "span", "lam-range", () => this.goToDate(), this.rangeLabel());
+		range.setAttribute("aria-label", "Go to date");
+		range.title = "Go to date";
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
 		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
@@ -364,6 +476,7 @@ export class LamPanelView extends LamViewBase {
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
+		this.search.button(actions);
 		// While the temporary file filter is on it decides what is drawn, so the
 		// menu says so first and offers Clear instead.
 		calendarFilterButton(actions, this.host, () =>
@@ -401,7 +514,7 @@ export class LamPanelView extends LamViewBase {
 	 * time-grid modes and all-day in the ones that show whole days.
 	 */
 	private newEventSeed(): { day: string; allDay: boolean; time?: string } {
-		const day = this.selectedDay ?? this.anchor;
+		const day = this.focus;
 		if (this.mode === "week" || this.mode === "day") {
 			const now = new Date();
 			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
@@ -412,65 +525,53 @@ export class LamPanelView extends LamViewBase {
 	private rangeLabel(): string {
 		switch (this.mode) {
 			case "year":
-				return this.anchor.slice(0, 4);
+				return this.focus.slice(0, 4);
 			case "month":
-				return monthLabel(monthKey(this.anchor));
+				return monthLabel(monthKey(this.focus));
 			case "week": {
-				const days = this.weekDays(this.anchor);
+				const days = this.weekDays(this.focus);
 				return formatRange(days[0], days[days.length - 1]);
 			}
 			case "day":
-				return longDayLabel(this.anchor);
+				return longDayLabel(this.focus);
 			case "agenda":
-				return formatRange(this.anchor, addDays(this.anchor, 29));
+				return formatRange(this.focus, addDays(this.focus, 29));
 		}
 	}
 
+	/**
+	 * Switch modes — and nothing else. The focus date is what carries across, so
+	 * the 17th selected in Month is the week, the day and the year that Week, Day
+	 * and Year then show. (Until 0.6.5 this reset to today.)
+	 */
 	private setMode(mode: ViewMode): void {
 		if (this.mode === mode) return;
 		this.mode = mode;
-		this.selectedDay = null;
 		this.redraw();
 	}
 
+	/** `‹ ›`: one unit either way, in whatever the focus date means here. */
 	private step(delta: number): void {
-		switch (this.mode) {
-			case "year":
-				this.anchor = `${Number(this.anchor.slice(0, 4)) + delta}-01-01`;
-				break;
-			case "month":
-				this.anchor = `${addMonths(monthKey(this.anchor), delta)}-01`;
-				break;
-			case "week":
-				this.anchor = addDays(this.anchor, 7 * delta);
-				break;
-			case "day":
-				this.anchor = addDays(this.anchor, delta);
-				break;
-			case "agenda":
-				this.anchor = addDays(this.anchor, 30 * delta);
-				break;
-		}
-		this.selectedDay = null;
+		this.focus = stepFocus(this.focus, this.mode, delta);
 		this.redraw();
 	}
 
+	/** The only thing that goes back to today. */
 	private goToday(): void {
-		this.anchor = todayYmd();
-		this.selectedDay = null;
+		this.focus = todayYmd();
 		this.redraw();
+	}
+
+	/** The range label: "Go to date", keeping the view we are in. */
+	private goToDate(): void {
+		new GoToDateModal(this.app, this.focus, (day) => {
+			this.focus = day;
+			this.redraw();
+		}).open();
 	}
 
 	private weekDays(day: string): string[] {
-		const start = this.startOfWeek(day);
-		return Array.from({ length: 7 }, (_unused, i) => addDays(start, i));
-	}
-
-	private startOfWeek(day: string): string {
-		const monday = this.host.settings.weekStartsMonday;
-		const index = new Date(`${day}T00:00:00Z`).getUTCDay();
-		const back = monday ? (index + 6) % 7 : index;
-		return addDays(day, -back);
+		return weekDays(day, this.host.settings.weekStartsMonday);
 	}
 
 	/* ---------------- data ---------------- */
@@ -484,37 +585,50 @@ export class LamPanelView extends LamViewBase {
 	 * file as it changes — and from the session-parsed copy when it does not,
 	 * which is what keeps a calendar hidden in settings (or one outside the
 	 * calendar folder) visible. No setting is touched either way.
+	 *
+	 * The header search then narrows what is left (`search.ts`), so every mode
+	 * draws only the events that match. Both narrowings are cached on the index
+	 * they were derived from, which is rebuilt only when the window or the data
+	 * changes — so a keystroke re-filters, and a re-render does not.
 	 */
 	private eventIndex(): EventIndex {
 		const range = this.visibleRange();
 		const base = this.host.getEventIndex(range);
 		const filter = this.filter;
-		if (!filter) return base;
-		const cached = this.filterCache;
-		if (cached && cached.base === base && cached.path === filter.path) return cached.index;
-
-		const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
-		const events =
-			fromHost.length > 0 || !this.session ? fromHost : sessionEvents(this.session, range.from, range.to);
-		const index = new EventIndex(events);
-		this.filterCache = { base, path: filter.path, index };
-		return index;
+		let index: EventIndex;
+		if (!filter) {
+			index = base;
+		} else {
+			const cached = this.filterCache;
+			if (cached && cached.base === base && cached.path === filter.path) {
+				index = cached.index;
+			} else {
+				const fromHost = base.all().filter((event) => event.calendarPath === filter.path);
+				const events =
+					fromHost.length > 0 || !this.session
+						? fromHost
+						: sessionEvents(this.session, range.from, range.to);
+				index = new EventIndex(events);
+				this.filterCache = { base, path: filter.path, index };
+			}
+		}
+		return filterEvents(index, this.search.query);
 	}
 
 	/**
 	 * The task index — or nothing at all while a file filter is on: a calendar
 	 * file holds events, so a filtered panel shows that calendar alone and no
-	 * vault tasks beside it.
+	 * vault tasks beside it. The header search narrows it like the events.
 	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
 		if (this.filter) return EMPTY_TASKS;
-		return this.host.getTaskIndex();
+		return filterTasks(this.host.getTaskIndex(), this.search.query);
 	}
 
 	/* ---------------- month: one month at a time ---------------- */
 
 	private renderMonth(body: HTMLElement): void {
-		const month = monthKey(this.anchor);
+		const month = monthKey(this.focus);
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
 
@@ -551,7 +665,7 @@ export class LamPanelView extends LamViewBase {
 		cell.dataset.day = day;
 		cell.toggleClass("is-outside", monthKey(day) !== month);
 		cell.toggleClass("is-today", day === todayYmd());
-		cell.toggleClass("is-selected", day === this.selectedDay);
+		cell.toggleClass("is-selected", day === this.focus);
 
 		const head = el(cell, "div", "lam-cell-head");
 		el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
@@ -574,26 +688,36 @@ export class LamPanelView extends LamViewBase {
 
 		// Wide cells show what the day holds; "+N more" opens the agenda below.
 		const list = el(cell, "div", "lam-cell-items");
-		renderDayChips(this.host, list, slice, MONTH_CHIPS, () => this.selectDay(day, false));
+		renderDayChips(this.host, list, slice, MONTH_CHIPS, () => this.selectDay(day));
 	}
 
-	/** Show (or toggle away) one day's agenda under the grid. */
-	private selectDay(day: string, toggle = true): void {
-		this.selectedDay = toggle && this.selectedDay === day ? null : day;
+	/**
+	 * Tap a day: it becomes the focus date, and every other mode is drawn around
+	 * it from now on. Within the month on screen only the selection and the agenda
+	 * below swap, so the grid does not jump; a day from a leading or trailing cell
+	 * is in another month, so the whole month moves to it (Month is drawn from the
+	 * focus date, like every other mode).
+	 */
+	private selectDay(day: string): void {
+		if (this.focus === day) return;
+		const sameMonth = monthKey(day) === monthKey(this.focus);
+		this.focus = day;
+		if (!sameMonth) {
+			this.redraw();
+			return;
+		}
 		for (const cell of Array.from(this.contentEl.querySelectorAll<HTMLElement>(".lam-cell"))) {
-			cell.toggleClass("is-selected", cell.dataset.day === this.selectedDay);
+			cell.toggleClass("is-selected", cell.dataset.day === this.focus);
 		}
 		this.fillDetail();
 	}
 
+	/** The focus day's agenda, under the month grid. */
 	private fillDetail(): void {
 		const detail = this.detailEl;
 		if (!detail) return;
 		detail.empty();
-		detail.toggleClass("is-empty", this.selectedDay === null);
-		if (this.selectedDay) {
-			renderDayRows(this.host, detail, this.selectedDay, this.eventIndex(), this.taskIndex(), true);
-		}
+		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true);
 	}
 
 	/** A horizontal swipe steps the view, exactly like the header arrows. */
@@ -633,7 +757,7 @@ export class LamPanelView extends LamViewBase {
 	private renderYear(body: HTMLElement): void {
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
-		const year = this.anchor.slice(0, 4);
+		const year = this.focus.slice(0, 4);
 
 		const scroll = el(body, "div", "lam-scroll lam-year-scroll");
 		const grid = el(scroll, "div", this.narrow ? "lam-year is-narrow" : "lam-year");
@@ -667,6 +791,8 @@ export class LamPanelView extends LamViewBase {
 		const cell = clickable(parent, "div", "lam-mini-day", () => this.openDay(day));
 		cell.toggleClass("is-outside", monthKey(day) !== ym);
 		cell.toggleClass("is-today", day === todayYmd());
+		// Year marks the focus date too, so switching to Year shows where it is.
+		cell.toggleClass("is-selected", day === this.focus);
 		el(cell, "span", "lam-mini-day-num", String(Number(day.slice(8, 10))));
 
 		const slice = daySlice(day, events, tasks);
@@ -702,6 +828,8 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const head = el(heads, "div", "lam-tg-head");
 			head.toggleClass("is-today", day === todayYmd());
+			// The focus date keeps a subtle accent underline — never a box (0.6.5).
+			head.toggleClass("is-selected", day === this.focus);
 			el(head, "span", "lam-wd", dayLabel(day).slice(0, 3));
 			el(head, "span", "lam-dn", String(Number(day.slice(8, 10))));
 		}
@@ -718,7 +846,7 @@ export class LamPanelView extends LamViewBase {
 		// Row 3: the hours. The gutter pins left while the days scroll sideways.
 		const grid = el(inner, "div", "lam-tg-grid");
 		const gutter = el(grid, "div", "lam-tg-hours");
-		for (let hour = 0; hour < 24; hour++) el(gutter, "div", "lam-hour", `${pad2(hour)}:00`);
+		for (let hour = 0; hour < 24; hour++) hourLabel(gutter, "lam-hour", hour);
 
 		const cols = el(grid, "div", "lam-tg-cols");
 		for (const day of days) {
@@ -757,12 +885,13 @@ export class LamPanelView extends LamViewBase {
 	): void {
 		const slice = daySlice(day, events, tasks);
 		for (const event of slice.allDay) {
-			const chip = clickable(column, "div", "lam-chip", (evt) => {
+			// The same colour block as a timed event: a soft tint of the calendar's
+			// colour, a solid bar on the left, one ellipsised line (0.6.5).
+			const chip = clickable(column, "div", "lam-chip lam-strip-chip", (evt) => {
 				evt.stopPropagation();
 				showEventModal(this.host, event);
 			});
-			const bar = el(chip, "span", "lam-chip-bar");
-			bar.style.backgroundColor = event.color;
+			chip.style.setProperty("--lam-cal-color", event.color);
 			el(chip, "span", "lam-chip-title", event.title);
 		}
 		for (const instance of slice.tasks) {
@@ -788,24 +917,40 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
-	/** One timed event, placed and sized from its start/end on this day. */
+	/**
+	 * One timed event, placed and sized from its start/end on this day — a colour
+	 * BLOCK since 0.6.5: a soft tint of the calendar's colour, a solid 3px bar on
+	 * its left, a semibold title and (when the block is tall enough) the time
+	 * range and location under it. Overlapping events share the column and keep a
+	 * 2px gap between them; every block leaves 1px under it, so two neighbours
+	 * never touch.
+	 *
+	 * `is-short` (30 minutes or less) keeps the title alone on one line, centred,
+	 * because a second line would not fit and the title is the point.
+	 */
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
+		const minutes = Math.max(1, segment.end - segment.start);
 		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
+		const height = Math.max(SEGMENT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const width = 100 / segment.columns;
 		const block = clickable(column, "div", "lam-segment", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		block.style.setProperty("--lam-cal-color", segment.event.color);
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;
-		block.style.left = `calc(${segment.column * width}% + 1px)`;
-		block.style.width = `calc(${width}% - 3px)`;
-		block.style.borderLeftColor = segment.event.color;
+		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
+		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 
-		const time = el(block, "span", "lam-segment-time", formatTime(segment.event.start));
-		if (segment.continuesBefore) time.setText("↦");
 		el(block, "span", "lam-segment-title", segment.event.title);
+		// The second line only earns its space when the block can show it whole.
+		if (minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT) {
+			const meta = eventTimeMeta(segment.event);
+			el(block, "span", "lam-segment-meta", segment.continuesBefore ? `↦ ${meta}` : meta);
+		}
+		block.title = eventTooltip(segment.event);
 	}
 
 	/* ---------------- week / day on a narrow pane: the whole week fits ---------------- */
@@ -841,7 +986,7 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const cell = clickable(head, "div", "lam-cw-day", () => this.openDay(day));
 			cell.toggleClass("is-today", day === todayYmd());
-			cell.toggleClass("is-selected", day === this.anchor);
+			cell.toggleClass("is-selected", day === this.focus);
 			cell.title = longDayLabel(day);
 			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
 			el(cell, "span", "lam-cw-wd", dayLabel(day).slice(0, 3));
@@ -867,7 +1012,7 @@ export class LamPanelView extends LamViewBase {
 		// Row 3: the hours, one gutter of labels beside one column per day.
 		const grid = el(inner, "div", "lam-cw-grid");
 		const gutter = el(grid, "div", "lam-cw-hours");
-		for (let hour = 0; hour < 24; hour++) el(gutter, "div", "lam-cw-hour", `${pad2(hour)}:00`);
+		for (let hour = 0; hour < 24; hour++) hourLabel(gutter, "lam-cw-hour", hour);
 		for (const day of days) {
 			const column = el(grid, "div", "lam-cw-col");
 			column.toggleClass("is-today", day === todayYmd());
@@ -926,21 +1071,26 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
-	/** One timed event: a calendar-colour bar, its title, nothing else. */
+	/**
+	 * One timed event in a narrow column: the same colour block as the wide grid,
+	 * one size down — the tint, the solid left bar, and the title alone on one
+	 * line in `--font-ui-smaller`, because a seven-day column has no width for a
+	 * time range. The full time and location are in the block's tooltip.
+	 */
 	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+		const minutes = Math.max(1, segment.end - segment.start);
 		const top = (segment.start / 60) * HOUR_HEIGHT;
-		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
+		const height = Math.max(COMPACT_MIN_HEIGHT, (minutes / 60) * HOUR_HEIGHT - SEGMENT_GAP);
 		const block = clickable(column, "div", "lam-cw-event", (evt) => {
 			evt.stopPropagation();
 			showEventModal(this.host, segment.event);
 		});
+		block.style.setProperty("--lam-cal-color", segment.event.color);
 		block.style.top = `${top}px`;
 		block.style.height = `${height}px`;
-		block.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
-		block.style.width = `calc(${100 / slots}% - 2px)`;
-		block.style.borderLeftColor = segment.event.color;
-		const time = formatTime(segment.event.start);
-		block.title = time === "" ? segment.event.title : `${time} ${segment.event.title}`;
+		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
+		block.title = eventTooltip(segment.event);
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 
@@ -959,9 +1109,9 @@ export class LamPanelView extends LamViewBase {
 		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
 		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
 		more.style.top = `${(start / 60) * HOUR_HEIGHT}px`;
-		more.style.height = `${Math.max(16, ((end - start) / 60) * HOUR_HEIGHT)}px`;
-		more.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
-		more.style.width = `calc(${100 / slots}% - 2px)`;
+		more.style.height = `${Math.max(COMPACT_MIN_HEIGHT, ((end - start) / 60) * HOUR_HEIGHT - SEGMENT_GAP)}px`;
+		more.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
+		more.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		more.setAttribute("aria-hidden", "true");
 	}
 
@@ -982,7 +1132,7 @@ export class LamPanelView extends LamViewBase {
 		const list = el(body, "div", "lam-scroll lam-agenda");
 		let any = false;
 		for (let i = 0; i < 30; i++) {
-			const day = addDays(this.anchor, i);
+			const day = addDays(this.focus, i);
 			const slice = daySlice(day, events, tasks);
 			if (sliceSize(slice) === 0) continue;
 			any = true;
@@ -995,19 +1145,21 @@ export class LamPanelView extends LamViewBase {
 
 	/* ---------------- navigation into a month or a day ---------------- */
 
-	/** Year → Month, for the month that was tapped. */
+	/**
+	 * Year → Month, for the month that was tapped. The focus date moves into that
+	 * month — kept where it already is, so opening the month it is in changes
+	 * nothing — and is otherwise its first day.
+	 */
 	private openMonth(ym: string): void {
 		this.mode = "month";
-		this.anchor = firstOfMonth(ym);
-		this.selectedDay = null;
+		if (monthKey(this.focus) !== ym) this.focus = firstOfMonth(ym);
 		this.redraw();
 	}
 
 	/** Year → Day, for the day that was tapped. */
 	private openDay(day: string): void {
 		this.mode = "day";
-		this.anchor = day;
-		this.selectedDay = null;
+		this.focus = day;
 		this.redraw();
 	}
 }

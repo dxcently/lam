@@ -32,6 +32,7 @@ UID:standup@example.com
 SUMMARY:Standup
 LOCATION:Room 1
 DESCRIPTION:Daily-ish catch up
+CATEGORIES:work,deep
 DTSTART;TZID=Europe/Berlin:20260105T090000
 DTEND;TZID=Europe/Berlin:20260105T100000
 RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=6
@@ -89,6 +90,13 @@ describe("parseCalendarData", () => {
 		expect(first?.location).toBe("Room 1");
 		expect(first?.description).toBe("Daily-ish catch up");
 		expect(first?.recurring).toBe(true);
+	});
+
+	it("reads CATEGORIES as one value per comma-separated entry", () => {
+		const first = standups.find((item) => item.start.startsWith("2026-01-05"));
+		expect(first?.categories).toEqual(["work", "deep"]);
+		// An event with none carries an empty list, never undefined.
+		expect(offsite?.categories).toEqual([]);
 	});
 
 	it("reads a multi-day all-day event as inclusive dates", () => {

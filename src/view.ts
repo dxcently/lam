@@ -20,6 +20,12 @@
  * "Delete series" for a recurring server event), and both headers grow a "+" so a
  * new event can be created on either. Every other event keeps the plain
  * "read-only" line: the exported `.ics` files are only ever read.
+ *
+ * Since 0.6.5 two more pieces are shared here rather than written twice: the
+ * header search (`HeaderSearch` — one icon, one field under the header, and a
+ * view-level query that narrows what that view draws; the matching itself is the
+ * pure `search.ts`) and the "Go to date" modal (`GoToDateModal`) a tap on a
+ * header's range label opens.
  */
 
 import { ItemView, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
@@ -32,6 +38,7 @@ import {
 	todayYmd,
 } from "./dates";
 import { EventIndex, daySlice, type DaySlice } from "./model";
+import { parseQuery, type SearchQuery } from "./search";
 import { isDone } from "./tasks";
 import type { CalendarEvent, EventSeed, LamData, TaskInstance, VaultTask } from "./types";
 
@@ -244,6 +251,220 @@ export function renderSyncNote(host: LamHost, header: HTMLElement): void {
 	if (!host.isOffline()) return;
 	const label = host.lastSyncLabel();
 	el(header, "span", "lam-sync-note", label === "" ? "offline" : `offline · ${label}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Header search (0.6.5)                                               */
+/* ------------------------------------------------------------------ */
+
+/** How long the field waits after a keystroke before the view is re-drawn. */
+const SEARCH_DEBOUNCE_MS = 150;
+
+/**
+ * The header search: one icon button, and — while it is open — one text field
+ * in a row under the header, focused, with a clear `✕` beside it.
+ *
+ * It is a VIEW-level filter, owned by one view and never written to settings:
+ * each view has its own query, and closing the view drops it. The field is
+ * Lam's shared input (`lam-input`) with Obsidian's icon button as its clear `✕`,
+ * rather than a native `search-input-container` — that component's own JS is
+ * what shows and wires its clear button, and a bare copy of the markup gets an
+ * unstyled ✕ on some mobile themes.
+ *
+ * Tapping the icon again hides the field; so does `Esc` on an empty one. `Esc`
+ * on a field with text clears the text first, which is the same thing every
+ * other search box does.
+ *
+ * `redraw` re-draws the whole view (the row appearing or disappearing needs
+ * that); `refresh` re-draws only what is under the header, so typing never
+ * steals focus or jumps the caret.
+ */
+export class HeaderSearch {
+	private text = "";
+	private open = false;
+	/** Set by `show()`: the next field drawn takes focus, and only that one. */
+	private wantsFocus = false;
+	private timer: number | null = null;
+	private buttonEl: HTMLButtonElement | null = null;
+	private readonly redraw: () => void;
+	private readonly refresh: () => void;
+
+	constructor(redraw: () => void, refresh: () => void) {
+		this.redraw = redraw;
+		this.refresh = refresh;
+	}
+
+	/** What the matcher should see: the empty query while the field is closed. */
+	get query(): SearchQuery {
+		return parseQuery(this.text);
+	}
+
+	/** True while the field holds text — what makes the icon accent-coloured. */
+	get active(): boolean {
+		return this.text !== "";
+	}
+
+	/** The lucide `search` icon, beside the filter icon in the header. */
+	button(parent: HTMLElement): void {
+		const button = iconButton(parent, "search", "Search", () => this.toggle());
+		button.toggleClass("is-active", this.active);
+		this.buttonEl = button;
+	}
+
+	/** The field's row, under the header — drawn only while the search is open. */
+	row(parent: HTMLElement): void {
+		if (!this.open) return;
+		const row = el(parent, "div", "lam-search");
+		const input = el(row, "input", "lam-input lam-search-input");
+		// `text`, not `search`: Chromium draws its own clear ✕ on a search field,
+		// and this row has one of its own.
+		input.type = "text";
+		input.value = this.text;
+		input.placeholder = "Search";
+		input.spellcheck = false;
+		input.setAttribute("aria-label", "Search");
+		input.addEventListener("input", () => {
+			this.text = input.value;
+			this.syncButton();
+			this.schedule();
+		});
+		input.addEventListener("keydown", (evt) => {
+			if (evt.key !== "Escape") return;
+			evt.preventDefault();
+			if (this.text === "") {
+				this.hide();
+				return;
+			}
+			this.clear(input);
+		});
+		const clear = iconButton(row, "x", "Clear search", () => {
+			this.clear(input);
+			input.focus();
+		});
+		clear.addClass("lam-search-clear");
+
+		if (this.wantsFocus) {
+			this.wantsFocus = false;
+			window.setTimeout(() => {
+				if (input.isConnected) input.focus();
+			}, 0);
+		}
+	}
+
+	/** Drop the query and the field — when the view closes. */
+	reset(): void {
+		this.cancel();
+		this.text = "";
+		this.open = false;
+		this.wantsFocus = false;
+		this.buttonEl = null;
+	}
+
+	private toggle(): void {
+		if (this.open) {
+			this.hide();
+			return;
+		}
+		this.open = true;
+		this.wantsFocus = true;
+		this.redraw();
+	}
+
+	private hide(): void {
+		this.cancel();
+		this.text = "";
+		this.open = false;
+		this.redraw();
+	}
+
+	private clear(input: HTMLInputElement): void {
+		this.text = "";
+		input.value = "";
+		this.syncButton();
+		this.schedule();
+	}
+
+	private syncButton(): void {
+		this.buttonEl?.toggleClass("is-active", this.active);
+	}
+
+	private schedule(): void {
+		this.cancel();
+		this.timer = window.setTimeout(() => {
+			this.timer = null;
+			this.refresh();
+		}, SEARCH_DEBOUNCE_MS);
+	}
+
+	private cancel(): void {
+		if (this.timer === null) return;
+		window.clearTimeout(this.timer);
+		this.timer = null;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* "Go to date" (0.6.5)                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The small modal a tap on a header's range label opens: one native date field
+ * already holding the day the view is on, a **Go** CTA and a **Today** button.
+ *
+ * Choosing a date hands it back to the view, which moves its focus date and
+ * keeps whatever view it is in — "Go to date" navigates, it does not switch
+ * modes. The field is Lam's shared `lam-input`, so it looks exactly like the
+ * one in the event form.
+ */
+export class GoToDateModal extends Modal {
+	private readonly current: string;
+	private readonly onPick: (day: string) => void;
+	private input: HTMLInputElement | null = null;
+
+	constructor(app: App, current: string, onPick: (day: string) => void) {
+		super(app);
+		this.current = current;
+		this.onPick = onPick;
+	}
+
+	onOpen(): void {
+		this.titleEl.setText("Go to date");
+		this.contentEl.addClass("lam-form");
+		new Setting(this.contentEl)
+			.setName("Date")
+			.setClass("lam-form-field")
+			.addText((text) => {
+				this.input = text.inputEl;
+				text.inputEl.type = "date";
+				text.inputEl.addClass("lam-input");
+				text.setValue(isValidYmd(this.current) ? this.current : todayYmd());
+				// Enter inside a native date field counts as Go.
+				text.inputEl.addEventListener("keydown", (evt) => {
+					if (evt.key !== "Enter") return;
+					evt.preventDefault();
+					this.go();
+				});
+			});
+		new Setting(this.contentEl)
+			.addButton((button) => button.setButtonText("Go").setCta().onClick(() => this.go()))
+			.addButton((button) => button.setButtonText("Today").onClick(() => this.pick(todayYmd())));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+
+	/** The date in the field, when it is a real one. */
+	private go(): void {
+		const day = this.input?.value ?? "";
+		if (!isValidYmd(day)) return;
+		this.pick(day);
+	}
+
+	private pick(day: string): void {
+		this.close();
+		this.onPick(day);
+	}
 }
 
 export function formatRange(from: string, to: string): string {
