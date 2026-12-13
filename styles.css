@@ -1637,6 +1637,47 @@
 	color: var(--text-muted);
 }
 
+/* ---------------- settings: a full-width control in a stacked row ---------------- */
+
+/*
+ * One settings row whose control belongs UNDER its name and description rather
+ * than beside them — the multi-line textarea in Tasks → Excluded folders. It is
+ * added to that one setting with `Setting.setClass` (the same class Obsidian's
+ * own stacked rows carry), so `.setting-item` keeps its normal layout everywhere
+ * else: no other pane changes.
+ */
+.lam-setting-wide {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-1);
+}
+
+.lam-setting-wide .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lam-setting-wide .setting-item-control {
+	justify-content: flex-start;
+	width: 100%;
+	min-width: 0;
+}
+
+/* The textarea fills the row, four lines tall, and can be dragged taller. Its
+   radius is the input radius, so it reads as one more control on the page. */
+.lam-setting-wide .setting-item-control textarea {
+	flex: 1 1 auto;
+	box-sizing: border-box;
+	width: 100%;
+	min-height: calc(4 * 1.4em);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+	resize: vertical;
+}
+
 /* ---------------- settings: the read-only tag ---------------- */
 
 /*
