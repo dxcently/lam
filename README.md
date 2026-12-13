@@ -94,7 +94,8 @@ Settings is four groups, each one card with a row per setting:
 | Show tasks | On by default: off hides every vault task in both views and in `lam` blocks, leaving the calendars alone. The header's filter menu ticks the same setting. |
 | Show done tasks | Off by default: tasks in a finished state — one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅` — are hidden. In-progress and waiting tasks always show. |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
-| Deadline warning days | **3** by default. A task due within this many days and with no `⏳` scheduled date also appears under today as `In N d.`, and counts as urgent in the High priority section. `0` turns the warning off. |
+| Upcoming range (days) | **14** by default (1–90): how far ahead the sidebar's **Upcoming** list looks. It lists only the days in that range that hold something, so a longer range finds the first quiet week's item. |
+| Warning days | **3** by default (`0` turns it off). Tasks and days this close to today are highlighted, and a task due inside the window with no `⏳` scheduled date also appears under today as `In N d.`, counting as urgent in the High priority section. |
 | Excluded folders | Tasks in these folders are ignored. One row per folder — its path, with **×** to drop it — and a field under the list that takes an existing folder (typed with the same fuzzy dropdown, or **Browse**); it clears after adding. |
 
 Every path setting above offers the same two ways to answer it — type it, with a
@@ -346,9 +347,11 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's **High priority** section (only when the day shown
   is today), then the day itself — its events and its tasks, one Org-agenda-like
-  row each, described under [List rows](#list-rows-068). Then **Upcoming** lists
-  the next 7 days after the selected day that actually have something on them,
-  drawn with the same rows.
+  row each, described under [List rows](#list-rows-068-tightened-in-069). Then
+  **Upcoming** lists the next days after the selected day that actually have
+  something on them, scanning as far as **Upcoming range (days)** (14 by default)
+  and stopping at 7 days, drawn with the same rows — each heading saying how far
+  off it is ("Wed 16 Dec · in 3 d.").
 - The **open full calendar** icon in the header opens the full panel.
 
 ### Full panel — a tab in the main area
@@ -393,8 +396,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   only in today's column. **Day** view on a narrow pane is the same grid with one
   column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped. Each item
-  is one [list row](#list-rows-068); when the list starts at today it opens with
-  a **High priority** section.
+  is one [list row](#list-rows-068-tightened-in-069), and each day heading after
+  today also says how far off it is ("· in 3 d.", "· tomorrow"); when the list
+  starts at today it opens with a **High priority** section.
 - The panel keeps **one focus date** — the day last selected or navigated to —
   across all five views, so picking the 17th in Month and switching to Week shows
   the week that holds the 17th. `‹ ›` step that date by the unit you are in (a
@@ -475,29 +479,55 @@ server a card of its own), so it needed no change.
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
 
-### List rows (0.6.8)
+### List rows (0.6.8, tightened in 0.6.9)
 
 The three **list** surfaces — the sidebar's day agenda, its **Upcoming** list and
 the full panel's **Agenda** view (and every ```lam``` block, which reuses the same
-renderer) — draw each item as one plain line built from columns, like an Org
-agenda entry. Week/Day grids, Month and Year are unchanged.
+renderer) — draw each item as one plain line built from three columns, like an
+Org agenda entry. Week/Day grids, Month and Year are unchanged.
 
 ```
-[✓] 09:00–10:00 [A] Call the plumber        Notes · Due today
-[ ]              [B] Read the manual        Todo · In 2 d.
-[ ]              [-] Old idea               Todo · 3 d. late
+09:00–10:00   Stand-up                ● Personal
+[✓]           [A] Call the plumber    Notes · Due today
+[ ]           [-] Old idea            Todo · 3 d. late
 ```
 
-From the left: **marker**, **time** (events only), **priority** (tasks only),
-**title** (ellipsis), then pushed right the **source** — a task's note
-basename, an event's calendar name — and a **when** label for tasks. The
-calendar's colour is *not* drawn on the row; the source name carries it. Rows are
-separated by hairlines and hover with `--background-modifier-hover`. Day headings
-stay small muted text, and today's heading is accent coloured.
+Three columns, and the first visible thing in a row starts at the same left edge
+as the day heading above it: a **leading cell** that holds an event's **time** or
+a task's **checkbox** (never an empty column in front of either), the **title**
+with a task's **priority** letter in front of it, then pushed right the
+**source** — a task's note basename, or an event's calendar name with a small dot
+in that calendar's colour before it. The leading cell is `max-content` with a
+`min-width` of the widest time (`12:05–14:59`, ~11ch in tabular figures), so every
+title in a list starts at the same offset. The title is what shrinks first: the
+source keeps up to `12ch` and ellipsizes only beyond that. On a list under ~300px
+wide (a phone, a small sidebar) the source — with a task's label and the dot —
+moves to a second faint line under the title rather than being cut to a letter.
+Rows are separated by hairlines and hover with `--background-modifier-hover`.
+
+**Headings** are Org-agenda-coloured (0.6.9), so the skeleton of a list reads at a
+glance and its contents stay quiet: **section** headings ("Upcoming", "High
+priority") in `--color-cyan` semibold, one step larger; **day** headings in
+`--color-blue` semibold; **today's** day heading in `--text-accent`. In Upcoming
+and the Agenda view every heading that is not today also says how far off it is —
+"Wed 16 Dec · in 3 d.", "tomorrow", or "N d. ago" behind today — faint, or
+`--color-orange` and semibold once the day is inside the warning window.
+
+**Colour** is status, not decoration, and only ever the theme's own variables:
+the priority letter is `--color-red` `[A]`, `--color-orange` `[B]`,
+`--text-faint` `[C]`; the "when" label is `--color-red` for `N d. late`,
+`--color-orange` and semibold for `Due today` and `In N d.` inside the warning
+window, `--text-muted` for `Sched.`, and `--color-yellow` for a custom status
+name. An `IN_PROGRESS` box glyph is `--color-blue`, `DONE` fills `--color-green`,
+a custom status edges its box in `--color-yellow`, `CANCELLED` stays faint and
+struck through, and a `TENTATIVE` event says so in `--color-yellow`. Titles stay
+normal text, so a list stays calm — and so does a task's source, while an
+**event's** calendar name is drawn in that calendar's own colour (0.6.9), the
+same colour as its dot.
 
 The **when** label is one of `Sched.` (placed on today by its `⏳` date),
 `Due today`, `In N d.` (due inside the deadline-warning window), or `N d. late`
-(overdue, in `--text-error`); with none of those it is the task's status name
+(overdue, in `--color-red`); with none of those it is the task's status name
 whenever that name is not one of Obsidian Tasks' four core ones, so a custom
 *Waiting* status reads `Waiting`.
 
@@ -517,7 +547,8 @@ whose character is preserved when the line is written back.
   its wrapping element, `data-task-type` — so Lam's own fallback glyphs follow
   what the character *means*: to do is the theme's empty box, done its tick, in
   progress a half-filled box, cancelled a dash. Any custom symbol gets the glyph
-  of its type.
+  of its type. The glyphs are the theme's colours — blue in progress, green done,
+  faint cancelled, yellow for a custom status.
 - Row styling follows the type too: **cancelled** is struck through and faint,
   **done** is muted, everything else is normal text.
 - **Tapping** the checkbox is exactly what Tasks does: it calls the Tasks API
@@ -541,11 +572,17 @@ priority** section: the open tasks (`TODO` or `IN_PROGRESS`) at `🔺` or `⏫` 
 are dated today or earlier, or whose `📅` due date falls inside the warning
 window. Those rows are not repeated in the day list below.
 
-**Deadline warning days** (Settings → Tasks, `3` by default, `0` turns it off) is
-how many days ahead that window reaches: an unscheduled task due within it also
-appears under today with the label `In N d.`, and on its due day it reads
-`Due today`. A task with a `⏳` date already has a day of its own, so it gets no
-warning.
+**Warning days** (Settings → Tasks, `3` by default, `0` turns it off) is how far
+ahead that window reaches: an unscheduled task due within it also appears under
+today with the label `In N d.`, and on its due day it reads `Due today`. A task
+with a `⏳` date already has a day of its own, so it gets no warning.
+
+Since **0.6.9** the window is also what the list *colours*: `Due today` and
+`In N d.` inside it are `--color-orange` and semibold, a day heading's countdown
+suffix (`· in 2 d.`, `· tomorrow`) is orange too instead of faint, and
+nothing further out competes with them — overdue stays `--color-red`, everything
+outside the window `--text-muted`. Event rows get nothing extra: the warning is
+about what is nearly due, not about what is merely coming.
 
 ### Opening an `.ics` file (0.6.1)
 
