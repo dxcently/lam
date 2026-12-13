@@ -182,11 +182,14 @@
 	min-width: 0;
 }
 
-/* The clear `✕`: Obsidian's own icon button, only as wide as its glyph, so the
-   field keeps the rest of the row. */
+/* The clear `✕`: a real tap target — at least 32px on a side, the smallest a
+   finger hits reliably on a phone — while the field keeps the rest of the row. */
 .lam-search .clickable-icon.lam-search-clear {
 	flex: 0 0 auto;
-	padding: var(--size-2-1);
+	justify-content: center;
+	min-width: 32px;
+	min-height: 32px;
+	padding: 0;
 }
 
 /* The compact segmented view switcher: no track, no fill anywhere. The active

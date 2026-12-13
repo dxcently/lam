@@ -462,6 +462,10 @@ server a card of its own), so it needed no change.
   header; while it has text, every view shows only matching events and tasks
   (case-insensitive, all terms must match, `#tag` matches tags by prefix), and the
   query lives in that view alone — never in the settings, gone when it closes.
+  The `✕` at the right of the field closes the search in one tap — it clears the
+  query, hides the row, drops the icon's accent state and redraws unfiltered —
+  and `Esc` in the field does exactly the same, in the sidebar and in the full
+  panel alike.
 - **Go to date** — tap the header's range label (the sidebar's month label too) to
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
