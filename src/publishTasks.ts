@@ -1,11 +1,12 @@
-/** The vault's dated open tasks, as the all-day VEVENTs a publish round sends. */
+/** The vault's dated open tasks, as the VEVENTs a publish round sends: all-day,
+ *  or timed when the task's text starts with a time. */
 
 import ICAL from "ical.js";
-import { isValidYmd } from "./dates";
+import { isValidYmd, parseLocalDateTime } from "./dates";
 import { noteUri, OWN_PRODID, contentHash } from "./own";
 import { parseRecurrence, type RecurRule } from "./recur";
 import { isDone } from "./tasks";
-import type { VaultTask } from "./types";
+import type { TaskTime, VaultTask } from "./types";
 
 /** The `UID` prefix of every resource this module publishes. */
 export const TASK_UID_PREFIX = "lam-task-";
@@ -94,12 +95,20 @@ export function rruleOf(recurrence?: string): string {
 	return parts.join(";");
 }
 
+/** A time on a day, written the way every timed own event is: `own.ts` turns a
+ *  local `YYYY-MM-DDTHH:mm` into the UTC value ical.js then writes. */
+function localTime(day: string, clock: string): ICAL.Time | null {
+	const local = parseLocalDateTime(`${day}T${clock}`);
+	return local ? ICAL.Time.fromJSDate(local, true) : null;
+}
+
 function taskEventIcs(input: {
 	uid: string;
 	summary: string;
 	description: string;
 	tags: readonly string[];
 	day: string;
+	time?: TaskTime;
 	rrule?: string;
 }): string {
 	const root = new ICAL.Component(["vcalendar", [], []]);
@@ -110,7 +119,15 @@ function taskEventIcs(input: {
 	event.updatePropertyWithValue("uid", input.uid);
 	event.updatePropertyWithValue("summary", input.summary);
 	event.updatePropertyWithValue("description", input.description);
-	event.updatePropertyWithValue("dtstart", ICAL.Time.fromDateString(input.day));
+	const start = input.time ? localTime(input.day, input.time.start) : null;
+	if (start) {
+		event.updatePropertyWithValue("dtstart", start);
+		// No end: `DTSTART` alone, exactly as a no-end own event is written.
+		const end = input.time?.end ? localTime(input.day, input.time.end) : null;
+		if (end) event.updatePropertyWithValue("dtend", end);
+	} else {
+		event.updatePropertyWithValue("dtstart", ICAL.Time.fromDateString(input.day));
+	}
 	event.updatePropertyWithValue("dtstamp", ICAL.Time.fromJSDate(new Date(`${input.day}T00:00:00Z`), true));
 	// A task does not make you busy, and it says what published it.
 	event.updatePropertyWithValue("transp", "TRANSPARENT");
@@ -134,6 +151,7 @@ function taskEvent(task: VaultTask, uid: string, vaultName: string): TaskEvent {
 		description: `${task.file}\n${noteUri(vaultName, task.file)}`,
 		tags: taskTags(task.text),
 		day: task.placement,
+		time: task.time,
 		rrule: rruleOf(task.recurrence),
 	});
 	return { uid, hash: contentHash(body), body };

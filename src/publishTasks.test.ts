@@ -173,6 +173,26 @@ describe("taskPublishSet", () => {
 		expect(events).toHaveLength(2);
 		expect(events.map((event) => event.uid)).toEqual([...events.map((event) => event.uid)].sort());
 	});
+
+	it("publishes a timed task as a timed VEVENT, and its title without the time", () => {
+		const [event] = publish(["- [ ] 14:00-15:30 Call the bank 📅 2026-12-14"]);
+		expect(property(event.body, "SUMMARY")).toBe("Call the bank");
+		expect(property(event.body, "DTSTART")).toBe("20261214T140000Z");
+		expect(property(event.body, "DTEND")).toBe("20261214T153000Z");
+		expect(property(event.body, "DTSTART;VALUE=DATE")).toBeUndefined();
+	});
+
+	it("gives a timed task with no end a DTSTART and no DTEND", () => {
+		const [event] = publish(["- [ ] 9:00 Standup 📅 2026-12-14"]);
+		expect(property(event.body, "DTSTART")).toBe("20261214T090000Z");
+		expect(property(event.body, "DTEND")).toBeUndefined();
+	});
+
+	it("keeps an untimed task all-day", () => {
+		const [event] = publish(["- [ ] Call the bank 📅 2026-12-14"]);
+		expect(property(event.body, "DTSTART;VALUE=DATE")).toBe("20261214");
+		expect(property(event.body, "DTSTART")).toBeUndefined();
+	});
 });
 
 describe("the publish plan a task set produces", () => {

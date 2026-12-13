@@ -21,7 +21,7 @@ import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
 import { MARK_SLOTS, SMALL_MARK_SLOTS } from "../marks";
-import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "../model";
+import { EventIndex, daySlice, eventTimeRange, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
 import { OWN_CALENDAR_NAME, ownFilePath } from "../own";
 import { filterEvents, filterTasks } from "../search";
@@ -727,7 +727,7 @@ export class LamPanelView extends LamViewBase {
 					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
 				);
 			}
-			for (const segment of layoutDay(daySlice(day, events, tasks).timed, day)) {
+			for (const segment of layoutDay(this.timedBlocks(day, events, tasks), day)) {
 				this.renderSegment(column, segment);
 			}
 			if (day === todayYmd()) this.renderNowLine(column);
@@ -872,6 +872,8 @@ export class LamPanelView extends LamViewBase {
 		}
 		const color = this.tasksColor();
 		for (const instance of slice.tasks) {
+			// A task with a time is drawn in the time grid, not in the all-day strip.
+			if (instance.task.time) continue;
 			const row = el(column, "div", "lam-strip-task lam-strip-chip");
 			row.style.setProperty("--lam-cal-color", color);
 			row.toggleClass("is-future", instance.future);
@@ -903,29 +905,49 @@ export class LamPanelView extends LamViewBase {
 		return tasksColor(this.host.settings.calendars);
 	}
 
+	/** Everything the time grid places: the day's timed events, and its timed
+	 *  tasks as the events they are drawn as. */
+	private timedBlocks(day: string, events: EventIndex, tasks: Map<string, TaskInstance[]>): CalendarEvent[] {
+		const slice = daySlice(day, events, tasks);
+		const color = this.tasksColor();
+		const blocks = [...slice.timed];
+		for (const instance of slice.tasks) {
+			const block = taskEvent(instance, color);
+			if (block) blocks.push(block);
+		}
+		return blocks;
+	}
+
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
+		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
 		const width = 100 / segment.columns;
-		const block = clickable(column, "div", "lam-segment", (evt) => {
+		// A long press on a timed task opens its status menu, and the click that ends
+		// that press is the press, not a tap: it must not also open the note.
+		let consume = (): boolean => false;
+		const block = clickable(column, "div", instance ? "lam-segment lam-segment-task" : "lam-segment", (evt) => {
 			evt.stopPropagation();
-			showEventModal(this.host, segment.event);
+			if (consume()) return;
+			if (instance) void this.host.openTask(instance.task);
+			else showEventModal(this.host, segment.event);
 		});
-		watchEventLongPress(this.host, block, segment.event);
-		block.style.setProperty("--lam-cal-color", segment.event.color);
+		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
+		else watchEventLongPress(this.host, block, segment.event);
+		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
 		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
-		block.toggleClass("is-done", this.host.isEventDone(segment.event));
+		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
 		el(block, "span", "lam-segment-title", segment.event.title);
 		if (minutes > SHORT_MINUTES) {
 			const meta = eventTimeMeta(segment.event);
 			el(block, "span", "lam-segment-meta", segment.continuesBefore ? `↦ ${meta}` : meta);
 		}
-		block.title = eventTooltip(segment.event);
+		block.title = instance ? instance.task.text : eventTooltip(segment.event);
 	}
 
 	/* ---------------- week / day on a narrow pane: the whole week fits ---------------- */
@@ -1017,7 +1039,7 @@ export class LamPanelView extends LamViewBase {
 		tasks: Map<string, TaskInstance[]>,
 		single: boolean,
 	): void {
-		const placed = layoutDay(daySlice(day, events, tasks).timed, day);
+		const placed = layoutDay(this.timedBlocks(day, events, tasks), day);
 		if (placed.length === 0) return;
 
 		const clusters = new Map<number, PlacedSegment[]>();
@@ -1040,18 +1062,23 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
-		const block = clickable(column, "div", "lam-cw-event", (evt) => {
+		let consume = (): boolean => false;
+		const block = clickable(column, "div", instance ? "lam-cw-event lam-cw-task" : "lam-cw-event", (evt) => {
 			evt.stopPropagation();
-			showEventModal(this.host, segment.event);
+			if (consume()) return;
+			if (instance) void this.host.openTask(instance.task);
+			else showEventModal(this.host, segment.event);
 		});
-		watchEventLongPress(this.host, block, segment.event);
-		block.style.setProperty("--lam-cal-color", segment.event.color);
+		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
+		else watchEventLongPress(this.host, block, segment.event);
+		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
-		block.title = eventTooltip(segment.event);
-		block.toggleClass("is-done", this.host.isEventDone(segment.event));
+		block.title = instance ? instance.task.text : eventTooltip(segment.event);
+		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 

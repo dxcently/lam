@@ -34,13 +34,21 @@ import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
-import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
+import { EventIndex, daySlice, eventTimeRange, timedItems, type DaySlice } from "../model";
 import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
 import { ownFilePath } from "../own";
-import type { CalendarEvent, EventSeed, LamData, TaskInstance, TaskStatus, VaultTask } from "../types";
+import type {
+	CalendarEvent,
+	EventSeed,
+	LamData,
+	TaskInstance,
+	TaskStatus,
+	TaskTime,
+	VaultTask,
+} from "../types";
 
 /** The right-sidebar view: one compact month plus that day's agenda. */
 export const VIEW_TYPE_LAM = "lam-view";
@@ -524,6 +532,11 @@ function doneLabel(done: boolean): string {
 	return done ? "Mark not done" : "Mark done";
 }
 
+/** A timed task's time text: `14:00–15:00`, or just `14:00` when it has no end. */
+function taskTimeText(time: TaskTime): string {
+	return time.end ? `${time.start}–${time.end}` : time.start;
+}
+
 function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 	const time = target
 		? clickable(lead, "span", "lam-row-time lam-row-toggle", (evt) => {
@@ -653,11 +666,13 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 
 	// An untimed task's box and title are one run across the lead and title
 	// columns: the title starts a gap after the box, not at the time column.
-	const run = el(row, "span", RUN_CLASS);
-	const marker = el(run, "span", `${MARKER_CLASS} task-list-item`);
+	const time = task.time;
+	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
+	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
 	marker.dataset.task = task.statusSymbol;
 	marker.dataset.taskType = type;
 	if (instance.future) marker.addClass("is-projected");
+	if (time) rowTime(lead, taskTimeText(time));
 
 	const box = el(marker, "input", "task-list-item-checkbox");
 	box.type = "checkbox";
@@ -679,7 +694,8 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.toggleTask(task);
 	});
 
-	const main = el(run, "span", MAIN_CLASS);
+	// The title is the second column's cell; an untimed task's box shares it.
+	const main = el(time ? row : lead, "span", MAIN_CLASS);
 	const mark = priorityMark(task.priority);
 	if (mark) {
 		const prio = el(main, "span", `lam-row-prio is-${mark.tone}`);
@@ -867,8 +883,17 @@ export function renderDayRows(
 	if (withHeading) dayHeading(host, parent, day, distance, firstShownWeek);
 	const list = el(parent, "div", "lam-day-rows");
 	for (const event of slice.allDay) renderEventRow(host, list, event);
-	for (const event of slice.timed) renderEventRow(host, list, event);
+	// A timed task sorts among the timed events; the untimed ones follow them.
+	for (const item of timedItems(slice)) {
+		if (item.kind === "event") {
+			renderEventRow(host, list, item.event);
+			continue;
+		}
+		if (skip?.has(item.task.task)) continue;
+		renderTaskRow(host, list, item.task);
+	}
 	for (const instance of slice.tasks) {
+		if (instance.task.time) continue;
 		if (skip?.has(instance.task)) continue;
 		renderTaskRow(host, list, instance);
 	}

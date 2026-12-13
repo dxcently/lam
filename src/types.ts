@@ -96,6 +96,8 @@ export interface CalendarEvent {
 	/** True when the occurrence came from a repeating series (`RRULE`/`RDATE`). */
 	recurring?: boolean;
 	recurrenceOverride?: boolean;
+	/** Set only on the stand-in event a timed task is drawn as — see `taskEvent`. */
+	task?: TaskInstance;
 }
 
 /** Where a new own event should start: the day (and, for a slot, the hour). */
@@ -129,6 +131,15 @@ export interface TaskStatus {
 /** Obsidian Tasks' priority emoji, strongest first. */
 export type Priority = "highest" | "high" | "medium" | "low" | "lowest";
 
+/** A task's time of day: the Tasks format has no field for one, so it is read
+ *  from the start of the text (`14:00` or `9:30-10:15`). */
+export interface TaskTime {
+	/** `HH:MM`, 24-hour. */
+	start: string;
+	/** `HH:MM`, when the text gave a range and its end is after its start. */
+	end?: string;
+}
+
 /** A task as it appears on one calendar day. */
 export interface TaskInstance {
 	date: string;
@@ -147,8 +158,10 @@ export interface VaultTask {
 	line: number;
 	/** The exact line text, re-checked before any write. */
 	raw: string;
-	/** The line without list marker, checkbox and emoji fields. */
+	/** The line without list marker, checkbox, emoji fields and a leading time. */
 	text: string;
+	/** The time of day the description started with; untimed tasks leave it out. */
+	time?: TaskTime;
 	/** `⏳` when present, else `📅` — the day the task is placed on. */
 	placement: string;
 	scheduled?: string;
