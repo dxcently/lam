@@ -1,15 +1,17 @@
 /**
  * The one calendar list, and the rules that keep it honest across sources.
  *
- * Lam reads events from two places: `.ics` files in a vault folder (the default
- * source, and the only one until the user adds a server) and — optionally —
- * CalDAV collections. Both are keyed the same way in `data.json`, so the
- * settings list, the colours and the show/hide toggles never care which source
- * a calendar came from:
+ * Lam reads events from two places it must not write to: `.ics` files in a vault
+ * folder (the default source, and the only one until the user adds a server) and
+ * — optionally — CalDAV collections. It also owns ONE calendar of its own, the
+ * only events it can create, edit and delete. All three are keyed the same way in
+ * `data.json`, so the settings list, the colours and the show/hide toggles never
+ * care which source a calendar came from:
  *
  *  - a vault `.ics` file is keyed by its vault path, unchanged from earlier
  *    versions;
- *  - a server calendar is keyed `caldav:<server id>:<collection path>`.
+ *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
+ *  - the own calendar is the single key `own`.
  *
  * Pure: no Obsidian, no network, nothing async — so the key format and the
  * cross-source de-duplication are directly testable.
@@ -19,6 +21,9 @@ import type { CalendarEvent, CalendarSettings, CalendarSource, CalDavServer } fr
 
 /** Marks a `data.json` key as belonging to a CalDAV collection. */
 export const CALDAV_PREFIX = "caldav:";
+
+/** The `data.json` key of Lam's own calendar — the one it writes. */
+export const OWN_KEY = "own";
 
 /** The `data.json` key of one collection on one server. */
 export function caldavKey(serverId: string, path: string): string {
@@ -50,6 +55,7 @@ export function newServerId(servers: readonly CalDavServer[]): string {
 
 /** Which source produced an event, defaulting to the vault for older callers. */
 export function sourceOf(event: CalendarEvent): CalendarSource {
+	if (event.source === "own") return "own";
 	return event.source === "caldav" ? "caldav" : "vault";
 }
 
@@ -89,6 +95,17 @@ export function caldavSettings(
 	return out;
 }
 
+/** The `calendars` entry for Lam's own calendar, if it has one yet. */
+export function ownSettings(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
+	const own = stored[OWN_KEY];
+	return own ? { [OWN_KEY]: own } : {};
+}
+
+/** Every `calendars` entry that is NOT a `.ics` file: server calendars and the own one. */
+export function nonVaultSettings(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
+	return { ...caldavSettings(stored), ...ownSettings(stored) };
+}
+
 /** The fields of an expanded occurrence that decide whether two are the same. */
 type OccurrenceFields = {
 	uid: string;
@@ -114,22 +131,25 @@ export function sameOccurrence(a: OccurrenceFields, b: OccurrenceFields | undefi
 	);
 }
 
+/** Which source's copy of a duplicated occurrence is kept, best first. */
+const PREFERENCE: CalendarSource[] = ["own", "caldav", "vault"];
+
 /**
- * One row per occurrence, even when two calendars yield it.
+ * One row per occurrence, even when several calendars yield it.
  *
- * The CalDAV copy wins: a server calendar is the live copy, an `.ics` file is a
- * snapshot an exporter wrote at some earlier time, so when both are configured
- * the fresher one is what the user sees. Order is otherwise preserved, and the
- * first copy of a duplicated occurrence inside one source is kept.
+ * The OWN copy wins, then CalDAV, then a vault `.ics` file: the own calendar is
+ * the copy Lam itself writes (and the one that can be edited), a server calendar
+ * is the live copy of a mirror, and an `.ics` file is a snapshot an exporter wrote
+ * at some earlier time. Order is otherwise preserved, and the first copy of a
+ * duplicated occurrence inside one source is kept.
  */
 export function dedupeEvents(events: readonly CalendarEvent[]): CalendarEvent[] {
 	const seen = new Set<string>();
 	const out: CalendarEvent[] = [];
 
-	for (const preferred of [true, false]) {
+	for (const preferred of PREFERENCE) {
 		for (const event of events) {
-			const isCalDav = sourceOf(event) === "caldav";
-			if (isCalDav !== preferred) continue;
+			if (sourceOf(event) !== preferred) continue;
 			const key = occurrenceKey(event);
 			if (seen.has(key)) continue;
 			seen.add(key);
