@@ -235,14 +235,18 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * Lam's own popup chrome (0.6.19): one class on the modal BOX and on its container,
- * so `styles.css` can style the close `✕` and size Lam's popups for LAM's modals
- * only — every other Obsidian modal keeps Obsidian's own chrome.
+ * so `styles.css` can size Lam's popups for LAM's modals only — every other
+ * Obsidian modal keeps Obsidian's own chrome.
  *
- * Both elements carry it deliberately. The `✕` is `.modal-close-button` and has
- * lived inside the box and beside it across Obsidian releases, so a descendant
- * selector off either one finds it; and the popup's own box rules say
- * `.modal.lam-modal-shell`, which the container — a full-screen flex wrapper that
- * must never be given a height meant for the popup — does not match.
+ * Both elements carry it deliberately, and both are needed: the height rules are
+ * child selectors off the container (`body.is-phone .modal-container.lam-modal-shell
+ * > .modal.lam-modal-shell`), and the container itself — a full-screen flex wrapper
+ * — must never take a height meant for the popup, which is why the box rules say
+ * `.modal.lam-modal-shell` and it does not match them.
+ *
+ * Since 0.6.20 the class does nothing to Obsidian's close `✕`: that button is
+ * Obsidian's and stays exactly as the platform draws it. Lam only reserves room for
+ * it in the title bar.
  */
 export function lamModalShell(modal: Modal): void {
 	modal.modalEl.addClass("lam-modal-shell");
@@ -1476,16 +1480,19 @@ export function renderDayMarks(
  * closed by Esc, a tap outside it, or the system back button — all chrome we no
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
- * 0.6.19 keeps Obsidian's chrome but takes charge of two things about it, through
- * `lamModalShell()` and two rules in styles.css scoped to it (so no other Obsidian
- * modal changes): the close `×` is Lam's quiet one — an 18px icon in a 32px tap
- * target with no fill, border or shadow in any state, only the icon's colour
- * moving, `--text-muted` → `--text-normal` — instead of mobile's big filled round
- * button; and on a phone the popup is as tall as its CONTENT. It used to be as
+ * 0.6.19 keeps Obsidian's chrome and takes charge of ONE thing about it, through
+ * `lamModalShell()` and rules in styles.css scoped to it (so no other Obsidian
+ * modal changes): on a phone the popup is as tall as its CONTENT. It used to be as
  * tall as the sheet Obsidian gives a mobile modal, because `.modal-content` is a
  * stretching flex item inside it, and the surplus read as blank space under the
  * buttons; the bottom padding under them is now the popup's own side padding and
  * nothing else (a centred popup needs no home-bar inset).
+ *
+ * The close `×` is Obsidian's own, and 0.6.20 took Lam's hands off it: 0.6.19 had
+ * restyled it into an 18px glyph in an unfilled 32px box, repeated for `.is-mobile`
+ * and `.is-phone` to beat the platform's big round phone button — a fight with
+ * chrome Obsidian owns. All of those rules are gone; what is left is ROOM for the
+ * native button at the end of the title bar, so no title runs under it.
  *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The event's TITLE is
  * in the modal's own title bar (`Modal.titleEl`), on the line with the close `×`

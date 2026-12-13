@@ -2293,63 +2293,21 @@
 
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
-/* LAM'S OWN POPUP CHROME (0.6.19). `lam-modal-shell` is Lam's class on the modal
-   BOX and on its container (see `lamModalShell()` in view.ts), so the two rules
-   below — the close ✕ and, further down, the popup's height — reach Lam's modals
-   only and no other Obsidian modal changes. The box rules say
-   `.modal.lam-modal-shell`, so the container (a full-screen flex wrapper) never
-   takes a height meant for the popup; the ✕ rules say
-   `.lam-modal-shell .modal-close-button`, which finds the button whether Obsidian
-   put it inside the box or beside it.
+/* LAM'S OWN POPUP CHROME — THE PART THAT SIZES IT (0.6.19). `lam-modal-shell` is
+   Lam's class on the modal BOX and on its container (see `lamModalShell()` in
+   view.ts), so the height rules further down reach Lam's modals only and no other
+   Obsidian modal changes. Those rules say `.modal.lam-modal-shell`, so the
+   container — a full-screen flex wrapper that must never be given a height meant
+   for the popup — is not matched by them; they reach it only as the parent in a
+   child selector (see the phone block).
 
-   The close ✕ (0.6.19): Obsidian's own is a small icon, but mobile and some themes
-   turn it into a big, filled, round button. Lam's popup wants the quiet one — an
-   18px icon in a 32px tap target, and NO background at all (no fill, no border, no
-   shadow) in the normal, hover and active states; only the icon's colour moves,
-   `--text-muted` → `--text-normal`. The `.is-mobile` / `.is-phone` selectors repeat
-   each rule at three classes deep, which is what makes it win against Obsidian's
-   own `.is-phone .modal-close-button` on a phone — there is no `!important` here.
-   The ✕'s SIZE and background are set once for every state; the state rule only
-   re-declares the empty box (a theme may fill it on hover) and moves the colour. */
-.lam-modal-shell .modal-close-button,
-.is-mobile .lam-modal-shell .modal-close-button,
-.is-phone .lam-modal-shell .modal-close-button {
-	display: flex;
-	flex: 0 0 auto;
-	align-items: center;
-	justify-content: center;
-	width: 32px;
-	height: 32px;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	background: none;
-	box-shadow: none;
-	color: var(--text-muted);
-}
-
-.lam-modal-shell .modal-close-button:hover,
-.lam-modal-shell .modal-close-button:active,
-.lam-modal-shell .modal-close-button:focus,
-.is-mobile .lam-modal-shell .modal-close-button:hover,
-.is-mobile .lam-modal-shell .modal-close-button:active,
-.is-mobile .lam-modal-shell .modal-close-button:focus,
-.is-phone .lam-modal-shell .modal-close-button:hover,
-.is-phone .lam-modal-shell .modal-close-button:active,
-.is-phone .lam-modal-shell .modal-close-button:focus {
-	border: 0;
-	background: none;
-	box-shadow: none;
-	color: var(--text-normal);
-}
-
-/* The glyph inside it: 18px, whatever size the platform or the theme gave it. */
-.lam-modal-shell .modal-close-button .svg-icon,
-.is-mobile .lam-modal-shell .modal-close-button .svg-icon,
-.is-phone .lam-modal-shell .modal-close-button .svg-icon {
-	width: 18px;
-	height: 18px;
-}
+   The close ✕ is OBSIDIAN'S, untouched (0.6.20). 0.6.19 tried to make it quiet —
+   an 18px glyph in a 32px unfilled box — with three rules at three classes deep
+   and a repeat for each of `.is-mobile` and `.is-phone`. It was a fight with the
+   platform over chrome that was never Lam's, and chrome Obsidian owns should stay
+   native; every one of those rules is gone. What Lam still owes the native button
+   is ROOM: the title reserves enough on the right that no title ever runs under it
+   (see `.lam-modal-titlebar`). */
 
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
@@ -2392,8 +2350,13 @@
 /* The title bar (0.6.15): the event's title goes in Obsidian's own `Modal.titleEl`,
    on the same line as the close ✕ and NOT in the body, so the body starts with
    When / Where. Room is left at the end of that element for Obsidian's own close
-   ✕, which the theme pins to the modal's corner: its `--size-4-4` inset plus its
-   box, so a long title wraps before that ✕ and never under it.
+   ✕, which the theme pins to the modal's corner, so a long title wraps before that
+   ✕ and never under it.
+
+   On a phone that ✕ is a big round button — about 48px including its own inset —
+   and the title bar is narrow, so the reserve there is a flat 56px rather than the
+   desktop `--size-4-4 + 32px`. This is the ONLY thing Lam does about that button
+   (0.6.20 left the button itself alone entirely).
 
    This element is Obsidian's, and Obsidian's `.is-mobile` / `.is-phone` rules
    restyle it — on a phone a flex row put here floated the marker above-left of a
@@ -2401,6 +2364,11 @@
    is Lam's own element inside it (`.lam-modal-titleline`). */
 .lam-modal-titlebar {
 	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
+}
+
+.is-mobile .lam-modal-titlebar,
+.is-phone .lam-modal-titlebar {
+	padding-inline-end: 56px;
 }
 
 /* The row Lam lays out itself, inside Obsidian's title element: the calendar's
