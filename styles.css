@@ -2270,6 +2270,64 @@
 
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
+/* LAM'S OWN POPUP CHROME (0.6.19). `lam-modal-shell` is Lam's class on the modal
+   BOX and on its container (see `lamModalShell()` in view.ts), so the two rules
+   below — the close ✕ and, further down, the popup's height — reach Lam's modals
+   only and no other Obsidian modal changes. The box rules say
+   `.modal.lam-modal-shell`, so the container (a full-screen flex wrapper) never
+   takes a height meant for the popup; the ✕ rules say
+   `.lam-modal-shell .modal-close-button`, which finds the button whether Obsidian
+   put it inside the box or beside it.
+
+   The close ✕ (0.6.19): Obsidian's own is a small icon, but mobile and some themes
+   turn it into a big, filled, round button. Lam's popup wants the quiet one — an
+   18px icon in a 32px tap target, and NO background at all (no fill, no border, no
+   shadow) in the normal, hover and active states; only the icon's colour moves,
+   `--text-muted` → `--text-normal`. The `.is-mobile` / `.is-phone` selectors repeat
+   each rule at three classes deep, which is what makes it win against Obsidian's
+   own `.is-phone .modal-close-button` on a phone — there is no `!important` here.
+   The ✕'s SIZE and background are set once for every state; the state rule only
+   re-declares the empty box (a theme may fill it on hover) and moves the colour. */
+.lam-modal-shell .modal-close-button,
+.is-mobile .lam-modal-shell .modal-close-button,
+.is-phone .lam-modal-shell .modal-close-button {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.lam-modal-shell .modal-close-button:hover,
+.lam-modal-shell .modal-close-button:active,
+.lam-modal-shell .modal-close-button:focus,
+.is-mobile .lam-modal-shell .modal-close-button:hover,
+.is-mobile .lam-modal-shell .modal-close-button:active,
+.is-mobile .lam-modal-shell .modal-close-button:focus,
+.is-phone .lam-modal-shell .modal-close-button:hover,
+.is-phone .lam-modal-shell .modal-close-button:active,
+.is-phone .lam-modal-shell .modal-close-button:focus {
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+}
+
+/* The glyph inside it: 18px, whatever size the platform or the theme gave it. */
+.lam-modal-shell .modal-close-button .svg-icon,
+.is-mobile .lam-modal-shell .modal-close-button .svg-icon,
+.is-phone .lam-modal-shell .modal-close-button .svg-icon {
+	width: 18px;
+	height: 18px;
+}
+
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
    surface is the only background, and the body scrolls when it has to. The
@@ -2284,13 +2342,14 @@
 /* The title bar (0.6.15): the calendar's colour marker and the event's title go in
    Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
    body, so the body starts with When / Where / Calendar. In the order of its
-   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner. Room is
-   left at the end for that ✕. */
+   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner — room
+   is left at the end for that ✕, its own `--size-4-2` inset plus its 32px box, so
+   a long title wraps before it and never under it. */
 .lam-modal-titlebar {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2);
-	padding-inline-end: var(--size-4-6, 28px);
+	padding-inline-end: calc(var(--size-4-2) + 32px);
 }
 
 /* The calendar's colour MARKER (0.6.16; it renders for every event and task since

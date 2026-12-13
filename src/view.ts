@@ -221,6 +221,22 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
+ * Lam's own popup chrome (0.6.19): one class on the modal BOX and on its container,
+ * so `styles.css` can style the close `✕` and size Lam's popups for LAM's modals
+ * only — every other Obsidian modal keeps Obsidian's own chrome.
+ *
+ * Both elements carry it deliberately. The `✕` is `.modal-close-button` and has
+ * lived inside the box and beside it across Obsidian releases, so a descendant
+ * selector off either one finds it; and the popup's own box rules say
+ * `.modal.lam-modal-shell`, which the container — a full-screen flex wrapper that
+ * must never be given a height meant for the popup — does not match.
+ */
+export function lamModalShell(modal: Modal): void {
+	modal.modalEl.addClass("lam-modal-shell");
+	modal.containerEl.addClass("lam-modal-shell");
+}
+
+/**
  * Watch `target` for a DOUBLE CLICK or a half-second press — the two gestures
  * that mean "new event here" — and hand back a predicate that reports which
  * clicks to ignore, because the gesture already did its work.
@@ -551,6 +567,7 @@ export class GoToDateModal extends Modal {
 	onOpen(): void {
 		this.titleEl.setText("Go to date");
 		this.contentEl.addClass("lam-form");
+		lamModalShell(this);
 		new Setting(this.contentEl)
 			.setName("Date")
 			.setClass("lam-form-field")
@@ -1378,6 +1395,7 @@ class EventModal extends Modal {
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
+		lamModalShell(this);
 
 		// The title goes through Obsidian's own `setTitle` first, and the dot and
 		// the status word are drawn into the element AFTER it: on mobile a modal's
@@ -1594,6 +1612,7 @@ class ConfirmModal extends Modal {
 	onOpen(): void {
 		this.titleEl.setText(this.question);
 		this.contentEl.addClass("lam-modal");
+		lamModalShell(this);
 		el(this.contentEl, "p", "lam-modal-value", this.message);
 		new Setting(this.contentEl)
 			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()))
