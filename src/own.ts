@@ -97,6 +97,12 @@ export function noteUri(vaultName: string, path: string): string {
 	return `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(path)}`;
 }
 
+/** True when a value holds a control character — a line break, a NUL, an ESC.
+ *  Such a value would end a property's line and start another one. */
+export function hasControlCharacters(value: string): boolean {
+	return /[\u0000-\u001f\u007f]/.test(value);
+}
+
 /** True when an `ATTACH` value is one of Lam's own note links. */
 function isNoteUri(value: string): boolean {
 	return value.startsWith("obsidian://open?");
@@ -311,7 +317,9 @@ function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: 
 		if (isNoteUri(String(property.getFirstValue() ?? ""))) component.removeProperty(property);
 	}
 	for (const note of draft.notes) {
-		if (note.trim() === "") continue;
+		// A note path is written as a property VALUE: a line break in it would inject
+		// properties of its own, so a value Lam cannot keep on one line is dropped.
+		if (note.trim() === "" || hasControlCharacters(note)) continue;
 		component.addPropertyWithValue(NOTE_PROPERTY, note);
 		component.addPropertyWithValue("attach", noteUri(vaultName, note));
 	}

@@ -258,6 +258,22 @@ describe("linked notes", () => {
 		expect(parseOwnEvent(edited)?.notes).toEqual(["Notes/Three.md"]);
 	});
 
+	it("drops a note path that would break its property onto a second line", () => {
+		// A note path is a property VALUE: a line break in it writes properties of
+		// its own, so it is refused rather than escaped.
+		const notes = ["Notes/One.md", "bad\nX-LAM-NOTE:Injected.md", "bad\rX-LAM-NOTE:Injected.md", "bad\u0000.md"];
+		const created = properties(createEventIcs(draft({ notes }), VAULT));
+		expect(created["X-LAM-NOTE"]).toEqual(["Notes/One.md"]);
+		expect(created.ATTACH).toEqual([noteUri(VAULT, "Notes/One.md")]);
+		expect(Object.keys(created).filter((key) => key.startsWith("bad"))).toEqual([]);
+
+		// The same on an edit, over a body that already links a note.
+		const existing = createEventIcs(draft({ notes: ["Notes/One.md"] }), VAULT);
+		const edited = properties(upsertOwnEvent(existing, draft({ notes }), VAULT));
+		expect(edited["X-LAM-NOTE"]).toEqual(["Notes/One.md"]);
+		expect(parseOwnEvent(upsertOwnEvent(existing, draft({ notes }), VAULT))?.notes).toEqual(["Notes/One.md"]);
+	});
+
 	it("follows a note that was renamed or moved", () => {
 		const source = createEventIcs(draft({ notes: ["Notes/One.md", "Notes/Keep.md"] }), VAULT);
 		const renamed = renameNoteInIcs(source, "Notes/One.md", "Archive/One.md", VAULT);

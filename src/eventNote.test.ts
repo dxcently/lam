@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { eventNoteFrontmatter, hasControlCharacters } from "./eventNote";
+import { eventNoteFrontmatter } from "./eventNote";
+import { hasControlCharacters } from "./own";
 
 /** What a note's body would be, were the frontmatter read as `---` fenced YAML. */
 function frontmatterLines(note: string): string[] {
