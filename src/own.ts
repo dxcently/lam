@@ -443,6 +443,13 @@ export function parseOwnCalendar(source: string): OwnCalendar {
 	return { root, entries, lam: isLamRoot(root) };
 }
 
+/** One own event's draft, found by UID in the one own file (never by a path). */
+export function ownDraftFor(source: string, uid: string): OwnEventDraft | null {
+	if (source.trim() === "") return null;
+	const entry = parseOwnCalendar(source).entries.find((candidate) => candidate.uid === uid);
+	return entry?.draft ?? null;
+}
+
 /** True when a body is a calendar Lam wrote (`PRODID:-//lam//EN`). */
 export function isLamCalendar(source: string): boolean {
 	return parseOwnCalendar(source).lam;

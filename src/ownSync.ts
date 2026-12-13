@@ -10,6 +10,7 @@ import {
 	isLamCalendar,
 	mergeOwnCalendars,
 	newUid,
+	ownDraftFor,
 	ownFilePath,
 	ownFolderFrom,
 	parseOwnCalendar,
@@ -89,11 +90,8 @@ export async function syncOwnFile(plugin: LamPlugin, path: string, force: boolea
 }
 
 /** One own event as the file has it right now; `null` when it is gone. */
-export async function readOwnDraft(plugin: LamPlugin, uid: string): Promise<OwnEventDraft | null> {
-	const source = await readOwnSource(plugin);
-	if (source === "") return null;
-	const entry = parseOwnCalendar(source).entries.find((candidate) => candidate.uid === uid);
-	return entry?.draft ?? null;
+export async function readOwnDraft(plugin: LamPlugin, event: CalendarEvent): Promise<OwnEventDraft | null> {
+	return ownDraftFor(await readOwnSource(plugin), event.uid);
 }
 
 // Write to a non-`.ics` temp file and rename it into place, so a sync tool never

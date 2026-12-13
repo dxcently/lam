@@ -10,6 +10,7 @@ import {
 	mergeOwnCalendars,
 	newUid,
 	noteUri,
+	ownDraftFor,
 	ownFileName,
 	ownFilePath,
 	ownFolder,
@@ -598,5 +599,26 @@ describe("a sync-conflict copy beside the own file", () => {
 		const twice = mergeOwnCalendars(once, [theirs]);
 		expect(twice.body).toBe(once);
 		expect([twice.added, twice.updated]).toEqual([0, 0]);
+	});
+});
+
+describe("editing an own event", () => {
+	const twoEvents = upsertOwnEvent(
+		createEventIcs(draft({ uid: "lam-a", title: "Dentist" }), VAULT),
+		draft({ uid: "lam-z", title: "Dinner", start: "2026-01-06T18:00", end: "2026-01-06T19:00" }),
+		VAULT,
+	);
+
+	it("finds each draft by UID in the one file, and never by its path", () => {
+		expect(ownDraftFor(twoEvents, "lam-z")?.title).toBe("Dinner");
+		expect(ownDraftFor(twoEvents, "lam-a")?.title).toBe("Dentist");
+		// The path the edit form used to look the draft up by is no event's UID.
+		expect(ownDraftFor(twoEvents, "Lam.ics")).toBeNull();
+		expect(ownDraftFor("", "lam-a")).toBeNull();
+	});
+
+	it("is opened from its event, so the lookup is always its UID", () => {
+		const event = { uid: "lam-z", calendarPath: "Lam.ics" };
+		expect(ownDraftFor(twoEvents, event.uid)?.title).toBe("Dinner");
 	});
 });
