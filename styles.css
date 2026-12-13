@@ -1424,6 +1424,97 @@
 	font-size: var(--font-ui-small);
 }
 
+/* Every row of the form stacks: the name (and its description) on a line of its
+   own, the control full width underneath, so the Title, the dates, Location, the
+   Notes textarea and the calendar all share the same left and right edges. The
+   class is added per setting with `Setting.setClass`, so no other settings pane
+   is affected. */
+.lam-form-field {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-1);
+}
+
+.lam-form-field .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lam-form-field .setting-item-control {
+	justify-content: flex-start;
+	width: 100%;
+	min-width: 0;
+}
+
+.lam-form-field .setting-item-control input[type="text"],
+.lam-form-field .setting-item-control input[type="date"],
+.lam-form-field .setting-item-control input[type="time"],
+.lam-form-field .setting-item-control textarea,
+.lam-form-field .setting-item-control select {
+	box-sizing: border-box;
+	min-width: 0;
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+}
+
+/* A text input, a textarea and a dropdown fill the row: the same left and right
+   edges as the Name above them, and as every other row. */
+.lam-form-field .setting-item-control input[type="text"],
+.lam-form-field .setting-item-control textarea,
+.lam-form-field .setting-item-control select {
+	flex: 1 1 auto;
+	width: 100%;
+}
+
+/* A native date or time picker is only as tall as its own UA styling, and the
+   two do not agree with each other or with a text input. Give both the same box:
+   height, hairline border, radius, theme field background and font. */
+.lam-form-field .setting-item-control input[type="date"],
+.lam-form-field .setting-item-control input[type="time"] {
+	height: var(--input-height, 32px);
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	line-height: 1;
+}
+
+/* Chromium draws a date's and a time's insides at its own sizes; drop the extra
+   padding so the values sit the same distance from the edge in both. */
+.lam-form-field .setting-item-control input[type="date"]::-webkit-datetime-edit,
+.lam-form-field .setting-item-control input[type="time"]::-webkit-datetime-edit {
+	padding: 0;
+}
+
+.lam-form-field .setting-item-control input[type="date"]::-webkit-calendar-picker-indicator,
+.lam-form-field .setting-item-control input[type="time"]::-webkit-calendar-picker-indicator {
+	margin: 0;
+	padding: 0;
+}
+
+/* Start and End stay ONE row each: the date grows, the time keeps ~40%. */
+.lam-form-field .setting-item-control input[type="date"] {
+	flex: 1 1 auto;
+	width: auto;
+}
+
+.lam-form-field .setting-item-control input[type="time"] {
+	flex: 0 0 40%;
+	width: 40%;
+}
+
+/* Notes: full width, about five lines tall, and draggable taller. The radius is
+   an input's, not a pill. */
+.lam-form-field .setting-item-control textarea {
+	min-height: calc(5 * 1.4em);
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	line-height: 1.4;
+	resize: vertical;
+}
+
 .lam-form-notes {
 	display: flex;
 	flex-direction: column;
