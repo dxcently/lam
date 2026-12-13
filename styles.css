@@ -560,16 +560,20 @@
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
 /*
- * One row per item, one line each, like an Org agenda entry (0.6.8):
+ * One row per item, one line each, like an Org agenda entry (0.6.8), tightened
+ * in 0.6.9 so the row's first visible thing starts where the day heading's text
+ * starts:
  *
- *   [ ] 14:00-15:00 [A] Call the plumber ...            Note · Due today
+ *   14:00–15:00  Call the plumber ...                     Notes
+ *   [ ]          [A] Read the manual ...                  Todo · Due today
  *
- * Columns from the left: the marker (a task checkbox, or empty for an event),
- * the time (events), the priority letter (tasks), the title, then the source and
- * the "when" label pushed to the right. No calendar colour bar and no dots: the
- * source name carries the calendar.
- *
- * Rows are separated by a hairline and hover with the theme's own hover wash.
+ * THREE columns, not five: `max-content` (the leading cell — an event's time or
+ * a task's checkbox, never an empty column in front of either), the title
+ * (`minmax(0, 1fr)`, so the title is what shrinks first), then the source
+ * (`max-content`). The leading cell carries a `min-width` of the widest time
+ * string (`12:05–14:59`, ~11ch) in tabular figures, so every row in a list —
+ * event and task alike — starts its title at the same offset. Rows are separated
+ * by a hairline and hover with the theme's own hover wash.
  */
 
 /* A day heading reads like the "Unlinked mentions" heading in Backlinks:
@@ -589,18 +593,30 @@
 	font-weight: var(--font-normal);
 }
 
+/*
+ * The list is its own size container (0.6.9), so a row can answer "am I narrow
+ * enough that the source has to go under the title?" — see the query at the end
+ * of this block. Inline-size containment only: the block size still comes from
+ * the rows, so a list is as tall as what it holds.
+ */
 .lam-day-rows {
 	display: flex;
 	flex-direction: column;
+	container-type: inline-size;
+	container-name: lam-rows;
 }
 
-/* A plain row, like one `tree-item-self` line: no box, no fill of its own. */
+/* A plain row, like one `tree-item-self` line: no box, no fill of its own.
+   Three columns — leading cell, title, source — with the same left padding the
+   day heading above it has, so nothing is indented against the heading. */
 .lam-row {
-	display: flex;
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr) max-content;
 	align-items: center;
-	gap: var(--size-4-1);
+	column-gap: var(--size-4-2);
+	row-gap: var(--size-2-1);
 	min-height: 24px;
-	padding: var(--size-4-1) var(--size-4-2);
+	padding: var(--size-2-3) var(--size-4-2);
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: none;
 }
@@ -623,16 +639,32 @@
 	color: var(--text-accent);
 }
 
-/* The marker column: one fixed width for every row, so titles line up whether
-   the marker is a checkbox or the empty box an event leaves. */
+/*
+ * The leading cell: an event's time, or a task's checkbox. ONE column for both,
+ * so a row never opens with a gap, and its `min-width` is the widest time string
+ * a day can print (`12:05–14:59`) — no wider, so an event's time is never
+ * floating away from the edge and a task's box is never pushed in from it.
+ */
+.lam-row-lead {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	min-width: 11ch;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The marker: the real checkbox, sized to the box itself so it sits flush at the
+   leading cell's left edge rather than centred in a column of its own. */
 .lam-row-marker {
 	position: relative;
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
 	justify-content: center;
-	width: 1.5em;
-	height: 1.5em;
+	width: var(--checkbox-size, 16px);
+	height: var(--checkbox-size, 16px);
 }
 
 .lam-row-marker .task-list-item-checkbox,
@@ -687,16 +719,16 @@
 	background: var(--text-muted);
 }
 
-/* The time column, events only. */
+/* An event's time, inside the leading cell: small, muted, tabular so the
+   digits of one row sit over the digits of the next. `all day` stays lowercase
+   and is never padded out to the column either — the cell's `min-width` does
+   the aligning. */
 .lam-row-time {
-	flex: 0 0 auto;
-	min-width: 4.5rem;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
-/* The priority column, tasks only: Org's `[A]`/`[B]`/`[C]`. */
+/* The priority letter, tasks only: Org's `[A]`/`[B]`/`[C]`, in front of the
+   title inside the title cell, so it never widens the leading column. */
 .lam-row-prio {
 	flex: 0 0 auto;
 	color: var(--text-muted);
@@ -704,11 +736,22 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* The title cell: the priority letter (a task), then the title. It is the grid's
+   `minmax(0, 1fr)`, so it is the column that gives way when a row is tight. */
+.lam-row-main {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-1);
+	min-width: 0;
+	overflow: hidden;
+}
+
 .lam-row-title {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -742,22 +785,28 @@
 	text-decoration: none;
 }
 
-/* The right-hand tail: the source, then ` · ` and the "when" label. Faint,
-   smaller, one line — it is the end of the row, never a second line. */
+/* The right-hand tail: the source, then ` · ` and the "when" label. Faint and
+   smaller than the title, and it keeps its own `max-content` width — the title
+   column is what shrinks first, so a calendar name is never cut to one letter. */
 .lam-row-right {
 	display: flex;
-	flex: 0 1 auto;
+	flex: 0 0 auto;
 	align-items: baseline;
 	gap: 0;
 	min-width: 0;
-	max-width: 55%;
+	max-width: 100%;
 	overflow: hidden;
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	white-space: nowrap;
 }
 
+/* Up to 12 characters of source, then an ellipsis: a name that does not fit is
+   shortened in a readable way, and only beyond that. */
 .lam-row-source {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 12ch;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -770,6 +819,40 @@
 /* An overdue task's "N d. late" is the one thing in the row that is an alarm. */
 .lam-row-when.is-late {
 	color: var(--text-error);
+}
+
+/*
+ * A narrow list (~300px: a phone's agenda, the sidebar on a small pane) has no
+ * room for title AND source on one line, so the source — with the "when" label
+ * it carries — moves to a second faint line UNDER the title, still starting at
+ * the title's edge. That is better than truncating it to one letter, and the
+ * row keeps its two real columns otherwise.
+ */
+@container lam-rows (max-width: 300px) {
+	.lam-row {
+		grid-template-columns: max-content minmax(0, 1fr);
+	}
+
+	.lam-row-lead {
+		grid-row: 1 / span 2;
+		align-self: center;
+	}
+
+	.lam-row-main {
+		grid-column: 2;
+		grid-row: 1;
+	}
+
+	.lam-row-right {
+		grid-column: 2;
+		grid-row: 2;
+	}
+
+	/* On its own line the source is not competing with the title, so it takes
+	   the width it needs and is shortened only by the row itself. */
+	.lam-row-source {
+		max-width: 100%;
+	}
 }
 
 .lam-check {
@@ -1447,6 +1530,15 @@
 	padding-top: 0;
 }
 
+/* The sidebar is the compact surface, so its rows take one step smaller titles
+   than the full panel's (`--font-ui-medium` there, 0.6.9). Both lists under the
+   grid are covered: the day agenda (and its High priority section, which lives
+   inside it) and Upcoming. */
+.lam-sidebar-agenda .lam-row-title,
+.lam-upcoming .lam-row-title {
+	font-size: var(--font-ui-small);
+}
+
 /* A section heading, like "Unlinked mentions": small and muted, nothing else. */
 .lam-section-title {
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
@@ -1966,6 +2058,14 @@ textarea.lam-input {
 /* Flat, like a list in the note: no frame, no fill. */
 .lam-block {
 	padding: var(--size-4-1) 0;
+}
+
+/* The block's heading sits at the note's text edge, so its rows do too (0.6.9):
+   the same rows every other surface draws, minus the horizontal padding, so the
+   list is not indented against its own heading. */
+.lam-block .lam-row {
+	padding-right: 0;
+	padding-left: 0;
 }
 
 .lam-block-head {

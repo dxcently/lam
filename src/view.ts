@@ -544,32 +544,47 @@ function eventTimeLabel(event: CalendarEvent): string {
  * its Upcoming list, the panel's Agenda view and every ```lam``` block. Week /
  * Day grids, Month and Year are untouched.
  *
- * A row is one plain line built from columns, like an Org agenda entry:
+ * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *   [✓] 14:00–15:00 [A] Call the plumber ……………… 2026-01-12 · Due today
- *    │       │        │          │                        │        └ "when"
- *    │       │        │          │                        └ source
- *    │       │        │          └ title (ellipsis)
- *    │       │        └ priority, tasks only
- *    │       └ time, events only
- *    └ marker: a real task checkbox, or empty for an event
+ *   14:00–15:00  Stand-up ………………………………………………………………… Personal
+ *   [✓]          [A] Call the plumber ……………………………… Notes · Due today
+ *    │            │    │                                  │        └ "when"
+ *    │            │    │                                  └ source
+ *    │            │    └ title (ellipsis)
+ *    │            └ priority letter, tasks only
+ *    └ leading cell: the time (events) or the checkbox (tasks)
+ *
+ * Tightening the leading cell is what 0.6.9 is (styles.css): 0.6.8 reserved an
+ * empty checkbox column for events and then a wide fixed time column, so
+ * "all day" and the times sat far from the left edge while the day heading above
+ * started at it, and the source was squeezed to a letter. Both kinds now share
+ * one `max-content` column — a task's box, an event's time, at least `11ch` so
+ * titles line up — and the source keeps `max-width: 12ch` of its own.
  *
  * The calendar colour is NOT drawn here — the source name carries it, and a
  * colour bar per row would be a second calendar in the margin.
  */
 
-/** The marker column's class, shared by tasks (a checkbox) and events (nothing). */
+/** A task's marker: the real Obsidian checkbox, inside the leading cell. */
 const MARKER_CLASS = "lam-row-marker";
 
-/** An event's time column: `HH:MM–HH:MM`, or `all day`. */
+/** The leading cell: the time for an event, the checkbox for a task. */
+const LEAD_CLASS = "lam-row-lead";
+
+/** The title cell: the title, and a task's priority letter in front of it. */
+const MAIN_CLASS = "lam-row-main";
+
+/** An event's leading cell: `HH:MM–HH:MM`, or `all day`. */
 function rowTime(parent: HTMLElement, text: string): void {
-	el(parent, "span", "lam-row-time", text);
+	el(parent, "span", `${LEAD_CLASS} lam-row-time`, text);
 }
 
 /**
  * The right-hand side: the source, then ` · ` and the "when" label. Faint and
- * smaller than the title, never wrapping — it is the tail of the line, not a
- * second line.
+ * smaller than the title, and it keeps at least `max-width: 12ch` of its own:
+ * the TITLE is what shrinks first, so a calendar name is never cut to one
+ * letter. In a narrow list (under ~300px) a container query drops this whole
+ * cell to a second line under the title instead (styles.css).
  */
 function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null): void {
 	const right = el(parent, "span", "lam-row-right");
@@ -666,8 +681,10 @@ function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: numb
 }
 
 /**
- * One task row: a real Obsidian task checkbox (so the theme styles it), its
- * priority letter, the title, then the source note and the "when" label.
+ * One task row: a real Obsidian task checkbox (so the theme styles it) as the
+ * row's LEADING cell — nothing is reserved before it, so the box starts at the
+ * same left edge as the day heading — then the priority letter, the title, then
+ * the source note and the "when" label.
  *
  * The row carries `data-task` (the character) and `data-task-type` (`TODO`,
  * `IN_PROGRESS`, `DONE`, `CANCELLED`), so Lam's own glyphs are chosen by what
@@ -687,9 +704,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	row.dataset.task = task.statusSymbol;
 	row.dataset.taskType = type;
 
-	// The marker column, holding a real task checkbox. `checked` is set for
+	// The leading cell, holding a real task checkbox — the first thing in the
+	// row, in the same column an event puts its time in. `checked` is set for
 	// every state except to do; Lam's CSS picks the glyph from the type.
-	const marker = el(row, "span", `${MARKER_CLASS} task-list-item`);
+	const lead = el(row, "span", LEAD_CLASS);
+	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
 	marker.dataset.task = task.statusSymbol;
 	marker.dataset.taskType = type;
 	if (instance.future) marker.addClass("is-projected");
@@ -715,10 +734,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		void host.toggleTask(task);
 	});
 
+	const main = el(row, "span", MAIN_CLASS);
 	const letter = priorityLetter(task.priority);
-	if (letter) el(row, "span", "lam-row-prio", letter);
+	if (letter) el(main, "span", "lam-row-prio", letter);
 
-	const title = el(row, "span", "lam-row-title", task.text);
+	const title = el(main, "span", "lam-row-title", task.text);
 	title.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		void host.openTask(task);
@@ -728,9 +748,11 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 }
 
 /**
- * One event row: an empty marker (so titles line up with tasks), the time, the
- * title, then the calendar's name. A cancelled event is struck through and says
- * so; a tentative one just says so. No checkbox — Lam does not tick an event.
+ * One event row: the time as the row's LEADING cell (where a task's checkbox
+ * sits, so titles line up across both kinds and nothing is reserved before an
+ * event's time), then the title, then the calendar's name. A cancelled event is
+ * struck through and says so; a tentative one just says so. No checkbox — Lam
+ * does not tick an event.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
@@ -739,13 +761,10 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "tentative") classes.push("is-tentative");
 	const row = el(parent, "div", classes.join(" "));
 
-	// An empty marker keeps an event's title aligned with a task's.
-	const marker = el(row, "span", MARKER_CLASS);
-	marker.setAttribute("aria-hidden", "true");
-
 	rowTime(row, eventTimeLabel(event));
 
-	const title = el(row, "span", "lam-row-title", event.title);
+	const main = el(row, "span", MAIN_CLASS);
+	const title = el(main, "span", "lam-row-title", event.title);
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
