@@ -1,12 +1,14 @@
 /**
  * Lam's OWN calendar: the events Lam writes itself.
  *
- * Every other calendar in Lam is read-only. This one is the exception, and it is
- * deliberately small and boring: **one `.ics` file per event**, named `<uid>.ics`,
- * in a folder of its own (`<Calendar folder>/lam` by default). One file per event
- * means two devices editing two different events never collide in a sync, and the
- * main calendar-folder scan never mistakes the folder for a read-only calendar —
- * only `.ics` files *directly* in the calendar folder count as those.
+ * Lam can change exactly two things: this calendar, and — since 0.6.0 — a CalDAV
+ * collection whose server grants `write` (see `caldavWrite.ts`, which reuses the
+ * editor below for the fetched resources). This one is deliberately small and
+ * boring: **one `.ics` file per event**, named `<uid>.ics`, in a folder of its own
+ * (`<Calendar folder>/lam` by default). One file per event means two devices
+ * editing two different events never collide in a sync, and the main
+ * calendar-folder scan never mistakes the folder for a read-only calendar — only
+ * `.ics` files *directly* in the calendar folder count as those.
  *
  * The vault is the authority. Publishing to a CalDAV collection is a one-way
  * mirror of these files (`publish.ts`), never a second copy Lam reads from.
@@ -161,15 +163,13 @@ function localEndOf(start: ICAL.Time, end: ICAL.Time | null): string {
  * a hand-edited file must still open in the form.
  */
 export function parseOwnEvent(source: string): OwnEventDraft | null {
-	let component: ICAL.Component;
+	let component: ICAL.Component | null;
 	try {
-		const root = new ICAL.Component(ICAL.parse(source));
-		const vevent = root.getFirstSubcomponent("vevent");
-		if (!vevent) return null;
-		component = vevent;
+		component = masterComponent(new ICAL.Component(ICAL.parse(source)));
 	} catch {
 		return null;
 	}
+	if (!component) return null;
 
 	const start = component.getFirstPropertyValue("dtstart") as ICAL.Time | null;
 	if (!(start instanceof ICAL.Time)) return null;
@@ -252,8 +252,12 @@ function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: 
 	const allDayEnd = draft.end.slice(0, 10) < draft.start.slice(0, 10) ? draft.start : draft.end;
 	const end = timeValue(draft.allDay ? addDays(allDayEnd.slice(0, 10), 1) : draft.end, draft.allDay);
 	if (start) component.updatePropertyWithValue("dtstart", start);
-	if (start && end) component.updatePropertyWithValue("dtend", end);
-	else if (start) component.removeAllProperties("dtend");
+	if (start && end) {
+		// `DTEND` and `DURATION` are mutually exclusive: a resource written by
+		// another app may carry only a `DURATION`, and setting both is invalid.
+		component.removeAllProperties("duration");
+		component.updatePropertyWithValue("dtend", end);
+	} else if (start) component.removeAllProperties("dtend");
 
 	setOrRemove(component, "location", draft.location);
 	setOrRemove(component, "description", draft.description);
@@ -293,20 +297,43 @@ export function createEventIcs(draft: OwnEventDraft, vaultName: string): string 
 }
 
 /**
- * The edited body of an existing own event file: the parsed `VEVENT` is modified
- * in place, so every property Lam does not manage survives, and `SEQUENCE` is
- * bumped. A body with no usable `VEVENT` is replaced by a fresh calendar.
+ * The VEVENT the managed fields live on: a series' master (the one VEVENT with no
+ * `RECURRENCE-ID`), else the first one. A server resource that holds a whole
+ * series must have its master edited, never one of its overrides.
  */
-export function updateEventIcs(existing: string, draft: OwnEventDraft, vaultName: string): string {
-	let root: ICAL.Component | null = null;
-	let vevent: ICAL.Component | null = null;
+function masterComponent(root: ICAL.Component): ICAL.Component | null {
+	let components: ICAL.Component[] = [];
+	try {
+		components = root.getAllSubcomponents("vevent") ?? [];
+	} catch {
+		return null;
+	}
+	if (components.length === 0) return null;
+	return components.find((component) => component.getFirstPropertyValue("recurrence-id") == null) ?? components[0];
+}
+
+/**
+ * The edited body of an existing calendar: the master `VEVENT` is modified in
+ * place, so every property and subcomponent Lam does not manage survives —
+ * `VTIMEZONE`, `VALARM`, `RRULE`, another app's `X-` fields — and `SEQUENCE` is
+ * bumped. `null` when the body is not iCalendar or holds no `VEVENT`.
+ *
+ * This is what both an own event file and a fetched CalDAV resource are edited
+ * through: the only difference between them is where the bytes come from.
+ */
+export function updateEventInCalendar(
+	existing: string,
+	draft: OwnEventDraft,
+	vaultName: string,
+): string | null {
+	let root: ICAL.Component;
 	try {
 		root = new ICAL.Component(ICAL.parse(existing));
-		vevent = root.getFirstSubcomponent("vevent");
 	} catch {
-		return createEventIcs(draft, vaultName);
+		return null;
 	}
-	if (!root || !vevent) return createEventIcs(draft, vaultName);
+	const vevent = masterComponent(root);
+	if (!vevent) return null;
 
 	if (!root.getFirstPropertyValue("prodid")) root.updatePropertyWithValue("prodid", OWN_PRODID);
 	if (!root.getFirstPropertyValue("version")) root.updatePropertyWithValue("version", "2.0");
@@ -315,6 +342,14 @@ export function updateEventIcs(existing: string, draft: OwnEventDraft, vaultName
 	const sequence = (Number.isFinite(previous) && previous >= 0 ? previous : 0) + 1;
 	applyDraft(vevent, draft, vaultName, sequence);
 	return root.toString();
+}
+
+/**
+ * The edited body of an existing own event file. A body with no usable `VEVENT`
+ * is replaced by a fresh calendar rather than half-edited.
+ */
+export function updateEventIcs(existing: string, draft: OwnEventDraft, vaultName: string): string {
+	return updateEventInCalendar(existing, draft, vaultName) ?? createEventIcs(draft, vaultName);
 }
 
 /** `from` under `oldPath` becomes the matching path under `newPath`; else `null`. */

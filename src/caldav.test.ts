@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
 	calendarUrl,
+	grantsWrite,
 	hrefToPath,
 	icsDate,
 	mergeCalendarData,
 	normalizeServerUrl,
+	parseCalendarResources,
 	parseDiscovery,
 	principalUrl,
 } from "./caldavXml";
@@ -37,6 +39,10 @@ const DISCOVERY = `<?xml version="1.0" encoding="utf-8"?>
         <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
         <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
         <cs:calendar-color>#4f7cff</cs:calendar-color>
+        <d:current-user-privilege-set>
+          <d:privilege><d:read/></d:privilege>
+          <d:privilege><d:write/></d:privilege>
+        </d:current-user-privilege-set>
       </d:prop>
     </d:propstat>
   </d:response>
@@ -174,8 +180,63 @@ describe("parseDiscovery", () => {
 		expect(found[1].components).toEqual(["VEVENT", "VTODO"]);
 	});
 
+	it("marks a calendar writable only when its privilege set grants write", () => {
+		const found = parseDiscovery(DISCOVERY, "https://host/radicale", "https://host/radicale/khoa/");
+		// Personal grants <write/>; Chores and Work report no privilege set at all,
+		// which is read-only — missing information is never permission.
+		expect(found.map((calendar) => [calendar.name, calendar.writable])).toEqual([
+			["Personal", true],
+			["Work", false],
+		]);
+
+		const granted = (privilege: string): string => `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/khoa/shared/</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:displayname>Shared</d:displayname>
+        <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+        <d:current-user-privilege-set>${privilege}</d:current-user-privilege-set>
+      </d:prop>
+    </d:propstat>
+  </d:response>
+</d:multistatus>`;
+
+		expect(parseDiscovery(granted("<d:privilege><d:write/></d:privilege>"), "https://host", "https://host/khoa/")[0].writable).toBe(true);
+		expect(
+			parseDiscovery(granted("<d:privilege><d:write-content/></d:privilege>"), "https://host", "https://host/khoa/")[0]
+				.writable,
+		).toBe(true);
+		expect(
+			parseDiscovery(granted("<d:privilege><d:read/></d:privilege>"), "https://host", "https://host/khoa/")[0].writable,
+		).toBe(false);
+		// `write-properties` is not `write`: it must not open the calendar to events.
+		expect(grantsWrite("<d:privilege><d:write-properties/></d:privilege>")).toBe(false);
+		expect(grantsWrite("")).toBe(false);
+	});
+
 	it("returns nothing for a reply with no calendars", () => {
 		expect(parseDiscovery("<d:multistatus xmlns:d=\"DAV:\"/>", "https://host", "https://host/khoa/")).toEqual([]);
+	});
+});
+
+describe("parseCalendarResources", () => {
+	it("keeps each resource's href, etag and own body for an edit", () => {
+		const resources = parseCalendarResources(REPORT);
+		expect(resources.map((resource) => resource.href)).toEqual([
+			"/radicale/khoa/personal/one.ics",
+			"/radicale/khoa/personal/two.ics",
+		]);
+		expect(resources.map((resource) => resource.etag)).toEqual(['"1"', '"2"']);
+		// The body is the resource's own text, not the merged wrapper.
+		expect(resources[0].data.startsWith("BEGIN:VCALENDAR")).toBe(true);
+		expect(resources[0].data).toContain("UID:one@example.com");
+		expect(resources[0].data).not.toContain("UID:two@example.com");
+	});
+
+	it("skips a response with no calendar object in it", () => {
+		const empty = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/x/</d:href></d:response></d:multistatus>`;
+		expect(parseCalendarResources(empty)).toEqual([]);
 	});
 });
 

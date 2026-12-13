@@ -6,40 +6,53 @@
  * and no request: the vault `.ics` folder stays the default source and Lam is
  * exactly the offline viewer it was.
  *
- * Two requests are enough for a read-only viewer:
+ * The requests, all through Obsidian's `requestUrl`:
  *
  *  - `PROPFIND Depth: 1` on the principal collection to discover calendars
- *    (displayname, calendar-color, supported components);
- *  - `REPORT calendar-query` with a `time-range` filter to pull the VEVENTs of
- *    one calendar for the visible window.
+ *    (displayname, calendar-color, supported components, and the
+ *    `current-user-privilege-set` that decides whether Lam may write one);
+ *  - `PROPFIND Depth: 0` on one collection to re-read that privilege set on a
+ *    refresh;
+ *  - `REPORT calendar-query` with a `time-range` filter to pull the objects of
+ *    one calendar for the visible window — `calendar-data` AND `getetag`, because
+ *    an edit starts from the resource's own text and is guarded by its etag.
  *
- * There is exactly ONE write in the whole plugin, and it is off unless the user
- * picks a publish target: `PUT`/`DELETE` of `<uid>.ics` in that one collection,
- * mirroring Lam's own calendar one-way (`publish.ts` decides what to send). No
- * other collection is ever written to, and nothing is ever read back from the
- * published one.
+ * Writes:
+ *
+ *  - the optional publish mirror (`publish.ts`) `PUT`s/`DELETE`s `<uid>.ics` in
+ *    ONE collection the user picks, and only ever resources it published itself;
+ *  - since 0.6.0, a collection whose privilege set grants `write` is editable in
+ *    place: `PUT`/`DELETE` of a resource's own href, `If-Match`ed against the etag
+ *    the last fetch saw (`caldavWrite.ts` builds those requests and reads their
+ *    status). The collection the own calendar is published to stays excluded.
  *
  * Everything goes through Obsidian's `requestUrl`, so the plugin works on
  * mobile (no `fetch`, no Node APIs). The password is passed in by the caller and
  * only ever lives in an Authorization header — never in plugin data.
  *
- * The request bodies and the reply parsing are in `caldavXml.ts`, which has no
- * Obsidian import, so both are unit-testable outside Obsidian.
+ * The request bodies and the reply parsing are in `caldavXml.ts`, and the write
+ * requests in `caldavWrite.ts`; neither has an Obsidian import, so both are
+ * unit-testable outside Obsidian.
  */
 
 import { requestUrl } from "obsidian";
 import {
 	authHeaders,
 	calendarUrl,
+	grantsWrite,
 	icsDate,
-	mergeCalendarData,
+	mergeResources,
 	normalizeServerUrl,
+	parseCalendarResources,
 	parseDiscovery,
 	principalUrl,
+	type CalendarResource,
 	type DiscoveredCalendar,
 } from "./caldavXml";
+import type { HttpRequest } from "./caldavWrite";
 
-export type { DiscoveredCalendar } from "./caldavXml";
+export type { DiscoveredCalendar, CalendarResource } from "./caldavXml";
+export type { HttpRequest } from "./caldavWrite";
 export {
 	authHeaders,
 	base64Utf8,
@@ -59,8 +72,16 @@ const DISCOVER_BODY = `<?xml version="1.0" encoding="utf-8" ?>
   <d:prop>
     <d:displayname/>
     <d:resourcetype/>
+    <d:current-user-privilege-set/>
     <c:supported-calendar-component-set/>
     <cs:calendar-color/>
+  </d:prop>
+</d:propfind>`;
+
+const PRIVILEGE_BODY = `<?xml version="1.0" encoding="utf-8" ?>
+<d:propfind xmlns:d="DAV:">
+  <d:prop>
+    <d:current-user-privilege-set/>
   </d:prop>
 </d:propfind>`;
 
@@ -180,18 +201,19 @@ const reportBody = (start: string, end: string): string => `<?xml version="1.0" 
 </c:calendar-query>`;
 
 /**
- * Fetch the VEVENTs of one calendar between two instants, as one iCalendar
- * body: each `calendar-data` block is a full VCALENDAR, so their components are
- * merged into a single wrapper and ical.js resolves each block's TZIDs.
+ * Fetch the objects of one calendar between two instants. Each `calendar-data`
+ * block is a full VCALENDAR, so they are merged into a single body for parsing
+ * (ical.js resolves each block's TZIDs), AND kept one per resource — href, etag
+ * and text — because that trio is exactly what an edit or a delete needs.
  */
-export async function fetchCalendarIcs(
+export async function fetchCalendarObjects(
 	serverUrl: string,
 	username: string,
 	password: string,
 	calendarPath: string,
 	start: Date,
 	end: Date,
-): Promise<string> {
+): Promise<{ ics: string; resources: CalendarResource[] }> {
 	const response = await requestUrl({
 		url: calendarUrl(serverUrl, calendarPath),
 		method: "REPORT",
@@ -211,5 +233,52 @@ export async function fetchCalendarIcs(
 		throw new Error(`Calendar fetch failed with HTTP ${response.status}.`);
 	}
 
-	return mergeCalendarData(response.text);
+	const resources = parseCalendarResources(response.text);
+	return { ics: mergeResources(resources), resources };
+}
+
+/**
+ * Re-read one collection's `DAV:current-user-privilege-set` (`PROPFIND
+ * Depth: 0`) and answer whether it grants `write`/`write-content`. Anything the
+ * server does not answer with a multistatus body — including a refusal — reads as
+ * "not writable", which is the safe direction: Lam then stays a viewer there.
+ */
+export async function fetchCalendarWritable(
+	serverUrl: string,
+	username: string,
+	password: string,
+	calendarPath: string,
+): Promise<boolean> {
+	const response = await requestUrl({
+		url: calendarUrl(serverUrl, calendarPath),
+		method: "PROPFIND",
+		headers: {
+			Depth: "0",
+			"Content-Type": "application/xml; charset=utf-8",
+			...authHeaders(username, password),
+		},
+		body: PRIVILEGE_BODY,
+		throw: false,
+	});
+
+	if (response.status !== 207 && response.status !== 200) return false;
+	return grantsWrite(response.text);
+}
+
+/**
+ * Send one already-built request (see `caldavWrite.ts`) and hand back its status
+ * and the etag the server answered with, if any. Never throws on an HTTP status:
+ * `writeOutcome` is what decides what a status means.
+ */
+export async function sendRequest(request: HttpRequest): Promise<{ status: number; etag: string }> {
+	const response = await requestUrl({
+		url: request.url,
+		method: request.method,
+		headers: request.headers,
+		body: request.body,
+		throw: false,
+	});
+	const headers = response.headers ?? {};
+	const etag = headers["etag"] ?? headers["ETag"] ?? "";
+	return { status: response.status, etag };
 }
