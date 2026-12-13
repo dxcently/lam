@@ -110,6 +110,11 @@ export interface LamData {
 	published: Record<string, string>;
 	weekStartsMonday: boolean;
 	showDone: boolean;
+	/**
+	 * False hides every vault task from both views and from `lam` blocks — the
+	 * header filter menu's "Tasks" tick and Settings → Tasks write this one flag.
+	 */
+	showTasks: boolean;
 	overdueOnToday: boolean;
 	excludedFolders: string[];
 	/**
