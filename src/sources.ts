@@ -44,9 +44,6 @@ export const OWN_KEY = "own";
  */
 export const TASKS_KEY = "tasks";
 
-/** What that calendar is called in the calendar list and on a row's source. */
-export const TASKS_CALENDAR_NAME = "Tasks";
-
 /** The `data.json` key of one collection on one server. */
 export function caldavKey(serverId: string, path: string): string {
 	return `${CALDAV_PREFIX}${serverId}:${path.startsWith("/") ? path : `/${path}`}`;
@@ -298,15 +295,6 @@ export function filterSections(input: {
 	}
 
 	return sections;
-}
-
-/**
- * True when at least one calendar is saved as hidden — what puts the header's
- * filter button into its accent "a filter is on" state. Read from the `show`
- * flags alone, so it agrees with the settings toggles by construction.
- */
-export function anyCalendarHidden(stored: Record<string, CalendarSettings>): boolean {
-	return Object.values(stored).some((calendar) => calendar.show === false);
 }
 
 /**

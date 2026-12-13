@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	anyCalendarHidden,
 	caldavKey,
 	caldavKeyParts,
 	dedupeEvents,
@@ -393,14 +392,6 @@ describe("filterSections", () => {
 	});
 });
 
-describe("anyCalendarHidden", () => {
-	it("is true only while some calendar is saved as hidden", () => {
-		expect(anyCalendarHidden({})).toBe(false);
-		expect(anyCalendarHidden({ "Calendar/A.ics": { color: "#4f7cff", show: true } })).toBe(false);
-		expect(anyCalendarHidden({ "Calendar/A.ics": { color: "#4f7cff", show: false } })).toBe(true);
-	});
-});
-
 describe("setCalendarShown", () => {
 	it("flips one calendar's saved flag and leaves the rest alone", () => {
 		const stored: Record<string, CalendarSettings> = {
@@ -441,12 +432,11 @@ describe("setAllCalendarsShown", () => {
 	it("hides every listed calendar at once", () => {
 		const next = setAllCalendarsShown({ "Calendar/A.ics": { color: "#4f7cff", show: true } }, entries, false);
 		expect(entries.map((entry) => entry.key).every((key) => next[key]?.show === false)).toBe(true);
-		expect(anyCalendarHidden(next)).toBe(true);
 	});
 
 	it("shows every listed calendar at once, and keeps colours", () => {
 		const next = setAllCalendarsShown({ "Calendar/B.ics": { color: "#e0533d", show: false } }, entries, true);
-		expect(anyCalendarHidden(next)).toBe(false);
+		expect(entries.every((entry) => next[entry.key]?.show === true)).toBe(true);
 		expect(next["Calendar/B.ics"].color).toBe("#e0533d");
 		// The own calendar was not in the stored record, so it gets a palette colour.
 		expect(next[OWN_KEY].show).toBe(true);

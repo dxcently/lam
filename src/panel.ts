@@ -37,10 +37,10 @@
  *
  * The header is ours, not a native `nav-header` (Obsidian moves one of those
  * into the mobile navbar): arrows and the range on the left, the view switcher
- * as a compact segmented control and the Today/reload/filter icons on the right
- * — and every grid is flat: hairlines between days, no fills. Since 0.6.4 the
- * filter icon opens the calendar show/hide menu (`filterMenu.ts`), the same one
- * the sidebar has.
+ * as a compact segmented control and the new/today/search/filter icons on the
+ * right (0.6.16 removed the reload icon — Refresh is in the filter menu) — and
+ * every grid is flat: hairlines between days, no fills. The filter icon opens
+ * the one filter menu (`filterMenu.ts`), the same one the sidebar has.
  *
  * Since 0.6.5 the panel holds ONE focus date (`focus`, the day last selected or
  * navigated to) across all five modes: switching Year → Month → Week → Day no
