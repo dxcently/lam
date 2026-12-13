@@ -20,6 +20,10 @@
    themes both come out right. */
 
 .lam-root {
+	/* The Week/Day hour row. Since 0.6.14 the PANEL writes this inline from
+	   `settings.hourHeight` (24px–120px, a pinch or Ctrl/⌘ + wheel), so this value
+	   is only what a grid falls back to — the hour labels, the hour lines and every
+	   block are all derived from it, which is why they cannot drift apart. */
 	--lam-hour-h: 44px;
 	--lam-gutter-w: 2.75rem;
 	/* The compact (phone) week's hour gutter: one fixed width for all three grid
@@ -1459,8 +1463,10 @@
 	text-overflow: ellipsis;
 }
 
-/* Line 2: `HH:MM – HH:MM · location`, drawn only when the block is tall enough
-   to show it whole (`SEGMENT_META_HEIGHT` in panel.ts). */
+/* Line 2: `HH:MM – HH:MM · location`. The span is drawn for any block longer
+   than half an hour; whether it is SHOWN is `is-tall`'s call — set by
+   `placeBlock` from the block's height, and re-set on every zoom (0.6.14), so a
+   block shows it exactly when it can show it whole. */
 .lam-segment-meta {
 	max-width: 100%;
 	overflow: hidden;
@@ -1469,6 +1475,11 @@
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* Not tall enough for the second line: the title alone. */
+.lam-segment:not(.is-tall) .lam-segment-meta {
+	display: none;
 }
 
 /* 30 minutes or less: one line, vertically centred, with a floor on the height
