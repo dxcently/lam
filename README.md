@@ -164,6 +164,20 @@ installed. A task is placed on its ⏳ scheduled day, else its 📅
 due day; an unfinished task from a past day shows under today, marked overdue;
 a 🔁 task also appears on the days it repeats.
 
+A task's box is Obsidian's own checkbox: unchecked and empty for an open task,
+the theme's accent fill and tick for a done one, and for every other status — in
+progress, cancelled, or a custom one of yours — an unchecked box with that
+status's own character (`/`, `-`, `>`, …) drawn in it. One mark, one box.
+
+A repeating task is *one* open line and a rule, so ticking one of its later days
+does not move the line. Lam writes a finished line for that day instead, directly
+above the repeating line: the same text, the 🔁 rule dropped, the dates shifted to
+that day, and `✅ today` on it. Unticking that day removes the line again. When the
+day arrives the line is already there and Tasks still creates its own open
+occurrence as it would; Lam draws the finished line for the day. A long press on a
+later occurrence offers only the finished statuses, and **Open**, which removes
+that day's line.
+
 A task is drawn only under its own day: no deadline warning repeats it on today,
 and the window's days only highlight the day headings. A priority is a small
 arrow before the title — red `chevrons-up` for 🔺, orange `chevron-up` for ⏫, a

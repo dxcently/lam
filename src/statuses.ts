@@ -103,3 +103,33 @@ export function isDoneType(type: TaskStatusType): boolean {
 export function isCoreStatusName(name: string): boolean {
 	return CORE_STATUS_NAMES.includes(name.trim().toLowerCase());
 }
+
+/** How one status's checkbox is drawn, so every box in Lam looks like Obsidian's. */
+export interface CheckboxLook {
+	/** The theme's accent-filled box with its native tick: the done type alone. */
+	checked: boolean;
+	/** The status's own character drawn inside an unchecked box. */
+	symbolShown: boolean;
+}
+
+export function checkboxLook(type: TaskStatusType): CheckboxLook {
+	if (type === "DONE") return { checked: true, symbolShown: false };
+	// A todo is an empty box; every other type writes its symbol into one.
+	if (type === "TODO") return { checked: false, symbolShown: false };
+	return { checked: false, symbolShown: true };
+}
+
+/** The symbol a tap on a projected occurrence writes: the tasks done symbol,
+ *  `x` unless the user's status table names another DONE status first. */
+export function doneSymbol(statuses: readonly TaskStatus[]): string {
+	const exact = statuses.find((status) => status.type === "DONE" && status.symbol.toLowerCase() === "x");
+	if (exact) return exact.symbol;
+	const any = statuses.find((status) => status.type === "DONE");
+	return any ? any.symbol : "x";
+}
+
+/** The symbol written when a day is cancelled: the table's own, else Tasks' `-`. */
+export function cancelledSymbol(statuses: readonly TaskStatus[]): string {
+	const any = statuses.find((status) => status.type === "CANCELLED");
+	return any ? any.symbol : "-";
+}

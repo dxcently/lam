@@ -482,16 +482,26 @@
 	color: var(--text-error);
 }
 
+/* A month cell's chip is small, so its box is the same native checkbox drawn
+   at chip size rather than a Lam-drawn square. */
 .lam-box {
+	--checkbox-size: 9px;
+	position: relative;
+	display: flex;
 	flex: 0 0 auto;
-	width: 7px;
-	height: 7px;
-	border: 1px solid var(--lam-cal-color, var(--text-muted));
-	border-radius: 0;
+	align-items: center;
+	justify-content: center;
+	width: 9px;
+	height: 9px;
 }
 
-.lam-box.is-done {
-	background: var(--text-muted);
+.lam-box .task-list-item-checkbox {
+	margin: 0;
+	pointer-events: none;
+}
+
+.lam-box .lam-task-mark {
+	font-size: 7px;
 }
 
 .lam-more {
@@ -756,51 +766,25 @@
 	height: var(--checkbox-size, 16px);
 }
 
-.lam-row-marker .task-list-item-checkbox,
-.lam-row-marker .lam-check {
+/* The theme draws the box, the tick and the accent fill; Lam only places it. */
+.lam-row-marker .task-list-item-checkbox {
 	margin: 0;
 	cursor: pointer;
 }
 
-/* A projected 🔁 occurrence is not tickable, and its box says so. */
-.lam-row-marker.is-projected .task-list-item-checkbox {
-	cursor: default;
-	opacity: 0.5;
-}
-
-.lam-row-marker[data-task-type="IN_PROGRESS"] .task-list-item-checkbox,
-.lam-row-marker[data-task-type="CANCELLED"] .task-list-item-checkbox {
-	background-image: none;
-	background-color: transparent;
-}
-
-.lam-row-marker[data-task-type="IN_PROGRESS"]::after,
-.lam-row-marker[data-task-type="CANCELLED"]::after {
-	content: "";
+/* The one mark a non-done, non-todo status carries, centred in its own box:
+   `/`, `-`, `>` — the character the note's line has. */
+.lam-task-mark {
 	position: absolute;
 	inset: 0;
-	margin: auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	font-size: calc(var(--checkbox-size, 16px) * 0.72);
+	line-height: 1;
 	pointer-events: none;
-}
-
-.lam-row-marker[data-task-type="IN_PROGRESS"]::after {
-	width: calc(var(--checkbox-size, 16px) * 0.62);
-	height: calc(var(--checkbox-size, 16px) * 0.62);
-	border-radius: 2px;
-	background: linear-gradient(to right, var(--text-accent) 50%, transparent 50%);
-}
-
-/* Cancelled: a dash across the box, faint — something that will not happen. */
-.lam-row-marker[data-task-type="CANCELLED"]::after {
-	width: calc(var(--checkbox-size, 16px) * 0.6);
-	height: 2px;
-	border-radius: 1px;
-	background: var(--text-faint);
-}
-
-.lam-row-marker[data-task-type="DONE"] .task-list-item-checkbox:checked {
-	border-color: var(--color-green);
-	background-color: var(--color-green);
+	user-select: none;
 }
 
 .lam-row-time {
@@ -927,13 +911,24 @@
 	color: var(--color-red);
 }
 
-.lam-check {
+/* A popup or strip row's box: the theme's own checkbox in a box-sized wrapper,
+   which is what centres a status mark over it. */
+.lam-strip-check {
+	position: relative;
+	display: flex;
 	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: var(--checkbox-size, 16px);
+	height: var(--checkbox-size, 16px);
+}
+
+.lam-strip-check .task-list-item-checkbox {
 	margin: 0;
 	cursor: pointer;
 }
 
-.lam-check:disabled {
+.lam-strip-check .task-list-item-checkbox:disabled {
 	cursor: default;
 	opacity: 0.5;
 }

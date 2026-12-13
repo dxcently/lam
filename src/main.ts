@@ -351,8 +351,16 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		return taskSync.toggleTask(this, task);
 	}
 
+	async toggleTaskOn(task: VaultTask, day: string): Promise<void> {
+		return taskSync.toggleTaskOn(this, task, day);
+	}
+
 	async setTaskStatus(task: VaultTask, symbol: string): Promise<void> {
 		return taskSync.setTaskStatus(this, task, symbol);
+	}
+
+	async setTaskStatusOn(task: VaultTask, day: string, symbol: string): Promise<void> {
+		return taskSync.setTaskStatusOn(this, task, day, symbol);
 	}
 
 	async toggleEventDone(event: CalendarEvent): Promise<void> {

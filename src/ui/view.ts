@@ -39,6 +39,7 @@ import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
 import { isDone } from "../tasks";
+import { checkboxLook, isDoneType } from "../statuses";
 import { ownFilePath } from "../own";
 import type {
 	CalendarEvent,
@@ -46,6 +47,7 @@ import type {
 	LamData,
 	TaskInstance,
 	TaskStatus,
+	TaskStatusType,
 	TaskTime,
 	VaultTask,
 } from "../types";
@@ -77,11 +79,16 @@ export interface LamHost {
 	/** `last synced HH:MM`, or "" before the first successful server fetch. */
 	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
+	/** Tick one day of a task — a repeating task's projected occurrence writes a
+	 *  finished copy for that day; its own occurrence toggles the line. */
+	toggleTaskOn(task: VaultTask, day: string): Promise<void>;
 	eventState(event: CalendarEvent): EventState;
 	isEventDone(event: CalendarEvent): boolean;
 	toggleEventDone(event: CalendarEvent): Promise<void>;
 	taskStatuses(): TaskStatus[];
 	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
+	/** Set the status of one day; `""` (open) removes that day's finished copy. */
+	setTaskStatusOn(task: VaultTask, day: string, symbol: string): Promise<void>;
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
@@ -565,6 +572,25 @@ function sameStatusSymbol(a: string, b: string): boolean {
 	return a === b || a.toLowerCase() === b.toLowerCase();
 }
 
+/** The one mark a task's box carries: Obsidian's own checkbox, ticked for a done
+ *  status alone, and the status's character in the box for every other one. */
+export function taskCheckbox(
+	parent: HTMLElement,
+	statusSymbol: string,
+	statusType: TaskStatusType,
+): HTMLInputElement {
+	const look = checkboxLook(statusType);
+	const box = el(parent, "input", "task-list-item-checkbox");
+	box.type = "checkbox";
+	box.checked = look.checked;
+	box.dataset.task = statusSymbol;
+	if (look.symbolShown) {
+		const mark = el(parent, "span", "lam-task-mark", statusSymbol);
+		mark.setAttribute("aria-hidden", "true");
+	}
+	return box;
+}
+
 function watchMenuPress(target: HTMLElement, onOpen: (at: { x: number; y: number }) => void): () => boolean {
 	// A hold on a row is a gesture, not a selection: the row's text is not there
 	// to be selected, and a callout popping up over the menu would swallow it.
@@ -639,15 +665,44 @@ function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: numb
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
 }
 
+/** One day of a repeating task: it can only be finished, cancelled or left
+ *  open, because anything else would be a line Lam does not write for a day. */
+function openDayStatusMenu(
+	host: LamHost,
+	task: VaultTask,
+	day: string,
+	at: { x: number; y: number },
+): void {
+	const menu = new Menu();
+	menu.addItem((item) => item.setTitle(`${task.text} — ${day}`).setIsLabel(true));
+	menu.addSeparator();
+	for (const status of host.taskStatuses()) {
+		if (!isDoneType(status.type)) continue;
+		menu.addItem((item) =>
+			item
+				.setTitle(statusMenuTitle(status))
+				.onClick(() => void host.setTaskStatusOn(task, day, status.symbol)),
+		);
+	}
+	menu.addSeparator();
+	menu.addItem((item) =>
+		item.setTitle("Open").onClick(() => void host.setTaskStatusOn(task, day, "")),
+	);
+	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
+}
+
 /** A long press (or a right click) anywhere on a task's row opens its status
  *  menu; the caller asks `consume()` in its taps so the press fires only one. */
 export function watchTaskStatusMenu(
 	host: LamHost,
 	element: HTMLElement,
-	instance: { task: VaultTask; future?: boolean },
+	instance: { task: VaultTask; future?: boolean; date?: string },
 ): () => boolean {
 	return watchMenuPress(element, (at) => {
-		if (instance.future === true) return;
+		if (instance.future === true && instance.date) {
+			openDayStatusMenu(host, instance.task, instance.date, at);
+			return;
+		}
 		openStatusMenu(host, instance.task, at);
 	});
 }
@@ -661,37 +716,36 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	if (type === "DONE") classes.push("is-done");
 	if (type === "CANCELLED") classes.push("is-cancelled");
 	const row = el(parent, "div", classes.join(" "));
-	row.dataset.task = task.statusSymbol;
-	row.dataset.taskType = type;
 
 	// An untimed task's box and title are one run across the lead and title
 	// columns: the title starts a gap after the box, not at the time column.
 	const time = task.time;
 	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
 	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
-	marker.dataset.task = task.statusSymbol;
-	marker.dataset.taskType = type;
-	if (instance.future) marker.addClass("is-projected");
 	if (time) rowTime(lead, taskTimeText(time));
 
-	const box = el(marker, "input", "task-list-item-checkbox");
-	box.type = "checkbox";
-	box.dataset.task = task.statusSymbol;
-	box.checked = type !== "TODO";
-	box.disabled = instance.future;
-	box.setAttribute("aria-label", instance.future ? "Projected occurrence" : "Change task status");
-	if (instance.future) box.title = "Projected 🔁 occurrence — change the task on its own day";
+	const look = checkboxLook(type);
+	const box = taskCheckbox(marker, task.statusSymbol, type);
+	if (instance.future) {
+		box.setAttribute("aria-label", `Finish ${instance.date}`);
+		box.title = `Finish this day of the repeating task (${instance.date})`;
+	} else {
+		box.setAttribute("aria-label", "Change task status");
+	}
 
 	// The whole row takes the press, not just the box: a long hold anywhere on it
 	// is "change this task's status".
 	const consumePress = watchTaskStatusMenu(host, row, instance);
 	box.addEventListener("click", (evt) => {
+		// Obsidian's box is unchecked and checked from the note, never by the browser.
+		evt.preventDefault();
 		evt.stopPropagation();
-		if (instance.future) return;
+		box.checked = look.checked;
 		// The click that ends a long press already opened the menu.
 		if (consumePress()) return;
 		box.disabled = true;
-		void host.toggleTask(task);
+		if (instance.future) void host.toggleTaskOn(task, instance.date);
+		else void host.toggleTask(task);
 	});
 
 	// The title is the second column's cell; an untimed task's box shares it.
@@ -939,15 +993,15 @@ export function renderDayChips(
 		chip.toggleClass("is-done", host.isEventDone(event));
 		shown++;
 	}
-	const color = tasksColor(host.settings.calendars);
 	for (const instance of slice.tasks) {
 		if (shown >= max) break;
 		const chip = clickable(parent, "div", "lam-chip lam-chip-task", (evt) => {
 			evt.stopPropagation();
 			void host.openTask(instance.task);
 		});
-		chip.style.setProperty("--lam-cal-color", color);
-		el(chip, "span", "lam-box").toggleClass("is-done", isDone(instance.task));
+		const box = el(chip, "span", "lam-box");
+		// A chip is a shortcut to the note, so its box is a picture of the status.
+		taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType).tabIndex = -1;
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
 		chip.toggleClass("is-overdue", instance.overdue);
