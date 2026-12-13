@@ -158,7 +158,7 @@ describe("eventLateLabel", () => {
 	});
 });
 
-describe("the popup's first row (0.6.20)", () => {
+describe("the popup's first row — date, time and length", () => {
 	/** A date-only deadline: the whole of 16 December 2026. */
 	const dateOnly = { allDay: true, start: "2026-12-16", end: "2026-12-16" };
 	/** The same day, due at 23:59. */
@@ -186,17 +186,66 @@ describe("the popup's first row (0.6.20)", () => {
 		);
 	});
 
-	it("keeps `When` for a non-deadline all-day event", () => {
-		expect(eventDueRow(event(dateOnly), calendars(), OPEN_EVENT_STATE)).toEqual({
-			label: "When",
-			value: "all day",
-		});
-		expect(
-			eventDueRow(event({ allDay: true, start: "2026-12-16", end: "2026-12-18" }), calendars(), OPEN_EVENT_STATE),
-		).toEqual({ label: "When", value: "2026-12-16 → 2026-12-18" });
+	it("shows a timed event's date, its range and how long it lasts", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T14:00", end: "2026-12-14T15:30" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec, 14:00–15:30 · 1 h 30 min" });
 	});
 
-	it("keeps `When` and the time range for a non-deadline timed event", () => {
-		expect(eventDueRow(event(), calendars(), OPEN_EVENT_STATE)).toEqual({ label: "When", value: "09:00–10:00" });
+	it("names both days for a range across midnight", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T22:00", end: "2026-12-15T01:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec 22:00 – Tue 15 Dec 01:00 · 3 h" });
+	});
+
+	it("is the date and the start alone for an event with no end", () => {
+		const row = eventDueRow(
+			event({ start: "2026-12-14T16:00", end: "2026-12-14T16:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 Dec, 16:00" });
+	});
+
+	it("says `all day` for a single all-day event", () => {
+		expect(eventDueRow(event(dateOnly), calendars(), OPEN_EVENT_STATE)).toEqual({
+			label: "When",
+			value: "Wed 16 Dec · all day",
+		});
+	});
+
+	it("counts the days of a multi-day all-day event", () => {
+		const row = eventDueRow(
+			event({ allDay: true, start: "2026-12-14", end: "2026-12-16" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(row).toEqual({ label: "When", value: "Mon 14 – Wed 16 Dec · 3 days" });
+	});
+
+	it("formats a short length in minutes and a whole one in hours", () => {
+		const minute = eventDueRow(
+			event({ start: "2026-12-14T09:00", end: "2026-12-14T09:45" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(minute.value).toBe("Mon 14 Dec, 09:00–09:45 · 45 min");
+		const hours = eventDueRow(
+			event({ start: "2026-12-14T09:00", end: "2026-12-14T11:00" }),
+			calendars(),
+			OPEN_EVENT_STATE,
+		);
+		expect(hours.value).toBe("Mon 14 Dec, 09:00–11:00 · 2 h");
+	});
+
+	it("keeps a passed event's own row — the state is on the line under the title", () => {
+		const row = eventDueRow(event(), calendars(), OPEN_EVENT_STATE);
+		expect(row.label).toBe("When");
 	});
 });
