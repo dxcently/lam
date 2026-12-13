@@ -7,7 +7,9 @@
  *
  *   - Month is ONE month at a time: `‹` `›` and a horizontal swipe change it,
  *     wide cells list up to three events with `+N more`, narrow cells show dots
- *     for events and rings for tasks under the day number.
+ *     for events and rings for tasks under the day number. With "Show week
+ *     numbers" on, a narrow leading column carries each row's week number
+ *     (0.6.14).
  *   - Year is every month of the year at once as a small grid (4 columns wide,
  *     3 narrow); tapping a day opens that day.
  *   - Week and Day are the same 24-hour time grid, one column per day, with the
@@ -75,6 +77,7 @@ import {
 	monthLabel,
 	pad2,
 	todayYmd,
+	weekNumber,
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
@@ -527,6 +530,7 @@ export class LamPanelView extends LamViewBase {
 		const { header, start, actions } = headerRow(root);
 		iconButton(start, "chevron-left", "Previous", () => this.step(-1));
 		const range = clickable(start, "span", "lam-range", () => this.goToDate(), this.rangeLabel());
+		this.rangeNotes(range);
 		range.setAttribute("aria-label", "Go to date");
 		range.title = "Go to date";
 		iconButton(start, "chevron-right", "Next", () => this.step(1));
@@ -607,6 +611,19 @@ export class LamPanelView extends LamViewBase {
 			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
 		}
 		return { day, allDay: true };
+	}
+
+	/**
+	 * The faint notes the range label carries (0.6.14), after what it says: the
+	 * week number in Week ("· W50") and the day of the year in Day ("· day 347"),
+	 * both only while their setting is on. They are spans, not part of the label's
+	 * text, so they can be `--text-faint`.
+	 */
+	private rangeNotes(range: HTMLElement): void {
+		const { showWeekNumbers, weekStart } = this.host.settings;
+		if (this.mode === "week" && showWeekNumbers) {
+			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
+		}
 	}
 
 	private rangeLabel(): string {
@@ -730,6 +747,8 @@ export class LamPanelView extends LamViewBase {
 		const month = monthKey(this.focus);
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
+		const weekStart = this.host.settings.weekStart;
+		const weekColumn = this.host.settings.showWeekNumbers;
 
 		// Narrow: the grid and the day's agenda are ONE scroll box under the header
 		// (`lam-month-scroll`, 0.6.7), so a pane shortened by the on-screen keyboard
@@ -737,9 +756,13 @@ export class LamPanelView extends LamViewBase {
 		// both are the body's own children, as before.
 		const box = this.narrow ? el(body, "div", "lam-month-scroll") : body;
 
-		const wrap = el(box, "div", "lam-month");
+		const wrap = el(box, "div", weekColumn ? "lam-month lam-has-weeks" : "lam-month");
 		const weekdays = el(wrap, "div", "lam-weekday-row");
-		for (const label of weekdayHeaders(this.host.settings.weekStart)) {
+		// With week numbers on, the leading column gets a one-letter heading so the
+		// numbers under it are read as weeks — and no week number in the Year grid,
+		// which is far too dense for a ninth column (0.6.14).
+		if (weekColumn) el(weekdays, "div", "lam-weekday lam-week-head", "W");
+		for (const label of weekdayHeaders(weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
@@ -748,9 +771,13 @@ export class LamPanelView extends LamViewBase {
 		// cell-widths tall and the day's agenda follows them — never rows bent to the
 		// pane's height. Wide: the grid fills the pane as before.
 		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
-		for (const day of monthGrid(month, this.host.settings.weekStart)) {
+		const days = monthGrid(month, weekStart);
+		days.forEach((day, index) => {
+			// One cell per week, opening its row: the number is the row's, so only the
+			// first day of each week draws it.
+			if (weekColumn && index % 7 === 0) el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
 			this.renderMonthCell(grid, day, month, events, tasks);
-		}
+		});
 
 		const detail = el(box, "div", "lam-day-detail");
 		this.detailEl = detail;
@@ -829,7 +856,7 @@ export class LamPanelView extends LamViewBase {
 		const detail = this.detailEl;
 		if (!detail) return;
 		detail.empty();
-		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true);
+		renderDayRows(this.host, detail, this.focus, this.eventIndex(), this.taskIndex(), true, undefined, false, true);
 	}
 
 	/** A horizontal swipe steps the view, exactly like the header arrows. */
@@ -1435,11 +1462,17 @@ export class LamPanelView extends LamViewBase {
 		const skip =
 			this.focus === todayYmd() ? renderHighPrioritySection(this.host, list, this.search.query) : undefined;
 
+		let shownWeek = -1;
 		for (const day of days) {
 			const group = el(list, "div", "lam-agenda-day");
 			group.toggleClass("is-today", day === todayYmd());
+			// The week number goes on the FIRST day of a week this list shows, never on
+			// all seven (0.6.14) — a skipped empty week still starts a new one.
+			const week = weekNumber(day, this.host.settings.weekStart);
+			const firstShownWeek = week !== shownWeek;
+			shownWeek = week;
 			// Each day after today also says how far off it is ("· in 3 d.", 0.6.9).
-			renderDayRows(this.host, group, day, events, tasks, true, skip, true);
+			renderDayRows(this.host, group, day, events, tasks, true, skip, true, firstShownWeek);
 		}
 	}
 

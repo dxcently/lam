@@ -477,6 +477,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			weekStart: readWeekStart(stored.weekStart, stored.weekStartsMonday),
 			markerStyle: stored.markerStyle === "squares" ? "squares" : "dots",
 			hourHeight: clampHourHeight(stored.hourHeight),
+			showWeekNumbers: stored.showWeekNumbers === true,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
 			deadlineWarningDays: readWarningDays(stored.deadlineWarningDays),

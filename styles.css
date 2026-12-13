@@ -353,6 +353,57 @@
 	min-height: var(--lam-cell-h);
 }
 
+/* ---------------- week numbers (0.6.14) ---------------- */
+
+/* "Show week numbers": a narrow leading column, one number per row — the week
+   of the row it opens. It widens the month grid and its weekday header to eight
+   columns; the mini-month in the sidebar draws the same two boxes, so the class
+   goes on whichever box holds them (`.lam-month` there, `.lam-sidebar-month`
+   here) and BOTH grids follow it. The Year grid takes no column at all. */
+.lam-has-weeks .lam-weekday-row,
+.lam-has-weeks .lam-month-grid {
+	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
+}
+
+/* The column's own heading: one letter, faint, so the numbers under it are read
+   as weeks and not as another day. */
+.lam-week-head {
+	color: var(--text-faint);
+}
+
+/* A week number: faint, a step smaller, tabular, and not a target — nothing in
+   the grid treats a tap on it as anything. It carries the same hairlines as the
+   cells beside it, so the grid still reads as one table. */
+.lam-week-num {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	min-width: 0;
+	padding: var(--size-4-1) 0;
+	overflow: hidden;
+	border-right: 1px solid var(--background-modifier-border);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+	pointer-events: none;
+}
+
+/* In the sidebar mini-month the cells are hairlines UNDER each week only, with
+   no vertical rules: the week number follows them (and the last row ends on
+   nothing, like the cells beside it). */
+.lam-sidebar-month .lam-week-num {
+	align-items: center;
+	padding: var(--size-2-1);
+	border-right: 0;
+}
+
+.lam-has-weeks .lam-compact-grid .lam-compact-cell:nth-last-child(-n + 8),
+.lam-has-weeks .lam-compact-grid .lam-week-num:nth-last-child(-n + 8) {
+	border-bottom: 0;
+}
+
 /* What is under the header on a narrow pane in Month mode: the month grid AND
    the selected day's agenda in ONE scroll box (0.6.7). Nothing inside it is
    sized from the pane's height, so a short pane — an on-screen keyboard over the
@@ -720,6 +771,13 @@
 .lam-heading-away.is-near {
 	color: var(--color-orange);
 	font-weight: var(--font-semibold);
+}
+
+/* The faint notes a day heading or a header label carries (0.6.14): "· W50" and
+   "· day 347". One class for both surfaces, so the two read the same. */
+.lam-heading-note {
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
 }
 
 /*

@@ -96,6 +96,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	markerStyle: "dots",
 	/** 0.6.14: the Week/Day hour row, 44px until a pinch or Ctrl/⌘ + wheel. */
 	hourHeight: HOUR_HEIGHT_DEFAULT,
+	/** 0.6.14: off until asked for — the grids stay as clean as they were. */
+	showWeekNumbers: false,
 	showDone: false,
 	overdueOnToday: true,
 	deadlineWarningDays: 3,
@@ -1185,6 +1187,25 @@ export class LamSettingTab extends PluginSettingTab {
 						this.plugin.renderViews();
 					});
 				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Show week numbers")
+				.setDesc(
+					"A narrow leading column in Month and the sidebar, each row's week " +
+						"number; the Week view's label and the first day heading of each week " +
+						"in a list say it too. ISO-8601 numbers when the week starts on " +
+						"Monday, otherwise week 1 is the week containing 1 January. The Year " +
+						"grid is left alone.",
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(this.plugin.settings.showWeekNumbers).onChange(async (value) => {
+						this.plugin.settings.showWeekNumbers = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				),
 		);
 	}
 

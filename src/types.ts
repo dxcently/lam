@@ -157,6 +157,15 @@ export interface LamData {
 	 */
 	hourHeight: number;
 	/**
+	 * "Show week numbers" (0.6.14), off by default. On: Month and the sidebar
+	 * mini-month grow a narrow leading column holding each row's week number; the
+	 * Week view's header label appends " · W50"; day headings in the lists append
+	 * it for the first day of each week they show. The Year mini-months never get
+	 * the column — too dense. ISO-8601 numbering when the week starts on Monday,
+	 * otherwise week 1 is the week containing 1 January (`weekNumber`).
+	 */
+	showWeekNumbers: boolean;
+	/**
 	 * "Show done items" (renamed in 0.6.13 — the key is unchanged): done tasks and
 	 * done events in the LISTS. The grids still draw a done event, faded.
 	 */
