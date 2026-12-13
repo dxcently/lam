@@ -1774,24 +1774,8 @@
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
 .lam-modal {
-	max-height: 70vh;
-	overflow-y: auto;
+	/* No height of its own: `fitModal` sizes the card from JS, and the card scrolls. */
 	user-select: text;
-}
-
-body.is-mobile .modal-container.lam-modal-shell > .modal.lam-modal-shell,
-body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell {
-	height: auto;
-	min-height: 0;
-	max-height: 85vh;
-	padding-bottom: var(--size-4-4, 16px);
-}
-
-body.is-mobile .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal-content,
-body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal-content {
-	flex: 0 1 auto;
-	height: auto;
-	min-height: 0;
 }
 
 .lam-modal-titlebar {

@@ -7,6 +7,7 @@ import { eventNoteFrontmatter } from "../eventNote";
 import { OWN_KEY } from "../sources";
 import type { CalendarEvent } from "../types";
 import { confirmDeleteEvent, lamModalShell } from "./view";
+import { fitModal } from "./modalFit";
 
 export type FormTarget =
 	| { kind: "own"; path: string }
@@ -104,6 +105,12 @@ export class EventFormModal extends Modal {
 	}
 
 	onOpen(): void {
+		this.renderContent();
+		// After the fields: the card is sized from JS, not from a stylesheet rule.
+		fitModal(this);
+	}
+
+	private renderContent(): void {
 		const { contentEl, titleEl } = this;
 		titleEl.setText(this.target === null ? "New event" : "Edit event");
 		contentEl.addClass("lam-form");

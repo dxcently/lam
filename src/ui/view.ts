@@ -32,6 +32,7 @@ import {
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
+import { fitModal } from "./modalFit";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
@@ -1004,10 +1005,13 @@ class EventModal extends Modal {
 
 		const editable = canEditEvent(this.host, this.event);
 		if (!editable) el(contentEl, "div", "lam-modal-hint", "Read-only");
-		if (cancelled && !editable) return;
-		const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
-		if (editable) this.renderActions(buttons, cancelled);
-		else this.renderDoneAction(buttons);
+		if (!(cancelled && !editable)) {
+			const buttons = el(contentEl, "div", "modal-button-container lam-modal-buttons");
+			if (editable) this.renderActions(buttons, cancelled);
+			else this.renderDoneAction(buttons);
+		}
+		// After the content: the card is sized from JS, not from a stylesheet rule.
+		fitModal(this);
 	}
 
 	private renderTitleBar(): void {
