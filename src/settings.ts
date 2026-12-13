@@ -759,9 +759,15 @@ export class LamSettingTab extends PluginSettingTab {
 			setting
 				.setName("Excluded folders")
 				.setDesc("One folder per line. Tasks in these folders are ignored.")
+				// A stacked row: the name and its description above, the textarea full
+				// width underneath, like the other multi-line controls in settings.
+				// Added to this one setting with `setClass`, so `.setting-item` itself
+				// is untouched everywhere else.
+				.setClass("lam-setting-wide")
 				.addTextArea((area) => {
 					area.setPlaceholder("templates\narchive/old");
 					area.setValue(this.plugin.settings.excludedFolders.join("\n"));
+					// About four lines, and the user can drag it taller.
 					area.inputEl.rows = 4;
 					area.onChange(async (value) => {
 						this.plugin.settings.excludedFolders = value

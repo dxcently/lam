@@ -13,6 +13,9 @@
 .lam-root {
 	--lam-hour-h: 44px;
 	--lam-gutter-w: 2.75rem;
+	/* The compact (phone) week's hour gutter: one fixed width for all three grid
+	   rows, ~40px so seven day columns still have room for a title. */
+	--lam-cw-gutter: 40px;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
 	/* Bottom clearance under the last visible row. Off mobile the pane's own
@@ -413,6 +416,9 @@
 .lam-mini-day:focus-visible,
 .lam-year-title:focus-visible,
 .lam-segment:focus-visible,
+.lam-cw-day:focus-visible,
+.lam-cw-strip-cell:focus-visible,
+.lam-cw-event:focus-visible,
 .lam-upcoming-day-label:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
@@ -854,6 +860,198 @@
 	background: var(--color-red);
 }
 
+/* ---------------- week / day on a narrow pane: the week that fits ---------------- */
+
+/* A phone's week: one fixed hour gutter and seven EQUAL day columns — the whole
+   week fits the width, so nothing scrolls sideways. The three rows (header,
+   all-day strip, hours) are grids sharing ONE column template, set on
+   `.lam-cw-inner` as `--lam-cw-cols`, which is why a weekday label sits exactly
+   over its column. Nothing here is filled either: the sticky header paints the
+   pane's own colour so the hours can scroll under it. */
+.lam-cw {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.lam-cw-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	/* Same rule as `.lam-scroll`: the pane clears the mobile toolbar, the scroll
+	   box only adds the inset under the last hour. */
+	padding-bottom: var(--size-4-4);
+}
+
+.lam-cw-inner {
+	--lam-cw-cols: repeat(7, minmax(0, 1fr));
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.lam-cw-head,
+.lam-cw-strip,
+.lam-cw-grid {
+	display: grid;
+	grid-template-columns: var(--lam-cw-gutter) var(--lam-cw-cols);
+}
+
+.lam-cw-head {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+
+.lam-cw-strip {
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+
+.lam-cw-corner,
+.lam-cw-strip-corner {
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+/* The day header: the weekday over its number. A surface, not a button — the
+   selected day is a 1px accent box, today the accent-bold number. */
+.lam-cw-day {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+	padding: var(--size-4-1) 0;
+	border-right: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.lam-cw-day:hover {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+}
+
+.lam-cw-day.is-selected {
+	border: 1px solid var(--interactive-accent);
+	box-shadow: none;
+}
+
+.lam-cw-wd {
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.lam-cw-dn {
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.lam-cw-day.is-today .lam-cw-dn {
+	color: var(--text-accent);
+	font-weight: var(--font-bold);
+}
+
+/* The all-day strip: up to three dots (events) and rings (tasks) per day, and
+   nothing else — see `renderDayMarks`. A day on its own gets the full strip. */
+.lam-cw-strip-cell {
+	min-height: 14px;
+	padding: var(--size-2-2) var(--size-4-1);
+	overflow: hidden;
+	border-right: 1px solid var(--background-modifier-border);
+	cursor: pointer;
+}
+
+.lam-cw-strip-cell.lam-strip-col {
+	max-height: 30vh;
+	overflow-y: auto;
+	cursor: default;
+}
+
+/* The hours: labels in the fixed gutter, one column per day. */
+.lam-cw-hours {
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-cw-hour {
+	height: var(--lam-hour-h);
+	padding-right: var(--size-4-1);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	transform: translateY(-6px);
+}
+
+.lam-cw-col {
+	position: relative;
+	min-width: 0;
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lam-cw-hourline {
+	height: var(--lam-hour-h);
+	border-bottom: 1px solid var(--background-modifier-border);
+	cursor: pointer;
+}
+
+.lam-cw-hourline:hover {
+	border-bottom-color: var(--interactive-accent);
+}
+
+/* A timed event in a compact column: a 2–3px calendar-colour bar, its title, and
+   that is all — a hairline box, no fill, so it reads over the hour lines. */
+.lam-cw-event {
+	position: absolute;
+	display: block;
+	min-width: 0;
+	min-height: 16px;
+	padding: 1px 3px;
+	overflow: hidden;
+	border: 1px solid var(--background-modifier-border);
+	border-left: 3px solid var(--interactive-accent);
+	border-radius: var(--radius-s);
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.2;
+	text-align: left;
+	cursor: pointer;
+}
+
+.lam-cw-event:hover {
+	border-color: var(--interactive-accent);
+	background: none;
+}
+
+.lam-cw-event-title {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* `+N`: how many overlapping events the column had no room for. A label, so a
+   tap falls through to the hour line underneath it. */
+.lam-cw-more {
+	position: absolute;
+	padding: 1px 2px;
+	overflow: hidden;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.2;
+	pointer-events: none;
+}
+
 /* ---------------- agenda ---------------- */
 
 .lam-agenda {
@@ -1226,6 +1424,97 @@
 	font-size: var(--font-ui-small);
 }
 
+/* Every row of the form stacks: the name (and its description) on a line of its
+   own, the control full width underneath, so the Title, the dates, Location, the
+   Notes textarea and the calendar all share the same left and right edges. The
+   class is added per setting with `Setting.setClass`, so no other settings pane
+   is affected. */
+.lam-form-field {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-1);
+}
+
+.lam-form-field .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lam-form-field .setting-item-control {
+	justify-content: flex-start;
+	width: 100%;
+	min-width: 0;
+}
+
+.lam-form-field .setting-item-control input[type="text"],
+.lam-form-field .setting-item-control input[type="date"],
+.lam-form-field .setting-item-control input[type="time"],
+.lam-form-field .setting-item-control textarea,
+.lam-form-field .setting-item-control select {
+	box-sizing: border-box;
+	min-width: 0;
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+}
+
+/* A text input, a textarea and a dropdown fill the row: the same left and right
+   edges as the Name above them, and as every other row. */
+.lam-form-field .setting-item-control input[type="text"],
+.lam-form-field .setting-item-control textarea,
+.lam-form-field .setting-item-control select {
+	flex: 1 1 auto;
+	width: 100%;
+}
+
+/* A native date or time picker is only as tall as its own UA styling, and the
+   two do not agree with each other or with a text input. Give both the same box:
+   height, hairline border, radius, theme field background and font. */
+.lam-form-field .setting-item-control input[type="date"],
+.lam-form-field .setting-item-control input[type="time"] {
+	height: var(--input-height, 32px);
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	line-height: 1;
+}
+
+/* Chromium draws a date's and a time's insides at its own sizes; drop the extra
+   padding so the values sit the same distance from the edge in both. */
+.lam-form-field .setting-item-control input[type="date"]::-webkit-datetime-edit,
+.lam-form-field .setting-item-control input[type="time"]::-webkit-datetime-edit {
+	padding: 0;
+}
+
+.lam-form-field .setting-item-control input[type="date"]::-webkit-calendar-picker-indicator,
+.lam-form-field .setting-item-control input[type="time"]::-webkit-calendar-picker-indicator {
+	margin: 0;
+	padding: 0;
+}
+
+/* Start and End stay ONE row each: the date grows, the time keeps ~40%. */
+.lam-form-field .setting-item-control input[type="date"] {
+	flex: 1 1 auto;
+	width: auto;
+}
+
+.lam-form-field .setting-item-control input[type="time"] {
+	flex: 0 0 40%;
+	width: 40%;
+}
+
+/* Notes: full width, about five lines tall, and draggable taller. The radius is
+   an input's, not a pill. */
+.lam-form-field .setting-item-control textarea {
+	min-height: calc(5 * 1.4em);
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	line-height: 1.4;
+	resize: vertical;
+}
+
 .lam-form-notes {
 	display: flex;
 	flex-direction: column;
@@ -1346,6 +1635,47 @@
 
 .lam-block-title {
 	color: var(--text-muted);
+}
+
+/* ---------------- settings: a full-width control in a stacked row ---------------- */
+
+/*
+ * One settings row whose control belongs UNDER its name and description rather
+ * than beside them — the multi-line textarea in Tasks → Excluded folders. It is
+ * added to that one setting with `Setting.setClass` (the same class Obsidian's
+ * own stacked rows carry), so `.setting-item` keeps its normal layout everywhere
+ * else: no other pane changes.
+ */
+.lam-setting-wide {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-1);
+}
+
+.lam-setting-wide .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lam-setting-wide .setting-item-control {
+	justify-content: flex-start;
+	width: 100%;
+	min-width: 0;
+}
+
+/* The textarea fills the row, four lines tall, and can be dragged taller. Its
+   radius is the input radius, so it reads as one more control on the page. */
+.lam-setting-wide .setting-item-control textarea {
+	flex: 1 1 auto;
+	box-sizing: border-box;
+	width: 100%;
+	min-height: calc(4 * 1.4em);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+	resize: vertical;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */

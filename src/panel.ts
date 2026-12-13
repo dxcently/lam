@@ -18,7 +18,14 @@
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
  * by device detection, so a narrow panel behaves like a phone: month cells are
  * square (height from the cell's width), a day's agenda takes the height left
- * below the grid and scrolls on its own.
+ * below the grid and scrolls on its own. Since 0.6.2 Week and Day have a narrow
+ * shape of their own (`renderCompactGrid`): a fixed ~40px hour gutter and seven
+ * EQUAL day columns that fit the width — no sideways scrolling — with one column
+ * template shared by the sticky day header, the all-day strip and the hours, so
+ * the weekday labels always sit over their columns. Blocks are a calendar-colour
+ * bar and a title; a cluster of more than two overlapping events keeps two and
+ * shows `+N`. Tapping a day header or the strip opens that day; Day view on a
+ * narrow pane is the same grid with one column and the full strip.
  *
  * The header is ours, not a native `nav-header` (Obsidian moves one of those
  * into the mobile navbar): arrows and the range on the left, the view switcher
@@ -90,6 +97,12 @@ const MODES: { mode: ViewMode; label: string }[] = [
 
 /** How many titles a wide month cell lists before `+N more`. */
 const MONTH_CHIPS = 3;
+
+/**
+ * How many overlapping events a compact week column shows side by side; the rest
+ * become a small `+N`. A narrow Day has the width for all of them.
+ */
+const COMPACT_COLUMNS = 2;
 
 /** A horizontal drag shorter than this does not count as a swipe. */
 const SWIPE_MIN = 40;
@@ -280,10 +293,12 @@ export class LamPanelView extends LamViewBase {
 				this.renderMonth(body);
 				break;
 			case "week":
-				this.renderTimeGrid(body, this.weekDays(this.anchor));
+				if (this.narrow) this.renderCompactGrid(body, this.weekDays(this.anchor));
+				else this.renderTimeGrid(body, this.weekDays(this.anchor));
 				break;
 			case "day":
-				this.renderTimeGrid(body, [this.anchor]);
+				if (this.narrow) this.renderCompactGrid(body, [this.anchor]);
+				else this.renderTimeGrid(body, [this.anchor]);
 				break;
 			case "agenda":
 				this.renderAgenda(body);
@@ -777,6 +792,163 @@ export class LamPanelView extends LamViewBase {
 		const time = el(block, "span", "lam-segment-time", formatTime(segment.event.start));
 		if (segment.continuesBefore) time.setText("↦");
 		el(block, "span", "lam-segment-title", segment.event.title);
+	}
+
+	/* ---------------- week / day on a narrow pane: the whole week fits ---------------- */
+
+	/**
+	 * The compact time grid a narrow pane gets — a phone calendar's week.
+	 *
+	 * One fixed hour gutter and as many EQUAL day columns as are on screen (7 for
+	 * a week, 1 for a day), drawn as three CSS grids that share one column
+	 * template — the day header, the all-day strip and the hours. Because they
+	 * share it, a weekday label always sits exactly over its column, and the whole
+	 * week fits the width: nothing scrolls sideways.
+	 *
+	 * The header is the only sticky row. Under it the strip carries at most three
+	 * marks per day (event dots, task rings) and nothing else; tapping either the
+	 * header cell or the strip opens that day. The hours then scroll under them,
+	 * opened at the current hour (or 08:00 when today is not on screen).
+	 */
+	private renderCompactGrid(body: HTMLElement, days: string[]): void {
+		const events = this.eventIndex();
+		const tasks = this.taskIndex();
+		const single = days.length === 1;
+
+		const wrap = el(body, "div", "lam-cw");
+		const scroll = el(wrap, "div", "lam-cw-scroll");
+		const inner = el(scroll, "div", "lam-cw-inner");
+		// The one template all three rows share (styles.css reads it).
+		inner.style.setProperty("--lam-cw-cols", `repeat(${days.length}, minmax(0, 1fr))`);
+
+		// Row 1: weekday + day number, sticky above the scrolling hours.
+		const head = el(inner, "div", "lam-cw-head");
+		el(head, "div", "lam-cw-corner").setAttribute("aria-hidden", "true");
+		for (const day of days) {
+			const cell = clickable(head, "div", "lam-cw-day", () => this.openDay(day));
+			cell.toggleClass("is-today", day === todayYmd());
+			cell.toggleClass("is-selected", day === this.anchor);
+			cell.title = longDayLabel(day);
+			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
+			el(cell, "span", "lam-cw-wd", dayLabel(day).slice(0, 3));
+			el(cell, "span", "lam-cw-dn", String(Number(day.slice(8, 10))));
+		}
+
+		// Row 2: the all-day strip, in the same columns.
+		const strip = el(inner, "div", "lam-cw-strip");
+		el(strip, "div", "lam-cw-strip-corner").setAttribute("aria-hidden", "true");
+		for (const day of days) {
+			// A day on its own has the width for the full strip — chips, and tasks
+			// with their tick boxes — so nothing Day view could do is lost here.
+			if (single) {
+				this.renderStrip(el(strip, "div", "lam-cw-strip-cell lam-strip-col"), day, events, tasks);
+				continue;
+			}
+			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
+			cell.title = `${longDayLabel(day)} — open the day`;
+			const slice = daySlice(day, events, tasks);
+			renderDayMarks(cell, slice.allDay, slice.tasks);
+		}
+
+		// Row 3: the hours, one gutter of labels beside one column per day.
+		const grid = el(inner, "div", "lam-cw-grid");
+		const gutter = el(grid, "div", "lam-cw-hours");
+		for (let hour = 0; hour < 24; hour++) el(gutter, "div", "lam-cw-hour", `${pad2(hour)}:00`);
+		for (const day of days) {
+			const column = el(grid, "div", "lam-cw-col");
+			column.toggleClass("is-today", day === todayYmd());
+			for (let hour = 0; hour < 24; hour++) {
+				// The same "new event here" target as the wide grid: an empty hour is
+				// a plain div, so 24 of them add no tab stops and carry no theme skin.
+				const line = el(column, "div", "lam-cw-hourline");
+				line.addEventListener("click", () =>
+					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
+				);
+			}
+			this.renderCompactDay(column, day, events, tasks, single);
+			if (day === todayYmd()) this.renderNowLine(column);
+		}
+
+		// Open on the current hour — or on 08:00 when today is not on screen.
+		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		window.requestAnimationFrame(() => {
+			if (!scroll.isConnected) return;
+			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+			scroll.scrollTop = Math.max(0, top + focus * HOUR_HEIGHT - head.offsetHeight);
+		});
+	}
+
+	/**
+	 * One day's timed events inside a compact column: side by side when they
+	 * overlap — at most two of them in a week, where the width is not there, with
+	 * a small `+N` beside them for the rest; a day on its own shows them all.
+	 */
+	private renderCompactDay(
+		column: HTMLElement,
+		day: string,
+		events: EventIndex,
+		tasks: Map<string, TaskInstance[]>,
+		single: boolean,
+	): void {
+		const placed = layoutDay(daySlice(day, events, tasks).timed, day);
+		if (placed.length === 0) return;
+
+		const clusters = new Map<number, PlacedSegment[]>();
+		for (const segment of placed) {
+			const bucket = clusters.get(segment.cluster);
+			if (bucket) bucket.push(segment);
+			else clusters.set(segment.cluster, [segment]);
+		}
+
+		for (const members of clusters.values()) {
+			const visible = single ? members.length : Math.min(members.length, COMPACT_COLUMNS);
+			const hidden = members.length - visible;
+			// The `+N` takes a slot of its own beside the visible blocks.
+			const slots = visible + (hidden > 0 ? 1 : 0);
+			for (const segment of members) {
+				if (segment.column < visible) this.renderCompactBlock(column, segment, segment.column, slots);
+			}
+			if (hidden > 0) this.renderCompactMore(column, members, visible, slots);
+		}
+	}
+
+	/** One timed event: a calendar-colour bar, its title, nothing else. */
+	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+		const top = (segment.start / 60) * HOUR_HEIGHT;
+		const height = Math.max(16, ((segment.end - segment.start) / 60) * HOUR_HEIGHT);
+		const block = clickable(column, "div", "lam-cw-event", (evt) => {
+			evt.stopPropagation();
+			showEventModal(this.host, segment.event);
+		});
+		block.style.top = `${top}px`;
+		block.style.height = `${height}px`;
+		block.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
+		block.style.width = `calc(${100 / slots}% - 2px)`;
+		block.style.borderLeftColor = segment.event.color;
+		const time = formatTime(segment.event.start);
+		block.title = time === "" ? segment.event.title : `${time} ${segment.event.title}`;
+		el(block, "span", "lam-cw-event-title", segment.event.title);
+	}
+
+	/**
+	 * `+N` beside the two blocks a narrow week column has room for: the count of
+	 * the events in that cluster that had to be left out. A label, not a control —
+	 * the day header is how you get to the day they are all on.
+	 */
+	private renderCompactMore(
+		column: HTMLElement,
+		members: PlacedSegment[],
+		slot: number,
+		slots: number,
+	): void {
+		const start = members.reduce((min, item) => Math.min(min, item.start), members[0].start);
+		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
+		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
+		more.style.top = `${(start / 60) * HOUR_HEIGHT}px`;
+		more.style.height = `${Math.max(16, ((end - start) / 60) * HOUR_HEIGHT)}px`;
+		more.style.left = `calc(${(slot * 100) / slots}% + 1px)`;
+		more.style.width = `calc(${100 / slots}% - 2px)`;
+		more.setAttribute("aria-hidden", "true");
 	}
 
 	/** The red "now" line, on today's column only. */

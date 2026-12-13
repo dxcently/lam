@@ -180,32 +180,39 @@ export class EventFormModal extends Modal {
 
 	/* ---------------- fields ---------------- */
 
+	/**
+	 * One row of the form: the name (and any description) on a line of its own,
+	 * the control full width underneath it — the same left and right edges as
+	 * every other row, whatever kind of control it is. The class is per setting
+	 * (`Setting.setClass`), so nothing about `.setting-item` elsewhere moves.
+	 */
+	private field(parent: HTMLElement, name: string, desc?: string): Setting {
+		const setting = new Setting(parent).setName(name).setClass("lam-form-field");
+		if (desc !== undefined) setting.setDesc(desc);
+		return setting;
+	}
+
 	private renderFields(parent: HTMLElement): void {
 		this.renderCalendarField(parent);
 
-		new Setting(parent)
-			.setName("Title")
-			.addText((text) => {
-				this.titleInput = text.inputEl;
-				text.setPlaceholder("Event title")
-					.setValue(this.draft.title)
-					.onChange((value) => {
-						this.draft.title = value;
-					});
-			});
+		this.field(parent, "Title").addText((text) => {
+			this.titleInput = text.inputEl;
+			text.setPlaceholder("Event title")
+				.setValue(this.draft.title)
+				.onChange((value) => {
+					this.draft.title = value;
+				});
+		});
 
-		new Setting(parent)
-			.setName("All day")
-			.setDesc("No times — the whole day, or several.")
-			.addToggle((toggle) =>
-				toggle.setValue(this.draft.allDay).onChange((value) => this.setAllDay(value)),
-			);
+		this.field(parent, "All day", "No times — the whole day, or several.").addToggle((toggle) =>
+			toggle.setValue(this.draft.allDay).onChange((value) => this.setAllDay(value)),
+		);
 
 		// A draft's start/end are a date, optionally followed by `T HH:mm`.
 		const start = this.draft.start.slice(0, 10);
 		const end = this.draft.end.slice(0, 10);
 
-		new Setting(parent).setName("Start").addText((text) => {
+		this.field(parent, "Start").addText((text) => {
 			this.startDate = text.inputEl;
 			text.inputEl.type = "date";
 			text.setValue(isValidYmd(start) ? start : todayYmd()).onChange(() => {
@@ -219,7 +226,7 @@ export class EventFormModal extends Modal {
 			});
 		});
 
-		new Setting(parent).setName("End").addText((text) => {
+		this.field(parent, "End").addText((text) => {
 			this.endDate = text.inputEl;
 			text.inputEl.type = "date";
 			text.setValue(isValidYmd(end) ? end : start).onChange(() => {
@@ -233,19 +240,17 @@ export class EventFormModal extends Modal {
 			});
 		});
 
-		new Setting(parent).setName("Location").addText((text) => {
+		this.field(parent, "Location").addText((text) => {
 			this.locationInput = text.inputEl;
 			text.setPlaceholder("Optional").setValue(this.draft.location);
 		});
 
-		new Setting(parent)
-			.setName("Notes")
-			.setDesc("Free text, written as the event's description.")
-			.addTextArea((area) => {
-				this.descriptionInput = area.inputEl;
-				area.setPlaceholder("Optional").setValue(this.draft.description);
-				area.inputEl.rows = 3;
-			});
+		this.field(parent, "Notes", "Free text, written as the event's description.").addTextArea((area) => {
+			this.descriptionInput = area.inputEl;
+			area.setPlaceholder("Optional").setValue(this.draft.description);
+			// About five lines, and the user can drag it taller.
+			area.inputEl.rows = 5;
+		});
 
 		this.setAllDay(this.draft.allDay);
 	}
@@ -256,7 +261,7 @@ export class EventFormModal extends Modal {
 	 * calendars is not in this version.
 	 */
 	private renderCalendarField(parent: HTMLElement): void {
-		const setting = new Setting(parent).setName("Calendar");
+		const setting = this.field(parent, "Calendar");
 		if (this.target !== null) setting.setDesc("The calendar of an existing event is fixed.");
 		setting.addDropdown((dropdown) => {
 			for (const choice of this.choices) dropdown.addOption(choice.key, choice.name);
