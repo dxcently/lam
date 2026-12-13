@@ -19,6 +19,17 @@
  *
  * A recurring own event (one that somehow carries an `RRULE`) is not editable in
  * this version: the form says so instead of flattening the series.
+ *
+ * The form's controls are Obsidian's own, never a look of Lam's: every row is a
+ * `Setting`, and every text-like field — a text box, a native `date`, a native
+ * `time`, the Notes textarea — carries the one shared class `lam-input`, which
+ * `styles.css` styles from theme variables only (form-field background, hairline
+ * border, small corner, accent on focus). A row whose control is a wide field
+ * stacks its label above a full-width control; a small control (the All-day
+ * toggle) keeps Obsidian's row, name left and control right. Native date and
+ * time inputs draw no icon of Lam's — the platform's own picker indicator is
+ * made invisible over the whole field instead, so the value reads from the left
+ * edge and a tap anywhere opens the picker.
  */
 
 import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsidian";
@@ -181,10 +192,15 @@ export class EventFormModal extends Modal {
 	/* ---------------- fields ---------------- */
 
 	/**
-	 * One row of the form: the name (and any description) on a line of its own,
-	 * the control full width underneath it — the same left and right edges as
-	 * every other row, whatever kind of control it is. The class is per setting
-	 * (`Setting.setClass`), so nothing about `.setting-item` elsewhere moves.
+	 * One row of the form whose control is a WIDE field (title, start, end,
+	 * location, notes, linked notes): the name and any description on a line of
+	 * their own, the control full width underneath, so every one of them shares
+	 * the same left and right edges. Small controls keep Obsidian's own row —
+	 * name on the left, the control on the right — so the All-day toggle is NOT
+	 * built through here.
+	 *
+	 * The class is per setting (`Setting.setClass`), so nothing about
+	 * `.setting-item` elsewhere moves.
 	 */
 	private field(parent: HTMLElement, name: string, desc?: string): Setting {
 		const setting = new Setting(parent).setName(name).setClass("lam-form-field");
@@ -192,11 +208,23 @@ export class EventFormModal extends Modal {
 		return setting;
 	}
 
+	/**
+	 * The one input look in Lam: `lam-input` is what `styles.css` styles — the
+	 * theme's form-field background, a hairline border, a modest corner and the
+	 * accent on focus — so a text box, a native date, a native time and a
+	 * textarea are the same control as in Obsidian's own settings. Nothing about
+	 * any of them is styled here.
+	 */
+	private input(component: { inputEl: HTMLElement }): void {
+		component.inputEl.addClass("lam-input");
+	}
+
 	private renderFields(parent: HTMLElement): void {
 		this.renderCalendarField(parent);
 
 		this.field(parent, "Title").addText((text) => {
 			this.titleInput = text.inputEl;
+			this.input(text);
 			text.setPlaceholder("Event title")
 				.setValue(this.draft.title)
 				.onChange((value) => {
@@ -204,23 +232,30 @@ export class EventFormModal extends Modal {
 				});
 		});
 
-		this.field(parent, "All day", "No times — the whole day, or several.").addToggle((toggle) =>
-			toggle.setValue(this.draft.allDay).onChange((value) => this.setAllDay(value)),
-		);
+		// A small control, so it keeps Obsidian's row: the name on the left, the
+		// toggle on the right OF THAT ROW — not stranded on a line of its own.
+		new Setting(parent)
+			.setName("All day")
+			.setDesc("No times — the whole day, or several.")
+			.addToggle((toggle) => toggle.setValue(this.draft.allDay).onChange((value) => this.setAllDay(value)));
 
 		// A draft's start/end are a date, optionally followed by `T HH:mm`.
 		const start = this.draft.start.slice(0, 10);
 		const end = this.draft.end.slice(0, 10);
 
+		// Start and End are one row each: the date and the time side by side, the
+		// date three fifths of it and the time two (see `styles.css`).
 		this.field(parent, "Start").addText((text) => {
 			this.startDate = text.inputEl;
 			text.inputEl.type = "date";
+			this.input(text);
 			text.setValue(isValidYmd(start) ? start : todayYmd()).onChange(() => {
 				this.syncAutoEnd();
 			});
 		}).addText((text) => {
 			this.startTime = text.inputEl;
 			text.inputEl.type = "time";
+			this.input(text);
 			text.setValue(this.draft.start.slice(11, 16) || "09:00").onChange(() => {
 				this.syncAutoEnd();
 			});
@@ -229,12 +264,14 @@ export class EventFormModal extends Modal {
 		this.field(parent, "End").addText((text) => {
 			this.endDate = text.inputEl;
 			text.inputEl.type = "date";
+			this.input(text);
 			text.setValue(isValidYmd(end) ? end : start).onChange(() => {
 				this.endTouched = true;
 			});
 		}).addText((text) => {
 			this.endTime = text.inputEl;
 			text.inputEl.type = "time";
+			this.input(text);
 			text.setValue(this.draft.end.slice(11, 16) || "10:00").onChange(() => {
 				this.endTouched = true;
 			});
@@ -242,11 +279,13 @@ export class EventFormModal extends Modal {
 
 		this.field(parent, "Location").addText((text) => {
 			this.locationInput = text.inputEl;
+			this.input(text);
 			text.setPlaceholder("Optional").setValue(this.draft.location);
 		});
 
 		this.field(parent, "Notes", "Free text, written as the event's description.").addTextArea((area) => {
 			this.descriptionInput = area.inputEl;
+			this.input(area);
 			area.setPlaceholder("Optional").setValue(this.draft.description);
 			// About five lines, and the user can drag it taller.
 			area.inputEl.rows = 5;
@@ -259,9 +298,12 @@ export class EventFormModal extends Modal {
 	 * Where the event goes: the own calendar, or any server collection whose
 	 * server granted Lam write. Disabled while editing — moving an event between
 	 * calendars is not in this version.
+	 *
+	 * Not a wide field, so this row keeps Obsidian's own layout: the name on the
+	 * left, the dropdown on the right of it.
 	 */
 	private renderCalendarField(parent: HTMLElement): void {
-		const setting = this.field(parent, "Calendar");
+		const setting = new Setting(parent).setName("Calendar").setDesc("Where the event is kept.");
 		if (this.target !== null) setting.setDesc("The calendar of an existing event is fixed.");
 		setting.addDropdown((dropdown) => {
 			for (const choice of this.choices) dropdown.addOption(choice.key, choice.name);
@@ -301,9 +343,10 @@ export class EventFormModal extends Modal {
 	/* ---------------- linked notes ---------------- */
 
 	private renderNotesField(parent: HTMLElement): void {
-		new Setting(parent)
-			.setName("Linked notes")
-			.setDesc("Notes this event tracks. Stored in the event file, so any device sees them.")
+		// A wide row, like the fields above it: the name and its description, then
+		// the buttons and (below them) the list, all on the same left and right
+		// edges as the Notes textarea.
+		this.field(parent, "Linked notes", "Notes this event tracks. Stored in the event file, so any device sees them.")
 			.addButton((button) =>
 				button.setButtonText("Add note").onClick(() => {
 					new NoteSuggest(this.app, (file) => {
