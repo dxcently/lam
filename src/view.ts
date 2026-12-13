@@ -4,17 +4,20 @@
  * Làm shows the same calendar twice: a compact month + agenda in the right
  * sidebar (`sidebar.ts`) and a full calendar in a main-area tab (`panel.ts`).
  * Both draw from ONE data layer: the plugin parses the `.ics` files in the
- * calendar folder once per file change and builds one task index
- * (`getEventIndex` / `getTaskIndex`), so the two views can never disagree about
- * what a day holds, and no file is read twice on their behalf.
+ * calendar folder once per file change, keeps any optional CalDAV server's
+ * occurrences cached, and builds one task index (`getEventIndex` /
+ * `getTaskIndex`), so the two views can never disagree about what a day holds,
+ * and no file is read twice on their behalf. A view also tells the plugin which
+ * days are on screen (`ensureRange`), which is how a fetch window is chosen —
+ * and is a no-op when no server is configured.
  *
  * Everything here is DOM-level sharing on top of that: the row/chip renderers,
  * the event-details modal, and the base ItemView that decides "narrow" by
  * measuring the container rather than by detecting a device.
  *
  * Read-only: the only writes are task checkbox toggles, which go back into the
- * original line (see `main.ts`). Events are never edited, and the `.ics` files
- * are only ever read.
+ * original line (see `main.ts`). Events are never edited, the `.ics` files are
+ * only ever read, and a server is only ever read from.
  */
 
 import { ItemView, Modal, setIcon, type App, type WorkspaceLeaf } from "obsidian";
@@ -50,8 +53,17 @@ export interface LamHost {
 	getEventIndex(range: { from: string; to: string }): EventIndex;
 	/** The one task index (real lines, 🔁 projections, overdue pulls). */
 	getTaskIndex(): Map<string, TaskInstance[]>;
-	/** Re-read the calendar files now (the reload button). */
+	/** Re-read the calendar files — and any CalDAV server — now (the reload button). */
 	refreshCalendars(): Promise<void>;
+	/**
+	 * Tell the plugin which days are on screen, so optional server calendars are
+	 * fetched to cover them (and never fetched when no server is configured).
+	 */
+	ensureRange(range: { from: string; to: string }): void;
+	/** True when the last server fetch failed and the cache is what is shown. */
+	isOffline(): boolean;
+	/** `last synced HH:MM`, or "" before the first successful server fetch. */
+	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
@@ -136,6 +148,17 @@ export function headerRow(parent: HTMLElement): {
 	const start = el(header, "div", "lam-header-start");
 	const actions = el(header, "div", "lam-header-actions");
 	return { header, start, actions };
+}
+
+/**
+ * The faint "offline · last synced HH:MM" line, drawn only while a server
+ * calendar is unreachable and its cache is what the user is looking at. With
+ * no server configured it never appears — there is nothing to be offline from.
+ */
+export function renderSyncNote(host: LamHost, header: HTMLElement): void {
+	if (!host.isOffline()) return;
+	const label = host.lastSyncLabel();
+	el(header, "span", "lam-sync-note", label === "" ? "offline" : `offline · ${label}`);
 }
 
 export function formatRange(from: string, to: string): string {
@@ -460,6 +483,9 @@ export abstract class LamViewBase extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
+		// Tell the plugin what is on screen: with a CalDAV server configured this
+		// is what keeps its cache covering the visible window.
+		this.host.ensureRange(this.visibleRange());
 		this.renderView(root);
 	}
 
@@ -504,6 +530,7 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	if (day === todayYmd()) el(head, "span", "lam-heading-today", "Today");
 
+	host.ensureRange({ from: day, to: day });
 	const events = host.getEventIndex({ from: day, to: day });
 	const tasks = host.getTaskIndex();
 	const body = el(container, "div", "lam-block-body");

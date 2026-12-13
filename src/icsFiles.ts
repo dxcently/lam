@@ -89,14 +89,18 @@ export function calendarEntries(
 
 /**
  * The settings record to persist for `entries` — new files added, files that
- * are gone dropped. Returns `null` when `stored` already matches, so a poll
- * that changed nothing does not rewrite data.json.
+ * are gone dropped. `alsoKeep` holds the entries this function knows nothing
+ * about (the CalDAV collections, keyed `caldav:…`) and is carried over
+ * untouched, so a vault poll can never delete a server calendar. Returns `null`
+ * when `stored` already matches, so a poll that changed nothing does not rewrite
+ * data.json.
  */
 export function reconcileCalendarSettings(
 	entries: readonly CalendarEntry[],
 	stored: Record<string, CalendarSettings>,
+	alsoKeep: Record<string, CalendarSettings> = {},
 ): Record<string, CalendarSettings> | null {
-	const next: Record<string, CalendarSettings> = {};
+	const next: Record<string, CalendarSettings> = { ...alsoKeep };
 	for (const entry of entries) next[entry.path] = { color: entry.color, show: entry.show };
 
 	const before = Object.keys(stored);
@@ -105,7 +109,7 @@ export function reconcileCalendarSettings(
 		for (const path of before) {
 			const a = stored[path];
 			const b = next[path];
-			if (!a || !b || a.color !== b.color || a.show !== b.show) {
+			if (!a || !b || a.color !== b.color || a.show !== b.show || a.name !== b.name) {
 				same = false;
 				break;
 			}

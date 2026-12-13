@@ -99,6 +99,17 @@
 	cursor: default;
 }
 
+/* "offline · last synced HH:MM" — shown only while a server calendar cannot be
+   reached and its cached occurrences are what is on screen. Faint, no fill. */
+.lam-sync-note {
+	flex: 0 0 auto;
+	padding: 0 var(--size-4-1);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	cursor: default;
+}
+
 /* The compact segmented view switcher: no track, no fill anywhere. The active
    segment is accent text over an accent underline. */
 .lam-modes {
@@ -1201,4 +1212,18 @@
 .lam-settings-calendar .setting-item-control {
 	flex-wrap: wrap;
 	gap: var(--size-4-1);
+}
+
+/* One CalDAV server's connection block: a hairline on the left, nothing filled. */
+.lam-settings-server {
+	margin: var(--size-4-2) 0 var(--size-4-3);
+	padding: 0 var(--size-4-3);
+	border-left: 1px solid var(--background-modifier-border);
+}
+
+.lam-settings-server h3 {
+	margin: var(--size-4-2) 0 0;
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
 }

@@ -8,19 +8,23 @@ A **read-only** calendar for Obsidian in two views over one data layer:
 
 Both show the same thing, always:
 
-- **events** from the `.ics` files in a vault folder — one file per calendar, and
+- **events** from the `.ics` files in a vault folder — one file per calendar — and,
+  optionally, from **CalDAV servers** you add yourself, and
 - **tasks** already in your vault in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format.
 
 The two views share one parsed event index and one task index, so they cannot
 disagree about what a day holds, and opening the second one costs no second file
 read.
 
-Làm is a viewer. It **makes no network requests**: it never talks to a calendar
-server, never logs in, and never edits an `.ics` file. A server-side exporter —
-a cron job running somewhere that does have the credentials — writes the
-calendar files into the vault, and every device only reads them. The plugin's
-only write is the task checkbox you click, which goes back into the exact line
-the task came from.
+Làm is a viewer. **With no CalDAV server configured it makes no network requests
+at all**: it never talks to a calendar server, never logs in, and never edits an
+`.ics` file. A server-side exporter — a cron job running somewhere that does have
+the credentials — writes the calendar files into the vault, and every device only
+reads them. Adding a server is optional (see
+[CalDAV servers](#caldav-servers-optional)); once one is configured the plugin
+fetches that server through Obsidian's own `requestUrl`. Either way the plugin's
+only write is the task checkbox you click, which goes back into the exact line the
+task came from.
 
 ## Install (BRAT)
 
@@ -32,7 +36,7 @@ Manual install: copy `main.js`, `manifest.json` and `styles.css` from a release
 into `<vault>/.obsidian/plugins/lam/`.
 
 Requires Obsidian **1.11.4** or newer. Works on desktop and mobile; there is
-nothing to configure per device except the folder.
+nothing to configure per device except the folder (and any servers you add).
 
 ## Setup
 
@@ -57,11 +61,15 @@ Google Calendar's secret address, `khal`, or a script of your own.
 
 ### 2. Settings → Làm
 
+Settings is grouped by source. **Sources → Vault folder** is the table below;
+**Sources → CalDAV servers** is the optional second source.
+
 | Setting | What it does |
 | --- | --- |
 | Calendar folder | Vault folder holding the `.ics` files (default `02 ◇ BALTHASAR/Calendar`) |
 | *(one row per file)* | Each `.ics` file found, with its colour and a show/hide toggle. New files get the next colour from a small palette. |
 | Reset colours | Hand the palette out again in file order |
+| CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
@@ -73,7 +81,54 @@ Files are read once and re-parsed only when they change: Làm listens for vault
 `create`/`modify`/`delete`/`rename` events for them, and because a non-Markdown
 file may never be indexed it also checks the files' mtimes every 60 seconds and
 whenever a window gains focus. The refresh button in either view checks
-everything immediately.
+everything immediately — server calendars included, when there are any.
+
+### CalDAV servers (optional)
+
+Calendars can also be read straight from a CalDAV server (Radicale, Nextcloud,
+Baïkal, …) instead of — or as well as — a folder of exported `.ics` files. This
+is entirely optional: **with no server added, Làm never opens a connection**, and
+the vault folder remains the source it always was.
+
+*Settings → Làm → Sources → CalDAV servers → **Add server***, then fill in:
+
+| Field | What it does |
+| --- | --- |
+| Name | Your label for the server, shown in the settings list |
+| Base URL | e.g. `https://radicale.example.com`; the principal's path is appended to it |
+| Username | The account used to log in |
+| Password | Stored in **Obsidian's secret storage** — see below |
+| Calendar owner | *Optional.* The principal whose calendars are listed, when that is not the account you log in with. Logging in as `magi` to read `khoa`'s calendars means owner `khoa`. Empty: the username. |
+| Refresh interval | How often this server is re-fetched, in minutes (default **15**) |
+| Discover calendars | `PROPFIND Depth: 1` on `/<owner>/`, listing the VEVENT calendars it finds, with display name and colour |
+| *(one row per calendar)* | Tick the ones to show, and give each its colour |
+| Remove | Drops the server and its calendars from the plugin |
+
+**The password never enters `data.json`.** It is written to Obsidian's secret
+storage (Obsidian 1.11.4+), and `data.json` records only the *name* of that secret
+(`secretId`). If secret storage is unavailable, Làm refuses to save a password,
+says so with a notice, and CalDAV cannot be used — there is deliberately no
+fallback that would put the password in the plugin's data file.
+
+Networking goes exclusively through Obsidian's `requestUrl` (so it works on
+mobile, with no `fetch` and no Node APIs):
+
+- `REPORT calendar-query` with a `time-range` covering the days on screen padded
+  one month either side — never more than **12 months** at a time;
+- the reply is parsed by the same `ical.js` path as a vault `.ics` file, so both
+  source types produce exactly the same occurrence objects.
+
+The last successful fetch of each server calendar is cached in `data.json`
+(occurrences only — no response bodies, no credentials) and rewritten only when
+something actually changed. If a fetch fails, the previous cache keeps being
+shown and the header gains a small faint **`offline · last synced HH:MM`** note
+until a fetch succeeds again.
+
+Calendars from both sources are listed together, each with its own colour and
+show/hide toggle. When two calendars yield the same event — same `UID`, same
+`RECURRENCE-ID`/occurrence start — it is shown once, preferring the **CalDAV**
+copy: a server calendar is the live copy, an `.ics` file is a snapshot an exporter
+wrote earlier.
 
 ## The two views
 
@@ -185,8 +240,19 @@ timed, `TZID` and multi-day events are shown in local time. All-day values stay
 `YYYY-MM-DD`.
 
 A file is parsed **once** and re-expanded per view, so only a file whose mtime
-moved is read again. Nothing about the events is cached in `data.json` — the
-vault is the only copy, and there are no credentials anywhere in the plugin.
+moved is read again. Nothing about a vault file's events is cached in
+`data.json` — the vault is the only copy, and there are no credentials in it.
+
+### Events (CalDAV servers, optional)
+
+With a server configured, each ticked collection is fetched with
+`REPORT calendar-query` for the visible window (padded a month either side,
+capped at 12 months) and parsed by that same `ical.js` path, so a server event and
+a vault event are the identical object by the time a view sees it. The last
+successful fetch per collection is cached in `data.json` — occurrences only — and
+a failed fetch keeps showing it, with `offline · last synced HH:MM` in the header.
+A password never appears there: only the name of the secret in Obsidian's secret
+storage.
 
 ### Tasks (vault)
 
@@ -214,10 +280,15 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 
 ## What is **not** included
 
-- No creating, editing or deleting events, and no writing to `.ics` files.
-- No network access of any kind: no CalDAV client, no calendar discovery, no
-  account or password on the device, no sync of its own. Getting the files into
-  the vault is the job of an exporter outside Obsidian.
+- No creating, editing or deleting events, and no writing to `.ics` files or to a
+  CalDAV server. Fetching is read-only (`PROPFIND` + `REPORT`); nothing is ever
+  `PUT` or `DELETE`d.
+- No network access unless you add a CalDAV server. With no server configured
+  there is no client, no discovery, no password and no fetch cache in use at all;
+  getting `.ics` files into the vault stays the job of an exporter outside
+  Obsidian.
+- No OAuth, no Google/Microsoft account sign-in, and no CalDAV *writes*; the server
+  source is Basic-auth CalDAV only.
 - No task → calendar sync, and no `VTODO` support (only `VEVENT`s are read).
 - No recurring-task *completion* logic of its own: with the Tasks plugin it
   delegates, without it a tick is just `[ ] ↔ [x]`.
@@ -230,7 +301,8 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
-npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules, day buckets
+npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules,
+                 #         CalDAV replies, cross-source de-duplication, day buckets
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into
