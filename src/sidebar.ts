@@ -30,6 +30,7 @@ import {
 	renderDayMarks,
 	renderDayRows,
 	renderSyncNote,
+	watchLongPress,
 } from "./view";
 import type { TaskInstance } from "./types";
 
@@ -106,6 +107,7 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(start, "chevron-right", "Next month", () => this.step(1));
 		renderSyncNote(this.host, header);
 
+		iconButton(actions, "plus", "New event", () => this.host.createEvent({ day: this.selectedDay, allDay: false }));
 		iconButton(actions, "calendar", "Today", () => this.select(todayYmd()));
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
@@ -136,7 +138,15 @@ export class LamSidebarView extends LamViewBase {
 
 		const grid = el(parent, "div", "lam-month-grid lam-compact-grid");
 		for (const day of monthGrid(this.month, this.host.settings.weekStartsMonday)) {
-			const cell = clickable(grid, "div", "lam-cell lam-compact-cell", () => this.select(day));
+			// A tap selects the day; a double click — or a press-and-hold on touch —
+			// makes an all-day event on it. `consumePress` swallows the click that
+			// ends the press, so one gesture never does both.
+			let consumePress = (): boolean => false;
+			const cell = clickable(grid, "div", "lam-cell lam-compact-cell", () => {
+				if (consumePress()) return;
+				this.select(day);
+			});
+			consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 			cell.dataset.day = day;
 			cell.toggleClass("is-outside", monthKey(day) !== this.month);
 			cell.toggleClass("is-today", day === todayYmd());

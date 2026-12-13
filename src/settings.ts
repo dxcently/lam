@@ -9,10 +9,12 @@
  * right on desktop, stacked on mobile) and this plugin carries no settings CSS
  * of its own.
  *
- * The groups are "Sources" (the vault folder, then a row per .ics file),
- * "CalDAV servers" (the vault folder stays the default source; servers are
- * OPTIONAL and each is a group of its own) and "Tasks" (how vault tasks are
- * placed). Long explanations live in the README, not under the rows.
+ * The groups are "Sources" (the vault folder, then a row per .ics file), "Own
+ * calendar" (the one calendar Lam writes — its folder, its row in the list, and
+ * the optional one-way CalDAV publish target), "CalDAV servers" (the vault folder
+ * stays the default source; servers are OPTIONAL and each is a group of its own)
+ * and "Tasks" (how vault tasks are placed). Long explanations live in the README,
+ * not under the rows.
  *
  * The password is the one thing that must never land in data.json: it lives in
  * Obsidian's secret storage (`app.secretStorage`) and data.json keeps only the
@@ -38,17 +40,22 @@ import {
 	type CalendarEntry,
 } from "./icsFiles";
 import type LamPlugin from "./main";
-import { caldavKey, caldavKeyParts, caldavSettings, newServerId } from "./sources";
-import type { CalDavServer, LamData } from "./types";
+import { ownFolder } from "./own";
+import { caldavKey, caldavKeyParts, newServerId, nonVaultSettings, OWN_KEY } from "./sources";
+import type { CalDavServer, CalendarSettings, LamData } from "./types";
 
 /** How often a newly added server is re-fetched, in minutes. */
 export const DEFAULT_REFRESH_MINUTES = 15;
 
 export const DEFAULT_SETTINGS: LamData = {
 	calendarFolder: DEFAULT_CALENDAR_FOLDER,
+	ownCalendarFolder: "",
 	calendars: {},
 	servers: [],
 	cache: {},
+	publishServer: "",
+	publishPath: "",
+	published: {},
 	weekStartsMonday: true,
 	showDone: false,
 	overdueOnToday: true,
@@ -87,6 +94,7 @@ export class LamSettingTab extends PluginSettingTab {
 	display(): void {
 		this.containerEl.empty();
 		this.renderSources();
+		this.renderOwn();
 		this.renderServers();
 		this.renderTasks();
 	}
@@ -149,8 +157,9 @@ export class LamSettingTab extends PluginSettingTab {
 				.addButton((button) =>
 					button.setButtonText("Reset").onClick(async () => {
 						const fresh = calendarEntries(this.plugin.vaultPaths(), folder, {});
-						// Server calendars keep their own colours: only vault keys are reset.
-						const kept = caldavSettings(this.plugin.settings.calendars);
+						// Server calendars and the own one keep their own colours: only
+						// vault keys are reset.
+						const kept = nonVaultSettings(this.plugin.settings.calendars);
 						this.plugin.settings.calendars = { ...kept };
 						for (const entry of fresh) {
 							this.plugin.settings.calendars[entry.path] = { color: entry.color, show: true };
@@ -159,6 +168,155 @@ export class LamSettingTab extends PluginSettingTab {
 						this.plugin.renderViews();
 						new Notice(`Lam: ${fresh.length} calendar(s) recoloured from the palette.`);
 						this.display();
+					}),
+				),
+		);
+	}
+
+	/* ---------------- Own calendar ---------------- */
+
+	/**
+	 * The one calendar Lam writes — the only events it may create, edit or delete.
+	 * The folder, its row in the calendar list (colour + show/hide, like every
+	 * other calendar), and the optional one-way publish target, which is off until
+	 * a server and a collection are picked.
+	 */
+	private renderOwn(): void {
+		const group = new SettingGroup(this.containerEl).setHeading(
+			this.headingWithDesc(
+				"Own calendar",
+				"The one calendar Lam can write. One .ics file per event, kept in the vault.",
+			),
+		);
+
+		const fallback = ownFolder(this.plugin.settings.calendarFolder);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Own calendar folder")
+				.setDesc(`One file per event. Default: ${fallback}`)
+				.addText((text) =>
+					text
+						.setPlaceholder(fallback)
+						.setValue(this.plugin.settings.ownCalendarFolder)
+						.onChange(async (value) => {
+							const next = normalizeFolder(value);
+							if (next === this.plugin.settings.ownCalendarFolder) return;
+							this.plugin.settings.ownCalendarFolder = next;
+							await this.plugin.saveSettings();
+							await this.plugin.refreshCalendars();
+						}),
+				),
+		);
+
+		const own = this.ownCalendar();
+		group.addSetting((setting) =>
+			setting
+				.setName("Lam")
+				.setDesc("The own calendar's colour and visibility, as in the list above.")
+				.addColorPicker((picker) =>
+					picker.setValue(own.color).onChange(async (value) => {
+						this.ownCalendar().color = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					}),
+				)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip("Show this calendar")
+						.setValue(own.show)
+						.onChange(async (value) => {
+							this.ownCalendar().show = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
+				),
+		);
+
+		this.renderPublish(group);
+	}
+
+	/** The own calendar's settings entry, created with a palette colour if missing. */
+	private ownCalendar(): CalendarSettings {
+		const existing = this.plugin.settings.calendars[OWN_KEY];
+		if (existing) return existing;
+		const created: CalendarSettings = { color: this.nextPaletteColor(), show: true };
+		this.plugin.settings.calendars[OWN_KEY] = created;
+		return created;
+	}
+
+	/**
+	 * The optional one-way mirror. "Publish to" picks a server, "Calendar" the
+	 * collection on it; both empty (the default) means the own calendar never
+	 * leaves the vault. Changing either forgets what was published — the record
+	 * belongs to the collection it was written to, and Lam does not delete
+	 * anything it cannot vouch for.
+	 */
+	private renderPublish(group: SettingGroup): void {
+		const servers = this.plugin.settings.servers;
+		const current = servers.some((server) => server.id === this.plugin.settings.publishServer)
+			? this.plugin.settings.publishServer
+			: "";
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Publish to")
+				.setDesc("One-way mirror of the own calendar to one CalDAV collection. None: nothing is sent.")
+				.addDropdown((dropdown) => {
+					dropdown.addOption("", "None");
+					for (const server of servers) {
+						dropdown.addOption(server.id, server.name || server.url || server.id);
+					}
+					dropdown.setValue(current);
+					dropdown.onChange(async (value) => {
+						if (value === this.plugin.settings.publishServer) return;
+						this.plugin.settings.publishServer = value;
+						this.plugin.settings.publishPath = "";
+						this.plugin.settings.published = {};
+						this.forgetPublishSource();
+						await this.plugin.saveSettings();
+						this.display();
+					});
+				}),
+		);
+
+		if (current === "") return;
+
+		const server = servers.find((item) => item.id === current);
+		if (!server) return;
+		const rows = this.calendarRows(server, this.discovered.get(server.id) ?? []);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Calendar")
+				.setDesc(
+					rows.length === 0
+						? "Nothing found on that server yet — run Discover calendars first."
+						: "The collection Lam publishes into. A collection of its own, e.g. one named “Lam”, is the safe choice.",
+				)
+				.addDropdown((dropdown) => {
+					dropdown.addOption("", "—");
+					for (const row of rows) dropdown.addOption(row.path, row.name);
+					dropdown.setValue(this.plugin.settings.publishPath);
+					dropdown.onChange(async (value) => {
+						if (value === this.plugin.settings.publishPath) return;
+						this.plugin.settings.publishPath = value;
+						this.plugin.settings.published = {};
+						this.forgetPublishSource();
+						await this.plugin.saveSettings();
+						this.display();
+					});
+				}),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Publish now")
+				.setDesc("Also happens after every change, on load, and on the server's refresh interval.")
+				.addButton((button) =>
+					button.setButtonText("Publish").onClick(async () => {
+						await this.plugin.publishOwn();
+						new Notice("Lam: publish round finished.");
 					}),
 				),
 		);
@@ -450,6 +608,16 @@ export class LamSettingTab extends PluginSettingTab {
 						`${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`,
 					);
 
+				// The publish target is a MIRROR of the own calendar: reading it back in
+				// would show every own event twice, so it is not offered as a source.
+				if (key === this.publishKey()) {
+					setting.setDesc(`${row.path} · Lam publishes here`);
+					setting.addButton((button) =>
+						button.setButtonText("Publish target").setDisabled(true),
+					);
+					return;
+				}
+
 				if (known) {
 					setting.addColorPicker((picker) =>
 						picker.setValue(known.color).onChange(async (value) => {
@@ -583,6 +751,24 @@ export class LamSettingTab extends PluginSettingTab {
 			});
 		}
 		return Array.from(rows.values()).sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	/** The `caldav:` key of the publish-target collection, or `""` when unset. */
+	private publishKey(): string {
+		const { publishServer, publishPath } = this.plugin.settings;
+		return publishServer !== "" && publishPath !== "" ? caldavKey(publishServer, publishPath) : "";
+	}
+
+	/**
+	 * The published collection is a MIRROR, not a source: if it was ticked before
+	 * it became the publish target, untick it, so a device never shows every own
+	 * event twice and never fetches what it just wrote.
+	 */
+	private forgetPublishSource(): void {
+		const key = this.publishKey();
+		if (key === "") return;
+		delete this.plugin.settings.calendars[key];
+		delete this.plugin.settings.cache[key];
 	}
 
 	/** A palette colour no configured calendar is using yet. */

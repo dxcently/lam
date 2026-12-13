@@ -27,13 +27,17 @@
  * Both read the same event index and the same task index (`getEventIndex` /
  * `getTaskIndex`), so they cannot disagree about a day.
  *
- * Viewer only: events are never edited and nothing is written back to the
- * `.ics` files or to a server; the only write this plugin performs is a task
- * checkbox toggle in the note that task lives in.
+ * ONE calendar is Lam's own (`own.ts`): a folder of one `.ics` file per event
+ * under `<calendar folder>/lam`, which Lam creates, edits and deletes — and the
+ * only events it can. Every other calendar stays read-only: the exported `.ics`
+ * files and every server collection are only ever read. Optionally the own folder
+ * is mirrored one-way to one CalDAV collection (`publish.ts`), which is the one
+ * write Lam ever sends to a server, and it only ever replaces or removes
+ * resources whose UID it published itself.
  *
- * data.json holds settings plus the cached server occurrences — never a
- * password. Each password lives in Obsidian's secret storage; data.json only
- * keeps the name of that secret (`secretId`).
+ * data.json holds settings, the cached server occurrences and the published-event
+ * hashes — never a password. Each password lives in Obsidian's secret storage;
+ * data.json only keeps the name of that secret (`secretId`).
  */
 
 import {
@@ -46,8 +50,9 @@ import {
 	type SecretStorage,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { fetchCalendarIcs } from "./caldav";
-import { addDays, addMonths, diffDays, firstOfMonth, lastOfMonth, monthKey, pad2, todayYmd } from "./dates";
+import { deleteCalendarObject, fetchCalendarIcs, putCalendarObject } from "./caldav";
+import { addDays, addMonths, diffDays, firstOfMonth, formatLocalDateTime, lastOfMonth, monthKey, pad2, parseLocalDateTime, todayYmd } from "./dates";
+import { EventFormModal, type OwnCalendarHost } from "./eventForm";
 import { IcsCalendar } from "./ics";
 import {
 	calendarEntries,
@@ -59,16 +64,40 @@ import {
 	reconcileCalendarSettings,
 } from "./icsFiles";
 import { EventIndex, buildTaskIndex } from "./model";
+import {
+	contentHash,
+	createEventIcs,
+	isOwnEventFile,
+	newUid,
+	OWN_CALENDAR_NAME,
+	ownEventPath,
+	ownFileName,
+	ownFolderFrom,
+	parseOwnEvent,
+	renameNoteInIcs,
+	updateEventIcs,
+	type OwnEventDraft,
+} from "./own";
 import { LamPanelView } from "./panel";
+import { publishDiff, type LocalEvent } from "./publish";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS, LamSettingTab } from "./settings";
 import { LamSidebarView } from "./sidebar";
-import { caldavKeyParts, caldavSettings, dedupeEvents, newServerId, occursWithin, sameOccurrence } from "./sources";
+import {
+	caldavKeyParts,
+	dedupeEvents,
+	newServerId,
+	nonVaultSettings,
+	occursWithin,
+	OWN_KEY,
+	sameOccurrence,
+} from "./sources";
 import { makeTask, toggleTaskLine } from "./tasks";
 import type {
 	CalDavCacheEntry,
 	CalDavServer,
 	CalendarEvent,
 	CalendarSettings,
+	EventSeed,
 	LamData,
 	TaskInstance,
 	VaultTask,
@@ -83,6 +112,9 @@ const CALENDAR_SYNC_DELAY = 200;
 
 /** How often the server refresh intervals are checked, in milliseconds. */
 const SERVER_TICK_MS = 30_000;
+
+/** How long after a local change the own calendar is published, in milliseconds. */
+const PUBLISH_DELAY_MS = 2_000;
 
 /** Never request more than a year of one calendar at a time. */
 const MAX_FETCH_DAYS = 366;
@@ -103,6 +135,17 @@ interface CalendarFile {
 	calendar: IcsCalendar | null;
 }
 
+/**
+ * One own-calendar event file: its body kept as-is (the editing path needs the
+ * exact text), plus what `parseOwnEvent` made of it.
+ */
+interface OwnFile {
+	mtime: number;
+	source: string;
+	calendar: IcsCalendar | null;
+	draft: OwnEventDraft | null;
+}
+
 /** The slice of the Tasks plugin's API this plugin uses. */
 interface TasksApi {
 	executeToggleTaskDoneCommand(line: string, path: string): string;
@@ -113,14 +156,23 @@ interface FileTasks {
 	tasks: VaultTask[];
 }
 
-export default class LamPlugin extends Plugin implements LamHost {
-	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {}, servers: [], cache: {} };
+export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHost {
+	settings: LamData = { ...DEFAULT_SETTINGS, calendars: {}, servers: [], cache: {}, published: {} };
 
 	private tasks: VaultTask[] = [];
 	/** Every `.ics` file in the calendar folder, keyed by vault path. */
 	private readonly calendars = new Map<string, CalendarFile>();
+	/** Lam's own event files, keyed by vault path. */
+	private readonly ownFiles = new Map<string, OwnFile>();
 	private rebuildTimer: number | null = null;
 	private syncTimer: number | null = null;
+	private publishTimer: number | null = null;
+	/** True while a publish round is in flight, so two cannot overlap. */
+	private publishing = false;
+	/** True when the last publish round failed — the faint offline note says so. */
+	private publishFailed = false;
+	/** When a publish was last attempted, so the server's interval is honoured. */
+	private lastPublishAttempt = 0;
 	/** Bumped whenever the parsed events or the settings shaping them change. */
 	private eventsVersion = 0;
 	private readonly fileTasks = new Map<string, FileTasks>();
@@ -192,8 +244,7 @@ export default class LamPlugin extends Plugin implements LamHost {
 		this.registerEvent(this.app.vault.on("delete", (file) => this.handleVaultChange(file)));
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
-				if (!isCalendarFile(oldPath, this.settings.calendarFolder)) return;
-				this.scheduleCalendarSync();
+				this.handleRename(file, oldPath);
 			}),
 		);
 		this.registerInterval(window.setInterval(() => void this.syncCalendars(false), CALENDAR_POLL_MS));
@@ -229,6 +280,9 @@ export default class LamPlugin extends Plugin implements LamHost {
 		void this.syncCalendars(true);
 		void this.refreshServers(true);
 		void this.rebuildTasks();
+		// A published own calendar is mirrored again on every load, so a device that
+		// was offline when an event was made catches up without anyone asking.
+		void this.publishOwn();
 	}
 
 	onunload(): void {
@@ -241,6 +295,10 @@ export default class LamPlugin extends Plugin implements LamHost {
 		if (this.syncTimer !== null) {
 			window.clearTimeout(this.syncTimer);
 			this.syncTimer = null;
+		}
+		if (this.publishTimer !== null) {
+			window.clearTimeout(this.publishTimer);
+			this.publishTimer = null;
 		}
 	}
 
@@ -267,9 +325,14 @@ export default class LamPlugin extends Plugin implements LamHost {
 		const folder = typeof stored.calendarFolder === "string" ? stored.calendarFolder.trim() : "";
 		this.settings = {
 			calendarFolder: folder === "" ? DEFAULT_SETTINGS.calendarFolder : folder,
+			ownCalendarFolder:
+				typeof stored.ownCalendarFolder === "string" ? stored.ownCalendarFolder.trim() : "",
 			calendars,
 			servers: readServers(stored.servers),
 			cache: readCache(stored.cache),
+			publishServer: typeof stored.publishServer === "string" ? stored.publishServer.trim() : "",
+			publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
+			published: readPublished(stored.published),
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -374,12 +437,15 @@ export default class LamPlugin extends Plugin implements LamHost {
 
 	/* ---------------- server calendars ---------------- */
 
-	/** True when the last server round failed: the cache is what is on screen. */
+	/**
+	 * True when the last server round failed — the cache is what is on screen — or
+	 * when the last publish round did (the mirror will be retried).
+	 */
 	isOffline(): boolean {
-		return this.offline;
+		return this.offline || this.publishFailed;
 	}
 
-	/** `last synced HH:MM`, or "" before the first successful fetch. */
+	/** `last synced HH:MM`, or "" before the first successful fetch or publish. */
 	lastSyncLabel(): string {
 		if (this.lastSyncAt === 0) return "";
 		const date = new Date(this.lastSyncAt);
@@ -413,6 +479,14 @@ export default class LamPlugin extends Plugin implements LamHost {
 			return now - last >= minutes * 60_000;
 		});
 		if (due) void this.refreshServers(true);
+
+		// The published mirror runs on the same cadence as the server it publishes
+		// to, so a device that made no local change still repairs a missed round.
+		const target = this.publishTarget();
+		if (target) {
+			const minutes = Math.max(1, Math.round(target.server.refreshMinutes) || DEFAULT_REFRESH_MINUTES);
+			if (now - this.lastPublishAttempt >= minutes * 60_000) void this.publishOwn();
+		}
 	}
 
 	/** The window a fetch should cover: the visible range, one month each side. */
@@ -577,12 +651,21 @@ export default class LamPlugin extends Plugin implements LamHost {
 	 */
 	async syncCalendars(force: boolean): Promise<void> {
 		const paths = listIcsFiles(this.vaultPaths(), this.settings.calendarFolder);
+		// The own folder is watched exactly like the read-only files: vault events
+		// plus the mtime poll, so an event another device wrote shows up here too.
+		const ownPaths = await this.listOwnPaths();
 
 		let changed = false;
 		const present = new Set(paths);
 		for (const path of Array.from(this.calendars.keys())) {
 			if (present.has(path)) continue;
 			this.calendars.delete(path);
+			changed = true;
+		}
+		const ownPresent = new Set(ownPaths);
+		for (const path of Array.from(this.ownFiles.keys())) {
+			if (ownPresent.has(path)) continue;
+			this.ownFiles.delete(path);
 			changed = true;
 		}
 
@@ -595,17 +678,40 @@ export default class LamPlugin extends Plugin implements LamHost {
 			changed = true;
 		}
 
+		for (const path of ownPaths) {
+			const mtime = await this.mtimeOf(path);
+			if (mtime === null) continue;
+			const known = this.ownFiles.get(path);
+			if (!force && known && known.mtime === mtime) continue;
+			this.ownFiles.set(path, await this.readOwnFile(path, mtime));
+			changed = true;
+		}
+
+		let dirty = false;
+		// The own calendar is a row in the calendar list like any other, so it gets
+		// a palette colour the first time it is seen.
+		if (!this.settings.calendars[OWN_KEY]) {
+			this.settings.calendars = {
+				...this.settings.calendars,
+				[OWN_KEY]: { color: paletteColor(paths.length), show: true },
+			};
+			dirty = true;
+		}
+
 		const nextSettings = reconcileCalendarSettings(
 			calendarEntries(paths, this.settings.calendarFolder, this.settings.calendars),
 			this.settings.calendars,
-			// Server calendars are keyed `caldav:…` and are not this function's
-			// business: carry them over so a vault poll never deletes one.
-			caldavSettings(this.settings.calendars),
+			// Server calendars are keyed `caldav:…` and the own one `own`: neither is
+			// this function's business, so both are carried over untouched.
+			nonVaultSettings(this.settings.calendars),
 		);
-		if (nextSettings) this.settings.calendars = nextSettings;
+		if (nextSettings) {
+			this.settings.calendars = nextSettings;
+			dirty = true;
+		}
 
-		if (!changed && !nextSettings) return;
-		if (nextSettings) await this.saveData(this.settings);
+		if (!changed && !dirty) return;
+		if (dirty) await this.saveData(this.settings);
 		this.invalidateEvents();
 		this.renderViews();
 	}
@@ -670,6 +776,32 @@ export default class LamPlugin extends Plugin implements LamHost {
 			}
 		}
 
+		// Lam's own calendar: the one it writes. Its events carry their linked
+		// notes, which is what the details modal lists.
+		const own = this.settings.calendars[OWN_KEY];
+		if (own?.show !== false) {
+			for (const [path, file] of this.ownFiles) {
+				if (!file.calendar) continue;
+				const notes = file.draft?.notes ?? [];
+				for (const occurrence of file.calendar.occurrences(from, to)) {
+					out.push({
+						uid: occurrence.uid,
+						title: occurrence.title,
+						allDay: occurrence.allDay,
+						start: occurrence.start,
+						end: occurrence.end,
+						location: occurrence.location,
+						description: occurrence.description,
+						calendarPath: path,
+						calendarName: OWN_CALENDAR_NAME,
+						color: own?.color ?? paletteColor(0),
+						source: "own",
+						notes,
+					});
+				}
+			}
+		}
+
 		for (const [key, entry] of Object.entries(this.settings.cache)) {
 			const parts = caldavKeyParts(key);
 			if (!parts) continue;
@@ -700,8 +832,31 @@ export default class LamPlugin extends Plugin implements LamHost {
 	}
 
 	private handleVaultChange(file: TAbstractFile): void {
-		if (!isCalendarFile(file.path, this.settings.calendarFolder)) return;
+		const calendar = isCalendarFile(file.path, this.settings.calendarFolder);
+		const own = isOwnEventFile(file.path, this.ownFolderPath());
+		if (!calendar && !own) return;
 		this.scheduleCalendarSync();
+		// An own event file that changed — here or on another device — is republished.
+		if (own) this.schedulePublish();
+	}
+
+	/**
+	 * A rename reaches both jobs. An `.ics` file Lam watches needs a re-scan (and
+	 * an own one a republish); a Markdown note that an own event links to needs the
+	 * event's `X-LAM-NOTE`/`ATTACH` rewritten so the link does not break — and a
+	 * folder rename moves everything under it, which `renameNoteInIcs` handles by
+	 * prefix.
+	 */
+	private handleRename(file: TAbstractFile, oldPath: string): void {
+		const calendar =
+			isCalendarFile(oldPath, this.settings.calendarFolder) || isCalendarFile(file.path, this.settings.calendarFolder);
+		const own =
+			isOwnEventFile(oldPath, this.ownFolderPath()) || isOwnEventFile(file.path, this.ownFolderPath());
+		if (calendar || own) {
+			this.scheduleCalendarSync();
+			if (own) this.schedulePublish();
+		}
+		void this.updateLinkedNotes(oldPath, file.path);
 	}
 
 	private scheduleCalendarSync(): void {
@@ -710,6 +865,293 @@ export default class LamPlugin extends Plugin implements LamHost {
 			this.syncTimer = null;
 			void this.syncCalendars(false);
 		}, CALENDAR_SYNC_DELAY);
+	}
+
+	/* ---------------- the own calendar ---------------- */
+
+	/** The folder Lam writes its own events into. */
+	ownFolderPath(): string {
+		return ownFolderFrom(this.settings.calendarFolder, this.settings.ownCalendarFolder);
+	}
+
+	/** The vault's name, for the `obsidian://open?vault=…` links in event files. */
+	vaultName(): string {
+		return this.app.vault.getName();
+	}
+
+	/**
+	 * Every own event file, read from the FOLDER rather than from the vault's file
+	 * index: the files are written with `adapter.write`, so a just-created event is
+	 * on disk before the index catches up.
+	 */
+	private async listOwnPaths(): Promise<string[]> {
+		const folder = this.ownFolderPath();
+		try {
+			const listing = await this.app.vault.adapter.list(folder);
+			return listing.files.filter((path) => isOwnEventFile(path, folder)).sort();
+		} catch {
+			return this.vaultPaths()
+				.filter((path) => isOwnEventFile(path, folder))
+				.sort();
+		}
+	}
+
+	/** Read one own event file with both parses: what to show, and what to edit. */
+	private async readOwnFile(path: string, mtime: number): Promise<OwnFile> {
+		let source = "";
+		try {
+			source = await this.app.vault.adapter.read(path);
+		} catch (error) {
+			console.error("Lam: could not read own event", path, error);
+		}
+		return { mtime, source, calendar: IcsCalendar.parse(source), draft: parseOwnEvent(source) };
+	}
+
+	/** One own event as its file has it right now; `null` when it is gone. */
+	async readOwnDraft(path: string): Promise<OwnEventDraft | null> {
+		try {
+			return parseOwnEvent(await this.app.vault.adapter.read(path));
+		} catch {
+			return null;
+		}
+	}
+
+	/** A blank draft for a new event at `seed` — what the "+" starts from. */
+	newDraft(seed: EventSeed): OwnEventDraft {
+		const day = seed.day === "" ? todayYmd() : seed.day;
+		const uid = newUid();
+		const base = { uid, title: "", location: "", description: "", notes: [], recurring: false };
+		if (seed.allDay) return { ...base, allDay: true, start: day, end: day };
+
+		// A timed event starts at the hour it was asked for and lasts an hour.
+		const start = parseLocalDateTime(`${day}T${seed.time ?? "09:00"}`) ?? new Date();
+		const end = new Date(start.getTime() + 3600_000);
+		return {
+			...base,
+			allDay: false,
+			start: formatLocalDateTime(start),
+			end: formatLocalDateTime(end),
+		};
+	}
+
+	/** LamHost: the "+" in either header, and an empty slot in Week/Day. */
+	createEvent(seed: EventSeed): void {
+		new EventFormModal(this, this.newDraft(seed)).open();
+	}
+
+	/** LamHost: the Edit button in an own event's details. */
+	editEvent(event: CalendarEvent): void {
+		if (event.source !== "own") return;
+		void this.readOwnDraft(event.calendarPath).then((draft) => {
+			if (!draft) {
+				new Notice("Lam: could not read that event's file.");
+				return;
+			}
+			new EventFormModal(this, draft, event.calendarPath).open();
+		});
+	}
+
+	/** LamHost: the Delete button, after the modal asked for confirmation. */
+	async deleteEvent(event: CalendarEvent): Promise<void> {
+		if (event.source !== "own") return;
+		const file = this.app.vault.getAbstractFileByPath(event.calendarPath);
+		if (!(file instanceof TFile)) {
+			new Notice("Lam: that event is already gone.");
+			await this.syncCalendars(true);
+			return;
+		}
+		try {
+			// The user's own trash setting decides whether this is recoverable.
+			const trash = this.app.fileManager.trashFile;
+			if (typeof trash === "function") await trash.call(this.app.fileManager, file);
+			else await this.app.vault.delete(file);
+		} catch (error) {
+			new Notice(`Lam: could not delete the event — ${message(error)}`);
+			return;
+		}
+		await this.syncCalendars(true);
+		this.schedulePublish();
+	}
+
+	/**
+	 * OwnCalendarHost: write one draft. A new event becomes `<uid>.ics`; an edit
+	 * rewrites the existing file in place, keeping every property Lam does not
+	 * manage (see `updateEventIcs`).
+	 */
+	async saveOwnEvent(draft: OwnEventDraft, existingPath: string | null): Promise<void> {
+		const folder = this.ownFolderPath();
+		await this.ensureFolder(folder);
+		const path = existingPath ?? ownEventPath(folder, draft.uid);
+
+		let existing: string | null = null;
+		try {
+			existing = await this.app.vault.adapter.read(path);
+		} catch {
+			existing = null;
+		}
+		const body =
+			existing === null ? createEventIcs(draft, this.vaultName()) : updateEventIcs(existing, draft, this.vaultName());
+
+		await this.app.vault.adapter.write(path, body);
+		await this.syncCalendars(true);
+		this.schedulePublish();
+	}
+
+	/** Create the own folder when it is missing. */
+	private async ensureFolder(folder: string): Promise<void> {
+		if (folder === "") return;
+		const adapter = this.app.vault.adapter;
+		if (await adapter.exists(folder)) return;
+		try {
+			await this.app.vault.createFolder(folder);
+		} catch (error) {
+			// A parent may still be missing on a fresh vault; the write below then
+			// reports the real problem.
+			console.error("Lam: could not create the own calendar folder", folder, error);
+		}
+	}
+
+	/** Rewrite every own event that links to a note (or folder) that moved. */
+	private async updateLinkedNotes(oldPath: string, newPath: string): Promise<void> {
+		if (this.ownFiles.size === 0) return;
+		let changed = false;
+		for (const [path, file] of this.ownFiles) {
+			const next = renameNoteInIcs(file.source, oldPath, newPath, this.vaultName());
+			if (next === null) continue;
+			try {
+				await this.app.vault.adapter.write(path, next);
+				changed = true;
+			} catch (error) {
+				console.error("Lam: could not follow a moved note", path, error);
+			}
+		}
+		if (!changed) return;
+		await this.syncCalendars(true);
+		this.schedulePublish();
+	}
+
+	/* ---------------- publishing the own calendar (one-way) ---------------- */
+
+	/** The collection the own calendar is mirrored to; `null` when it is not. */
+	publishTarget(): { server: CalDavServer; path: string } | null {
+		const serverId = this.settings.publishServer;
+		const path = this.settings.publishPath;
+		if (serverId === "" || path === "") return null;
+		const server = this.settings.servers.find((item) => item.id === serverId);
+		return server ? { server, path } : null;
+	}
+
+	/** Publish after each local change, debounced: a burst is one round. */
+	private schedulePublish(): void {
+		if (this.publishTarget() === null) return;
+		if (this.publishTimer !== null) window.clearTimeout(this.publishTimer);
+		this.publishTimer = window.setTimeout(() => {
+			this.publishTimer = null;
+			void this.publishOwn();
+		}, PUBLISH_DELAY_MS);
+	}
+
+	/** The own folder as the publish set: every event, its UID and its hash. */
+	private async localPublishSet(): Promise<{ uid: string; hash: string; body: string }[]> {
+		const out: { uid: string; hash: string; body: string }[] = [];
+		for (const path of await this.listOwnPaths()) {
+			let body: string;
+			try {
+				body = await this.app.vault.adapter.read(path);
+			} catch {
+				continue;
+			}
+			const draft = parseOwnEvent(body);
+			if (!draft || draft.uid === "") continue;
+			out.push({ uid: draft.uid, hash: contentHash(body), body });
+		}
+		return out;
+	}
+
+	/**
+	 * Mirror the own folder to the configured collection. `PUT`s what is new or
+	 * changed, `DELETE`s what Lam published and no longer has, and nothing else —
+	 * see `publishDiff`. A failure changes nothing in `published`, so the next
+	 * round retries it, and the header shows the same faint "offline" note a failed
+	 * fetch does. Never a blocking error: the vault is the authority either way.
+	 */
+	async publishOwn(): Promise<void> {
+		const target = this.publishTarget();
+		if (target === null || this.publishing) return;
+		this.publishing = true;
+		this.lastPublishAttempt = Date.now();
+		let failed = false;
+
+		try {
+			const password = this.serverPassword(target.server);
+			if (password === null) {
+				console.warn("Lam: no password in secret storage for", target.server.name);
+				failed = true;
+			} else {
+				const local = await this.localPublishSet();
+				const plan = publishDiff(
+					local.map((event): LocalEvent => ({ uid: event.uid, hash: event.hash })),
+					this.settings.published,
+				);
+
+				let dirtied = false;
+				const published = { ...this.settings.published };
+				const bodies = new Map(local.map((event) => [event.uid, event.body]));
+
+				for (const event of plan.put) {
+					const body = bodies.get(event.uid);
+					if (body === undefined) continue;
+					try {
+						await putCalendarObject(
+							target.server.url,
+							target.server.username,
+							password,
+							target.path,
+							ownFileName(event.uid),
+							body,
+						);
+						published[event.uid] = event.hash;
+						this.lastSyncAt = Date.now();
+						dirtied = true;
+					} catch (error) {
+						failed = true;
+						console.error("Lam: publishing an event failed", event.uid, error);
+					}
+				}
+
+				for (const uid of plan.remove) {
+					try {
+						await deleteCalendarObject(
+							target.server.url,
+							target.server.username,
+							password,
+							target.path,
+							ownFileName(uid),
+						);
+						delete published[uid];
+						this.lastSyncAt = Date.now();
+						dirtied = true;
+					} catch (error) {
+						failed = true;
+						console.error("Lam: removing a published event failed", uid, error);
+					}
+				}
+
+				if (dirtied) {
+					this.settings.published = published;
+					await this.saveData(this.settings);
+				}
+			}
+		} catch (error) {
+			failed = true;
+			console.error("Lam: publishing the own calendar failed", error);
+		} finally {
+			this.publishing = false;
+		}
+
+		this.publishFailed = failed;
+		if (failed) console.warn("Lam: the own calendar could not be published — the next round retries.");
+		this.renderViews();
 	}
 
 	/* ---------------- tasks ---------------- */
@@ -1031,6 +1473,21 @@ function readCache(raw: unknown): Record<string, CalDavCacheEntry> {
 			to: entry.to,
 			events,
 		};
+	}
+	return out;
+}
+
+/**
+ * The `uid → contents hash` map of what Lam has published, cleaned field by
+ * field. It is the only record that lets Lam delete a resource on the server, so
+ * anything that is not a non-empty string is dropped rather than trusted.
+ */
+function readPublished(raw: unknown): Record<string, string> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const out: Record<string, string> = {};
+	for (const [uid, value] of Object.entries(raw as Record<string, unknown>)) {
+		if (uid === "" || typeof value !== "string" || value === "") continue;
+		out[uid] = value;
 	}
 	return out;
 }
