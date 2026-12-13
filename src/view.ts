@@ -1347,6 +1347,17 @@ export function renderDayMarks(
  * closed by Esc, a tap outside it, or the system back button — all chrome we no
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
+ * 0.6.19 keeps Obsidian's chrome but takes charge of two things about it, through
+ * `lamModalShell()` and two rules in styles.css scoped to it (so no other Obsidian
+ * modal changes): the close `×` is Lam's quiet one — an 18px icon in a 32px tap
+ * target with no fill, border or shadow in any state, only the icon's colour
+ * moving, `--text-muted` → `--text-normal` — instead of mobile's big filled round
+ * button; and on a phone the popup is as tall as its CONTENT. It used to be as
+ * tall as the sheet Obsidian gives a mobile modal, because `.modal-content` is a
+ * stretching flex item inside it, and the surplus read as blank space under the
+ * buttons; the bottom padding under them is now the popup's own side padding and
+ * nothing else (a centred popup needs no home-bar inset).
+ *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
  * colour marker (10px since 0.6.16) and the event's TITLE are in the modal's
  * own title bar (`Modal.titleEl`), on the line with the close `×` and wrapping
@@ -1379,7 +1390,8 @@ export function renderDayMarks(
  * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
  * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
  * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
- * them.
+ * them. Since 0.6.19 the row is the popup's last line, with no bottom margin or
+ * padding of its own.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1397,7 +1409,7 @@ class EventModal extends Modal {
 		contentEl.addClass("lam-modal");
 		lamModalShell(this);
 
-		// The title goes through Obsidian's own `setTitle` first, and the dot and
+		// The title goes through Obsidian's own `setTitle` first, and the marker and
 		// the status word are drawn into the element AFTER it: on mobile a modal's
 		// title element is rebuilt when the modal opens, so anything written into
 		// `titleEl` before that is thrown away.
