@@ -159,6 +159,8 @@ export async function refreshServers(
 		for (const server of plugin.settings.servers) {
 			const keys = serverCalendarKeys(plugin, server);
 			if (keys.length === 0) continue;
+			// A server Lam may not send a password to is not asked anything at all.
+			if (secrets.serverRefused(plugin, server)) continue;
 			plugin.serverAttempts.set(server.id, Date.now());
 			const password = secrets.serverPassword(plugin, server);
 
@@ -318,6 +320,7 @@ export function serverFor(
 	if (!parts) return null;
 	const server = plugin.settings.servers.find((item) => item.id === parts.serverId);
 	if (!server) return null;
+	if (secrets.serverRefused(plugin, server)) return null;
 	const password = secrets.serverPassword(plugin, server);
 	return password === null ? null : { server, path: parts.path, password };
 }

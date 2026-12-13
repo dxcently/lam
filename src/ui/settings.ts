@@ -11,6 +11,7 @@ import {
 	type TextComponent,
 } from "obsidian";
 import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "../caldav";
+import { originChanged, serverAddress } from "../serverUrl";
 import {
 	calendarEntries,
 	isSourceFile,
@@ -129,6 +130,27 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/* ---------------- path settings ---------------- */
 
+	/** Take a field's value when it is left, never on every keystroke: a half-typed
+	 *  address must not be saved between two of them. */
+	private commitOnLeave(
+		input: HTMLInputElement,
+		read: () => string,
+		take: (value: string) => void | Promise<void>,
+		when: { blur: boolean; enter: boolean } = { blur: true, enter: true },
+	): void {
+		const commit = (): void => {
+			void Promise.resolve(take(read().trim()));
+		};
+		if (when.blur) input.addEventListener("blur", commit);
+		if (when.enter) {
+			input.addEventListener("keydown", (event) => {
+				if (event.key !== "Enter") return;
+				event.preventDefault();
+				commit();
+			});
+		}
+	}
+
 	private pathPicker(
 		setting: Setting,
 		options: {
@@ -161,20 +183,18 @@ export class LamSettingTab extends PluginSettingTab {
 			text.setPlaceholder(options.placeholder);
 			text.inputEl.setAttribute("aria-label", options.placeholder);
 			new PathSuggest(this.app, text.inputEl, { items, onPick: take });
-			text.inputEl.addEventListener("keydown", (event) => {
-				if (event.key !== "Enter") return;
-				event.preventDefault();
-				void take(text.getValue());
-			});
-			if (options.commitOnLeave === true) {
-				const rendered = (options.value ?? "").trim();
-				text.inputEl.addEventListener("blur", () => {
-					const typed = text.getValue().trim();
-					void Promise.resolve(take(typed)).then(() => {
-						if (typed !== rendered) options.onLeave?.();
-					});
-				});
-			}
+			// Enter takes a pick on every row; leaving the field only commits a
+			// row that HOLDS a value — an "add one" row must not add a stray path.
+			const rendered = (options.value ?? "").trim();
+			this.commitOnLeave(
+				text.inputEl,
+				() => text.getValue(),
+				async (typed) => {
+					await take(typed);
+					if (typed !== rendered) options.onLeave?.();
+				},
+				{ blur: options.commitOnLeave === true, enter: true },
+			);
 		});
 
 		setting.addExtraButton((button) =>
@@ -477,25 +497,31 @@ export class LamSettingTab extends PluginSettingTab {
 	/** One server: a connection (URL, account, password, owner, interval) plus its calendars. */
 	private renderServer(server: CalDavServer): void {
 		const group = new SettingGroup(this.containerEl).setHeading(serverSectionTitle(server));
+		// Repainted when the address is committed, so the rows under it stay honest.
+		const repaint: (() => void)[] = [];
 
-		group.addSetting((setting) =>
-			setting
-				.setName("Base URL")
-				.addText((text) => {
-					noTextAssist(text.inputEl);
-					text
-						.setPlaceholder("https://radicale.example.com")
-						.setValue(server.url)
-						.onChange(async (value) => {
-							const next = normalizeServerUrl(value);
-							if (next === server.url) return;
-							server.url = next;
-							// A different server means every cached body is suspect.
-							this.forgetServerCalendars(server, false);
-							await this.plugin.saveSettings();
-						});
-				}),
-		);
+		group.addSetting((setting) => {
+			setting.setName("Base URL");
+			// The address a password may go to: said under the field, not in a dialog.
+			const warning = setting.descEl.createDiv({ cls: "lam-server-url-warning" });
+			const paintWarning = (): void => {
+				const refusal = serverAddress(server.url).refusal;
+				warning.setText(refusal === "" ? "" : `⚠ ${refusal}`);
+				warning.toggleClass("is-hidden", refusal === "");
+			};
+			paintWarning();
+			repaint.push(paintWarning);
+
+			setting.addText((text) => {
+				noTextAssist(text.inputEl);
+				text.setPlaceholder("https://radicale.example.com").setValue(server.url);
+				// Saved on leaving the field, never on a keystroke: a half-typed
+				// address must never be the one the password is sent to.
+				this.commitOnLeave(text.inputEl, () => text.getValue(), (value) =>
+					this.setServerUrl(server, value, repaint),
+				);
+			});
+		});
 
 		group.addSetting((setting) =>
 			setting
@@ -511,7 +537,7 @@ export class LamSettingTab extends PluginSettingTab {
 				}),
 		);
 
-		this.renderPassword(group, server);
+		repaint.push(this.renderPassword(group, server));
 
 		group.addSetting((setting) =>
 			setting
@@ -570,8 +596,10 @@ export class LamSettingTab extends PluginSettingTab {
 		);
 	}
 
-	private renderPassword(group: SettingGroup, server: CalDavServer): void {
+	/** The password row; the returned call re-reads it after the address moved. */
+	private renderPassword(group: SettingGroup, server: CalDavServer): () => void {
 		const storage = this.secretStorage();
+		let component: SecretComponent | null = null;
 
 		group.addSetting((setting) => {
 			setting.setName("Password");
@@ -591,7 +619,7 @@ export class LamSettingTab extends PluginSettingTab {
 
 			setting.setDesc("Stored in Obsidian's secret storage.");
 			setting.addComponent((el) => {
-				const component = new SecretComponent(this.app, el);
+				component = new SecretComponent(this.app, el);
 				component.setValue(server.secretId);
 				component.onChange(async (value) => {
 					const id = value ?? "";
@@ -607,6 +635,30 @@ export class LamSettingTab extends PluginSettingTab {
 				return component;
 			});
 		});
+
+		return () => component?.setValue(server.secretId);
+	}
+
+	/** Take the address a field was left with, and unbind a password from another one. */
+	private async setServerUrl(server: CalDavServer, value: string, repaint: readonly (() => void)[]): Promise<void> {
+		const next = normalizeServerUrl(value);
+		if (next === server.url) return;
+		// A different server means every cached body is suspect, and a password given
+		// to one origin is not the password for another: it is detached here, though
+		// the secret itself stays in Obsidian's storage.
+		const moved = originChanged(server.url, next);
+		server.url = next;
+		this.forgetServerCalendars(server, false);
+		if (moved) {
+			server.secretId = "";
+			new Notice("Lam: Server address changed — enter the password again.");
+		}
+		await this.plugin.saveSettings();
+		for (const paint of repaint) paint();
+		// The dropped cache is gone from the views at once; the next round refills it,
+		// and until a password is set again no request leaves for this server.
+		this.plugin.invalidateEvents();
+		this.plugin.renderViews();
 	}
 
 	/** "Discover calendars" plus the calendars it found, each with colour + toggle. */
@@ -622,6 +674,13 @@ export class LamSettingTab extends PluginSettingTab {
 						.setButtonText("Discover calendars")
 						.setCta()
 						.onClick(async () => {
+							// Discovery carries the password too, so a refused address is
+							// asked nothing at all.
+							const refusal = serverAddress(server.url).refusal;
+							if (refusal !== "") {
+								new Notice(`Lam: ${refusal}.`);
+								return;
+							}
 							button.setDisabled(true);
 							button.setButtonText("Discovering…");
 							try {

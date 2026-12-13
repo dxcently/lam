@@ -78,6 +78,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	readonly serverResources = new Map<string, Map<string, ServerResource>>();
 	/** Calendars a write was refused on (401/403), read-only until next Discover. */
 	readonly writeDenied = new Set<string>();
+	/** Servers Lam will not contact (plain http, an address it cannot read): said once. */
+	readonly urlRefusals = new Set<string>();
 	/** Note renames whose server-side `PUT` failed; retried after the next refresh. */
 	pendingNoteRenames: { oldPath: string; newPath: string }[] = [];
 	rebuildTimer: number | null = null;

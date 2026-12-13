@@ -73,7 +73,9 @@ export async function publishOwn(plugin: LamPlugin): Promise<void> {
 
 	try {
 		const password = secrets.serverPassword(plugin, target.server);
-		if (password === null) {
+		if (secrets.serverRefused(plugin, target.server)) {
+			failed = true;
+		} else if (password === null) {
 			console.warn("Lam: no password in secret storage for", target.server.url);
 			failed = true;
 		} else {
