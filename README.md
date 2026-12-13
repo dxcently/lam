@@ -350,7 +350,7 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's **High priority** section (only when the day shown
   is today), then the day itself — its events and its tasks, one Org-agenda-like
-  row each, described under [List rows](#list-rows-068-tightened-in-069). Then
+  row each, described under [List rows](#list-rows-068-tightened-in-069-and-0611). Then
   **Upcoming** lists the next days after the selected day that actually have
   something on them, scanning as far as **Upcoming range (days)** (14 by default)
   and stopping at 7 days, drawn with the same rows — each heading saying how far
@@ -402,7 +402,7 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   only in today's column. **Day** view on a narrow pane is the same grid with one
   column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped. Each item
-  is one [list row](#list-rows-068-tightened-in-069), and each day heading after
+  is one [list row](#list-rows-068-tightened-in-069-and-0611), and each day heading after
   today also says how far off it is ("· in 3 d.", "· tomorrow"); when the list
   starts at today it opens with a **High priority** section.
 - The panel keeps **one focus date** — the day last selected or navigated to —
@@ -491,7 +491,7 @@ server a card of its own), so it needed no change.
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
 
-### List rows (0.6.8, tightened in 0.6.9)
+### List rows (0.6.8, tightened in 0.6.9 and 0.6.11)
 
 The three **list** surfaces — the sidebar's day agenda, its **Upcoming** list and
 the full panel's **Agenda** view (and every ```lam``` block, which reuses the same
@@ -507,15 +507,41 @@ Org agenda entry. Week/Day grids, Month and Year are unchanged.
 Three columns, and the first visible thing in a row starts at the same left edge
 as the day heading above it: a **leading cell** that holds an event's **time** or
 a task's **checkbox** (never an empty column in front of either), the **title**
-with a task's **priority** letter in front of it, then pushed right the
-**source** — a task's note basename, or an event's calendar name, written in that
-calendar's own colour. The leading cell is `max-content` with a
-`min-width` of the widest time (`12:05–14:59`, ~11ch in tabular figures), so every
-title in a list starts at the same offset. The title is what shrinks first: the
-source keeps up to `12ch` and ellipsizes only beyond that. On a list under ~300px
-wide (a phone, a small sidebar) the source — with a task's label —
-moves to a second faint line under the title rather than being cut to a letter.
-Rows are separated by hairlines and hover with `--background-modifier-hover`.
+with a task's **priority** letter in front of it, then the **source** — a task's
+note basename, or an event's calendar name, written in that calendar's own colour.
+The leading cell is `max-content` with a `min-width` of the widest time
+(`12:05–14:59`, ~11ch in tabular figures), so every title in a list starts at the
+same offset. Rows are separated by hairlines and hover with
+`--background-modifier-hover`.
+
+Since **0.6.11** the source earns the title's line only when it is a **stamp** on
+it, and the title always has priority for the first line:
+
+- A source is inline at the right of the title ONLY when its rendered text — the
+  name plus a task's "when" label — is **≤ 10 columns**, and it still leaves the
+  title at least 60% of the row (the source column is `fit-content(40%)`, so the
+  title cannot be squeezed further). Short and one-word: `Personal`, `Notes`.
+- Anything longer gets a **second line of its own**, under the title, starting at
+  the title's left edge (the same column the title starts in, not under the time
+  or the checkbox), in `--font-ui-smaller`. There it is shown **in full** and may
+  wrap — never ellipsised — so `Work Calendar`, `Personal and Family` or
+  `Notes · Due today` all read completely. Calendar names keep their calendar
+  colour, a note's name stays `--text-faint`, and a task's status-coloured label
+  follows the name on that line after ` · `.
+
+```
+16:00–17:00   The quarterly planning meeting
+              Team · Due today
+```
+
+The title keeps its single-line ellipsis and, when the source is below, uses the
+whole remaining width. A two-line row is simply taller — the hairline, the
+vertical padding and the alignment with the day heading are unchanged. The rule
+itself is the pure `sourcePlacement(text, …)` in `src/rows.ts`, decided per row
+from the text (full-width CJK and emoji count as two columns, so a CJK name is
+measured by its width, not its character count); a **container-query fallback**
+still drops even a short source below once the list itself is under ~300px wide (a
+phone, a small sidebar).
 
 Since **0.6.10** a row carries **no dot and no colour bar**: the small dot that
 used to lead an event's source is gone, because the calendar's name is already
@@ -777,7 +803,8 @@ npm test         # vitest: task lines and their Tasks statuses, priority → [A]
                  #         editing a fetched resource (VTIMEZONE/VALARM kept, SEQUENCE
                  #         bumped), cross-source de-duplication, day buckets, own-event
                  #         files (round-trip, all-day, linked notes), publish diff,
-                 #         the additional-file rules and the excluded-folders list
+                 #         the additional-file rules and the excluded-folders list,
+                 #         where a row's source sits (inline or on its own line)
 ```
 
 Copy (or symlink) `main.js`, `manifest.json` and `styles.css` into
