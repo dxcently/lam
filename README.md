@@ -378,6 +378,37 @@ On mobile the views clear Obsidian's floating toolbar at the bottom:
 Agenda / Week / Day views alike, so the toolbar never covers the last week, the
 last hour or the end of a list.
 
+### Opening an `.ics` file (0.6.1)
+
+Since **0.6.1** the `ics` extension belongs to the full panel, so clicking a
+calendar file in the **file explorer**, picking one in the **quick switcher** or
+following a **link** to it opens the panel instead of a blank tab. What it shows
+is decided by the path — one small, tested function
+(`resolveIcsTarget` in `src/openFile.ts`):
+
+- **`<calendar folder>/<name>.ics`** — one read-only calendar: the full panel,
+  **filtered** to that calendar. A small chip in the header reads
+  `<name> ✕`; tap it to clear the filter. The filter is *temporary*: it lives in
+  the view, is cleared when the panel closes, and **never changes a show/hide
+  toggle** — so a calendar you have hidden in settings still shows while
+  filtered. **Tasks are hidden** while a filter is on, and only the filter's own
+  events are drawn in every mode (Year, Month, Week, Day, Agenda).
+- **`<own folder>/<uid>.ics`** — one event of [Lam's own calendar](#the-own-calendar):
+  the panel opens on that event's **Day** and its details modal opens with it. No
+  filter.
+- **Any other `.ics` in the vault** — parsed and shown the same way (filter +
+  chip, named after the file), **for this session only**: nothing is added to the
+  settings and the file is never written to.
+- Anything else is not ours to open.
+
+Opening a file when a full panel is already open never stacks a second one — one
+panel is left, showing what you opened. Opening the panel from the ribbon, the
+command or the sidebar button is unchanged: no file, no filter.
+
+The filter is bordered only — a hairline `--background-modifier-border` box with
+`--radius-s`, muted text and no fill — so it looks native in light and dark
+themes like the rest of the header.
+
 ### Event details
 
 Tapping an event anywhere — a month chip, an agenda row, a Week/Day block, the
@@ -419,6 +450,9 @@ timed, `TZID` and multi-day events are shown in local time. All-day values stay
 A file is parsed **once** and re-expanded per view, so only a file whose mtime
 moved is read again. Nothing about a vault file's events is cached in
 `data.json` — the vault is the only copy, and there are no credentials in it.
+
+Opening one of these files opens the full panel filtered to that calendar — see
+[Opening an `.ics` file](#opening-an-ics-file-061).
 
 ### Events (CalDAV servers, optional)
 
