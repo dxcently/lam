@@ -800,6 +800,13 @@ export function formatRange(from: string, to: string): string {
  * task box already use (see styles.css). A list of rows stays a list of rows; the
  * only colour BARS in Lam are inside the Week/Day grid, where a block's extent
  * is the event itself.
+ *
+ * One exception, since 0.6.20: the SIDEBAR's two lists wear a 3px colour EDGE down
+ * the row instead of the calendar's name (see `--lam-row-edge` below). That is a
+ * class on the sidebar's list container (`lam-rows-edged`, `sidebar.ts`) and CSS,
+ * not a second renderer: the row writes its calendar's colour onto itself wherever
+ * it is drawn, and only an edged list draws it. The panel's lists and Agenda are
+ * unchanged, calendar names and all.
  */
 
 /** The row's marker: the real Obsidian checkbox, inside the leading cell. */
@@ -819,7 +826,9 @@ const SOURCE_BELOW_CLASS = "is-source-below";
  * stands, and how to flip it. Two things on an event's line carry it — the TIME
  * and the CALENDAR'S NAME — because they are the parts of the row that are not
  * the title, and the title (and the rest of the row) belongs to the details
- * modal. Left off where the row has nothing to mark: a cancelled event.
+ * modal. In the SIDEBAR the name is not drawn (0.6.20 draws a colour edge in its
+ * place), so there the time is the only control. Left off where the row has
+ * nothing to mark: a cancelled event.
  */
 interface DoneTarget {
 	done: boolean;
@@ -838,7 +847,8 @@ function doneLabel(done: boolean): string {
  * calendar's name at the right is the other), so on an event that can be marked
  * the cell is a `role="button"` with a pointer cursor and a hover: it reads as
  * something to tap, and the row underneath stays what opens the details. It stops
- * its own click, so one tap never does both.
+ * its own click, so one tap never does both. In the sidebar, where the name gives
+ * way to the colour edge (0.6.20), it is the ONE control, and it still works.
  *
  * A done occurrence carries NO mark here (0.6.16 removed the small `✓` that used
  * to sit before the time, and with it the trick that kept it out of the flow):
@@ -876,7 +886,10 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
  *
  * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
  * is no dot in front of it (0.6.10), so nothing is reserved before the source and
- * every row is exactly as wide as its text.
+ * every row is exactly as wide as its text. In the SIDEBAR the name is not drawn
+ * at all (0.6.20 — the row wears the colour as a left edge instead, see
+ * `.lam-rows-edged`), which is CSS: the source is still built here, and the
+ * colour is still written onto the row for that edge.
  *
  * `late` (0.6.17) is the red `N d. late` an OVERDUE deadline carries: it is drawn
  * at the right of the title's line, BEFORE the calendar's name (`2 d. late ·
@@ -1094,7 +1107,13 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	// Since 0.6.12 a task belongs to the Tasks CALENDAR, so its note's name is
 	// drawn in that calendar's colour — the same rule an event's calendar name
 	// follows. The "when" label keeps its own status colour.
-	rowSource(row, taskSource(task), when, tasksColor(host.settings.calendars));
+	//
+	// That colour is also the row's EDGE in the sidebar, which is why it is
+	// resolved once: a task's edge is the Tasks calendar's colour (0.6.20).
+	const color = tasksColor(host.settings.calendars);
+	const edge = markerColor(color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
+	rowSource(row, taskSource(task), when, color);
 }
 
 /**
@@ -1135,6 +1154,13 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (state.done) classes.push("is-done");
 	if (state.overdue) classes.push("is-overdue");
 	const row = el(parent, "div", classes.join(" "));
+
+	// The row's calendar colour, for the EDGE only the sidebar draws (0.6.20): the
+	// same colour its calendar's name is drawn in, through `markerColor()` so a
+	// stored "none" leaves the CSS fallback (`--text-muted`, the month dot's) in
+	// place instead of painting a bar in nothing.
+	const edge = markerColor(event.color);
+	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
 
 	// A cancelled event has no done mark to flip, so neither of its two controls
 	// exists; every other event — a read-only calendar's included — has both.

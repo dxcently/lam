@@ -858,7 +858,9 @@
 /* A plain row, like one `tree-item-self` line: no box, no fill of its own.
    Three columns — leading cell, title, source — with the same left padding the
    day heading above it has, so nothing is indented against the heading. A row
-   carries no colour bar of its own (0.6.10): its colours stay in the text.
+   carries no colour bar and no dot here (0.6.10): its calendar's colour is in its
+   TEXT — except in the sidebar, whose lists put a 3px edge down the row instead
+   (`.lam-rows-edged`, after the narrow-list block below).
 
    The source column is `fit-content(40%)` since 0.6.11, not `max-content`: a
    source may never take more than 40% of the row, so the TITLE always keeps 60%
@@ -1323,6 +1325,68 @@
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}
+}
+
+/*
+ * THE SIDEBAR'S COLOUR EDGE (0.6.20). In the sidebar only — the day agenda under
+ * the month, and Upcoming — a row says which calendar it belongs to with a 3px
+ * square edge down its left side, in that calendar's colour, instead of with the
+ * calendar's name in that colour at the right of the line. The sidebar is the
+ * compact surface: the edge costs the row no width, while a calendar's name was
+ * the first thing to take the title's line or to drop onto a second one.
+ *
+ * The class is on the sidebar's LIST containers (`lam-rows-edged`, sidebar.ts) and
+ * not on the rows, so the shared row renderer stays shared: it writes the colour
+ * onto the row as `--lam-row-edge` wherever the row is drawn, and only a list
+ * carrying this class draws it. The full panel's lists and its Agenda keep the
+ * calendar's name and get no edge. `--lam-row-edge` falls back to `--text-muted`,
+ * exactly as a month cell's dot does for a calendar with no colour stored.
+ *
+ * `border-left`, not a pseudo-element: it is part of the row's own box, so it is
+ * the row's full height whatever the row holds and square whatever radius a theme
+ * gives `.lam-row`, and the row's own `--size-4-2` left padding is the gap between
+ * the edge and the row's content.
+ */
+.lam-rows-edged .lam-row {
+	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
+}
+
+/* …and the calendar's NAME goes with it (0.6.20): an event row in the sidebar shows
+   the edge instead, so the name — and the ` · ` that would have introduced it — is
+   not drawn. It was also the one thing that took a SECOND line under the title when
+   it was long, so an event row here is always one line: no `is-source-below` grid
+   and no second row, whatever the name would have measured. A task keeps its source
+   (the note it lives in) and its "when" label: neither is a calendar's name, and
+   the edge does not say either of them. */
+.lam-rows-edged .lam-row-event .lam-row-source,
+.lam-rows-edged .lam-row-event .lam-row-sep {
+	display: none;
+}
+
+.lam-rows-edged .lam-row-event {
+	--lam-row-cross-shift: 0px;
+	grid-template-columns: max-content minmax(0, 1fr) auto;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-lead {
+	grid-column: 1;
+	grid-row: 1;
+	align-self: center;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-main {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.lam-rows-edged .lam-row-event .lam-row-right {
+	grid-column: 3;
+	grid-row: 1;
+	display: flex;
+	align-items: baseline;
+	max-width: none;
+	overflow: visible;
+	white-space: nowrap;
 }
 
 .lam-check {

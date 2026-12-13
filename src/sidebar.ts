@@ -148,7 +148,12 @@ export class LamSidebarView extends LamViewBase {
 		this.renderCompactMonth(month, events, tasks);
 
 		const scroll = el(root, "div", "lam-scroll lam-sidebar-scroll");
-		const agenda = el(scroll, "div", "lam-sidebar-agenda");
+		// `lam-rows-edged` is the sidebar's own row treatment (0.6.20): the rows in
+		// this container and in each Upcoming day wear a 3px colour edge down their
+		// left side instead of their calendar's name. It is a class on the LIST, not a
+		// second renderer — the shared one writes `--lam-row-edge` and `styles.css`
+		// draws it here only. The panel's Agenda and day lists keep their names.
+		const agenda = el(scroll, "div", "lam-sidebar-agenda lam-rows-edged");
 		// The High priority section sits at the top of the day agenda, and only
 		// when that agenda starts at today — an agenda for a day next week has no
 		// business claiming what is urgent now. It is never drawn for "Overdue",
@@ -172,7 +177,7 @@ export class LamSidebarView extends LamViewBase {
 		}
 		let shownWeek = -1;
 		for (const day of days) {
-			const group = el(upcoming, "div", "lam-upcoming-day");
+			const group = el(upcoming, "div", "lam-upcoming-day lam-rows-edged");
 			const head = el(group, "div", "lam-upcoming-head");
 			const label = clickable(
 				head,
