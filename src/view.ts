@@ -51,7 +51,19 @@
  * actually moved (`LamViewBase.tickClock`).
  */
 
-import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
+import {
+	Component,
+	getIconIds,
+	ItemView,
+	MarkdownRenderer,
+	Menu,
+	Modal,
+	Setting,
+	TFile,
+	setIcon,
+	type App,
+	type WorkspaceLeaf,
+} from "obsidian";
 import {
 	dayLabel,
 	dayOfYear,
@@ -73,6 +85,7 @@ import {
 } from "./agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "./filter";
 import type { FilterMenuView } from "./filterMenu";
+import { descriptionMarkdown } from "./description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import type { EventState } from "./passed";
@@ -1480,20 +1493,24 @@ export function renderDayMarks(
  * buttons; the bottom padding under them is now the popup's own side padding and
  * nothing else (a centred popup needs no home-bar inset).
  *
- * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
- * colour marker (10px since 0.6.16) and the event's TITLE are in the modal's
- * own title bar (`Modal.titleEl`), on the line with the close `×` and wrapping
- * to at most two lines with an ellipsis — so the body no longer opens with a
- * title block of its own and starts with what the modal is FOR: When, Where,
- * Calendar. Those are ONE two-column grid (0.6.19): its label column is
+ * 0.6.15 is a clean-up of how the content sits in that chrome. The event's TITLE is
+ * in the modal's own title bar (`Modal.titleEl`), on the line with the close `×`
+ * and wrapping to at most two lines with an ellipsis — so the body no longer opens
+ * with a title block of its own and starts with what the modal is FOR: When,
+ * Where. Those are ONE two-column grid (0.6.19): its label column is
  * `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
  * had a fixed 56px track, which on a phone was narrower than the word "Calendar"
  * and let the label paint over its value — with a `--size-4-3` column gap, a
  * `--size-4-2` row gap, and every value wrapping inside its own column. Then the
- * description, clamped to six lines (`-webkit-line-clamp` in styles.css) across
- * both columns with a "Show more" / "Show less" text link that only appears when
- * there really is more. The body scrolls when it has to, inside Obsidian's own
- * modal padding.
+ * description, MARKDOWN since 0.6.20 and clamped to six lines
+ * (`-webkit-line-clamp` in styles.css) across both columns, with a "Show more" /
+ * "Show less" text link under it that opens the source details too. The body
+ * scrolls when it has to, inside Obsidian's own modal padding.
+ *
+ * 0.6.20 moved three things around that description: the calendar's colour is the
+ * box's left EDGE now rather than a mark in the title bar, the status word has its
+ * own line under the title, and the "Calendar" row joined the details under "Show
+ * more" — see `onOpen`, `renderStatus` and `renderSource`.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
@@ -1524,6 +1541,13 @@ class EventModal extends Modal {
 	private expanded = false;
 	/** The description block "Show more" un-clamps; null when there is none. */
 	private descEl: HTMLElement | null = null;
+	/**
+	 * The lifecycle the rendered description's own handlers hang from (0.6.20):
+	 * `MarkdownRenderer.render` takes a `Component` and attaches the link handling it
+	 * sets up to it, so it is loaded with the popup and unloaded with it — nothing
+	 * rendered into a closed popup keeps listening.
+	 */
+	private markdown: Component | null = null;
 
 	constructor(host: LamHost, event: CalendarEvent) {
 		super(host.app);
@@ -1535,6 +1559,8 @@ class EventModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 		lamModalShell(this);
+		this.markdown = new Component();
+		this.markdown.load();
 		// The popup's colour EDGE (0.6.20): a 4px strip down its whole left side, in
 		// the calendar's own colour, is what says which calendar this event is from —
 		// the box wears the class and the colour, `styles.css` draws the strip. Since
@@ -1635,6 +1661,10 @@ class EventModal extends Modal {
 	}
 
 	onClose(): void {
+		// The rendered description's handlers die with the popup (0.6.20), before the
+		// nodes they were attached to go.
+		this.markdown?.unload();
+		this.markdown = null;
 		this.contentEl.empty();
 	}
 
@@ -1686,10 +1716,67 @@ class EventModal extends Modal {
 		this.renderRow(parent, "Path", parts.path, true);
 	}
 
-	/** The description, clamped — across both grid columns. */
+	/**
+	 * The description as MARKDOWN (0.6.20), rendered by Obsidian's own renderer — so
+	 * bullet lists, bold, italics, external hyperlinks and `[[internal links]]` all
+	 * read and behave as they do in a note. Until 0.6.20 it was plain text in a
+	 * `white-space: pre-wrap` box: a description holding Markdown showed its
+	 * asterisks, and a link was a string.
+	 *
+	 * Three guards, because a description comes from a calendar the user does not
+	 * control:
+	 *
+	 *  - the TEXT is unescaped and stripped of embed syntax first
+	 *    (`descriptionMarkdown` in description.ts), so `![[…]]` and `![…](…)` never
+	 *    reach the renderer and nothing is ever fetched for them;
+	 *  - whatever the renderer produced that could still load something —
+	 *    `img`, `iframe`, `audio`, `video`, `.internal-embed`, `.external-embed`,
+	 *    from raw HTML in the text — is deleted as soon as it lands;
+	 *  - the `Component` the renderer registers its handlers on is loaded with the
+	 *    popup and unloaded with it, so nothing outlives the block.
+	 *
+	 * Clicking an `a.internal-link` opens the note and closes the popup — a link in
+	 * a popup is a way to leave it. The click is caught in the CAPTURE phase here,
+	 * so it is decided before any handler the renderer itself put on the anchor.
+	 * An external link is left to Obsidian, which opens it in the browser.
+	 *
+	 * `sourcePath` is the first linked note's path when the event has one — that is
+	 * what makes a relative link inside the description resolve against the note the
+	 * event belongs to — and "" otherwise.
+	 */
 	private renderDescription(parent: HTMLElement): void {
-		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
+		const text = descriptionMarkdown(this.event.description);
+		if (text === "") return;
+		const desc = el(parent, "div", "lam-modal-desc");
 		this.descEl = desc;
+		const component = this.markdown;
+		if (component === null) return;
+
+		desc.addEventListener(
+			"click",
+			(evt) => {
+				const target = evt.target;
+				const link = target instanceof HTMLElement ? target.closest("a.internal-link") : null;
+				if (link === null) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				const note = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
+				this.close();
+				void this.app.workspace.openLinkText(note, this.descriptionSourcePath(), false);
+			},
+			true,
+		);
+
+		void MarkdownRenderer.render(this.app, text, desc, this.descriptionSourcePath(), component).then(() => {
+			// Nothing remote survives, whatever way it got in.
+			const remote = desc.querySelectorAll("img, iframe, audio, video, .internal-embed, .external-embed");
+			for (const node of Array.from(remote)) node.remove();
+		});
+	}
+
+	/** What a relative link in the description resolves against: the event's note, or "". */
+	private descriptionSourcePath(): string {
+		return this.event.notes?.[0] ?? "";
 	}
 
 	/**

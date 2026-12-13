@@ -2509,10 +2509,24 @@
 	overflow-wrap: anywhere;
 }
 
-/* The description as plain text — never parsed as Markdown — clamped to six
-   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other) and
-   SPANNING both columns of the grid above, so it lines up with the popup's
-   edges rather than with the value column. */
+/* The description is MARKDOWN (0.6.20): Obsidian's own `MarkdownRenderer` fills this
+   block, so a bullet list, bold, italics, an external link and an internal
+   `[[note]]` link all come out as the user's theme draws them — and are clickable.
+   Until 0.6.20 it was `white-space: pre-wrap` PLAIN TEXT, which showed a
+   description's asterisks and brackets.
+
+   The clamp is unchanged: six lines of `-webkit-line-clamp` — which clamps the
+   RENDERED blocks too, because Chromium breaks a `-webkit-box`'s block children
+   into its line boxes — SPANNING both columns of the grid above, so it lines up
+   with the popup's edges rather than with the value column.
+
+   The block is compact on purpose: the popup is a summary, not a note. Paragraphs
+   and every other block carry ONE `--size-4-1` below them instead of the theme's
+   `1em`-ish margins, the first and last block are flush with the block's edges (so
+   the clamp measures text and not margin), lists keep a small indent, and the font
+   size is the popup's own — `.lam-modal-desc` is where it is set, and the rendered
+   children inherit. `.lam-modal-desc` is the popup's own class, so nothing here
+   reaches a rendered note. */
 .lam-modal-desc {
 	display: -webkit-box;
 	grid-column: 1 / -1;
@@ -2523,13 +2537,48 @@
 	font-size: var(--font-ui-small);
 	line-height: 1.5;
 	overflow-wrap: anywhere;
-	white-space: pre-wrap;
 }
 
 .lam-modal-desc.is-expanded {
 	display: block;
 	overflow: visible;
 	-webkit-line-clamp: unset;
+}
+
+.lam-modal-desc > :first-child {
+	margin-top: 0;
+}
+
+.lam-modal-desc > :last-child {
+	margin-bottom: 0;
+}
+
+.lam-modal-desc :is(p, ul, ol, blockquote, pre, table, .callout) {
+	margin: 0 0 var(--size-4-1);
+}
+
+.lam-modal-desc :is(ul, ol) {
+	margin-bottom: var(--size-4-1);
+	padding-inline-start: 1.3em;
+}
+
+.lam-modal-desc :is(ul, ol) :is(ul, ol) {
+	margin-top: var(--size-4-1);
+}
+
+.lam-modal-desc h1,
+.lam-modal-desc h2,
+.lam-modal-desc h3,
+.lam-modal-desc h4,
+.lam-modal-desc h5,
+.lam-modal-desc h6 {
+	margin: var(--size-4-2) 0 var(--size-4-1);
+	font-size: 1em;
+	font-weight: var(--font-semibold);
+}
+
+.lam-modal-desc a {
+	color: var(--text-accent);
 }
 
 /* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
