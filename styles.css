@@ -714,7 +714,9 @@
    surface that draws them (Month, the narrow week strip, Year and the sidebar
    mini-month). Only the shape changes: a done mark's 35% fade and an
    out-of-month day's dimming are opacity on the marks, so both styles keep them.
-   The event modal's dot is outside `.lam-root` and stays round. */
+   Since 0.6.19 the event popup's marker wears the class too — on its title bar,
+   because a modal is drawn outside `.lam-root` — so it is round for Dots and
+   square for Squares like every other mark. */
 .lam-root.lam-markers-squares .lam-dot,
 .lam-root.lam-markers-squares .lam-mini-dot,
 .lam-root.lam-markers-squares .lam-ring,
@@ -2279,10 +2281,11 @@
 	user-select: text;
 }
 
-/* The title bar (0.6.15): the calendar's colour dot and the event's title go in
+/* The title bar (0.6.15): the calendar's colour marker and the event's title go in
    Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
-   body, so the body starts with When / Where / Calendar. Room is left at the end
-   for the ✕, which the theme pins to the modal's corner. */
+   body, so the body starts with When / Where / Calendar. In the order of its
+   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner. Room is
+   left at the end for that ✕. */
 .lam-modal-titlebar {
 	display: flex;
 	align-items: flex-start;
@@ -2290,15 +2293,33 @@
 	padding-inline-end: var(--size-4-6, 28px);
 }
 
-/* The calendar's colour dot (0.6.16): 10px, FIRST in the bar and never shrunk
-   away from the title, centred on its first line. */
-.lam-modal-dot {
+/* The calendar's colour MARKER (0.6.16; it renders for every event and task since
+   0.6.19): 10px, FIRST in the bar and never shrunk away from the title, centred
+   on its first line.
+
+   `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
+   `<span>` is inline, and width/height do not apply to a non-replaced inline box,
+   so the marker only had a size while the flex run it sat in happened to give it
+   one. Obsidian's own `.is-phone` / `.is-mobile` rules restyle the title element
+   this bar is, and outside that flex context the span collapsed to 0×0 — in the
+   DOM, invisible on the phone. Its colour arrives as `--lam-marker-color` from
+   the event's calendar (`markerColor()` in marks.ts) and falls back to
+   `--text-muted`: exactly what a month cell's dot falls back to for a calendar
+   with no colour of its own. */
+.lam-modal-marker {
+	display: block;
 	flex: 0 0 auto;
 	width: 10px;
 	height: 10px;
 	margin-top: calc((1em * 1.3 - 10px) / 2);
 	border-radius: 50%;
-	background: var(--text-faint);
+	background: var(--lam-marker-color, var(--text-muted));
+}
+
+/* "Marker style: Squares" reaches the popup too (0.6.19): the bar carries the same
+   class a view root does, so the marker is a square when the setting says so. */
+.lam-markers-squares .lam-modal-marker {
+	border-radius: 0;
 }
 
 /* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
