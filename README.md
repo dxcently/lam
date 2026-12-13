@@ -92,8 +92,9 @@ Settings is four groups, each one card with a row per setting:
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
 | Week starts on Monday | Off: weeks start on Sunday |
 | Show tasks | On by default: off hides every vault task in both views and in `lam` blocks, leaving the calendars alone. The header's filter menu ticks the same setting. |
-| Show done tasks | Off by default: checked, `✅`-dated and cancelled `[-]` tasks are hidden |
+| Show done tasks | Off by default: tasks in a finished state — one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅` — are hidden. In-progress and waiting tasks always show. |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
+| Deadline warning days | **3** by default. A task due within this many days and with no `⏳` scheduled date also appears under today as `In N d.`, and counts as urgent in the High priority section. `0` turns the warning off. |
 | Excluded folders | Tasks in these folders are ignored. One row per folder — its path, with **×** to drop it — and a field under the list that takes an existing folder (typed with the same fuzzy dropdown, or **Browse**); it clears after adding. |
 
 Every path setting above offers the same two ways to answer it — type it, with a
@@ -343,12 +344,11 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
   1px accent outline, never a tinted block.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
-- Below the grid: that day's events (time + title, with the calendar's colour
-  bar, the location on a second line) followed by its tasks as tickable
-  checkboxes, using the same overdue rule as everywhere else. Then **Upcoming**
-  lists the next 7 days after the selected day that actually have something on
-  them. Both lists are plain rows separated by hairlines, with the calendar's
-  thin colour bar on the left.
+- Below the grid: that day's **High priority** section (only when the day shown
+  is today), then the day itself — its events and its tasks, one Org-agenda-like
+  row each, described under [List rows](#list-rows-068). Then **Upcoming** lists
+  the next 7 days after the selected day that actually have something on them,
+  drawn with the same rows.
 - The **open full calendar** icon in the header opens the full panel.
 
 ### Full panel — a tab in the main area
@@ -392,7 +392,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   third becomes a small `+N`. Hour rows are ~44px and the red now line appears
   only in today's column. **Day** view on a narrow pane is the same grid with one
   column, keeping the full strip — chips, and tasks with their tick boxes.
-- **Agenda** — the next 30 days, grouped by day, empty days skipped.
+- **Agenda** — the next 30 days, grouped by day, empty days skipped. Each item
+  is one [list row](#list-rows-068); when the list starts at today it opens with
+  a **High priority** section.
 - The panel keeps **one focus date** — the day last selected or navigated to —
   across all five views, so picking the 17th in Month and switching to Week shows
   the week that holds the 17th. `‹ ›` step that date by the unit you are in (a
@@ -414,9 +416,10 @@ lines, the sidebar's mini-month one line under each week. Text uses
 `--text-normal` / `--text-muted` / `--text-faint`, today is the accent-coloured
 bold day number, the focus day is a 1px accent underline in Week/Day and a 1px
 `--interactive-accent` box in Month, and the active view is accent text over an
-accent underline. Rows keep the thin calendar-colour bar and answer a hover with
-a colour change, not a grey wash. The only literal colours are the per-calendar
-colours you pick and the red "now" line.
+accent underline. List rows have no colour bar of their own — the source name
+carries the calendar — and answer a hover with `--background-modifier-hover`. The
+only literal colours are the per-calendar colours you pick and the red "now"
+line.
 
 On mobile the views clear Obsidian's floating toolbar at the bottom:
 `--mobile-toolbar-height` (96px when the theme exposes nothing) plus
@@ -471,6 +474,78 @@ server a card of its own), so it needed no change.
 - **Go to date** — tap the header's range label (the sidebar's month label too) to
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
+
+### List rows (0.6.8)
+
+The three **list** surfaces — the sidebar's day agenda, its **Upcoming** list and
+the full panel's **Agenda** view (and every ```lam``` block, which reuses the same
+renderer) — draw each item as one plain line built from columns, like an Org
+agenda entry. Week/Day grids, Month and Year are unchanged.
+
+```
+[✓] 09:00–10:00 [A] Call the plumber        Notes · Due today
+[ ]              [B] Read the manual        Todo · In 2 d.
+[ ]              [-] Old idea               Todo · 3 d. late
+```
+
+From the left: **marker**, **time** (events only), **priority** (tasks only),
+**title** (ellipsis), then pushed right the **source** — a task's note
+basename, an event's calendar name — and a **when** label for tasks. The
+calendar's colour is *not* drawn on the row; the source name carries it. Rows are
+separated by hairlines and hover with `--background-modifier-hover`. Day headings
+stay small muted text, and today's heading is accent coloured.
+
+The **when** label is one of `Sched.` (placed on today by its `⏳` date),
+`Due today`, `In N d.` (due inside the deadline-warning window), or `N d. late`
+(overdue, in `--text-error`); with none of those it is the task's status name
+whenever that name is not one of Obsidian Tasks' four core ones, so a custom
+*Waiting* status reads `Waiting`.
+
+#### Task states are Obsidian Tasks' states
+
+A checkbox character means whatever the user's **Obsidian Tasks** settings say it
+means. Lam reads Tasks' `coreStatuses` + `customStatuses` — each
+`{ symbol, name, nextStatusSymbol, type }` — from the running plugin, or from
+`<configDir>/plugins/obsidian-tasks-plugin/data.json` when the plugin is not
+reachable, and re-reads them on load and when that file changes (checked on the
+30-second tick). With Tasks absent it uses Tasks' own four defaults: ` ` Todo,
+`x` Done, `/` In Progress, `-` Cancelled. A `NON_TASK` symbol is not a task at
+all, so its lines are ignored. A character no status claims is a **to-do** task
+whose character is preserved when the line is written back.
+
+- The marker is a real task checkbox carrying `data-task` (the character) and, on
+  its wrapping element, `data-task-type` — so Lam's own fallback glyphs follow
+  what the character *means*: to do is the theme's empty box, done its tick, in
+  progress a half-filled box, cancelled a dash. Any custom symbol gets the glyph
+  of its type.
+- Row styling follows the type too: **cancelled** is struck through and faint,
+  **done** is muted, everything else is normal text.
+- **Tapping** the checkbox is exactly what Tasks does: it calls the Tasks API
+  (`apiV1.executeToggleTaskDoneCommand`) and writes back the result, so the
+  user's own status cycle, recurrence and `✅` date apply. Without the Tasks
+  plugin it steps along the fallback table.
+- **Right-click** (or press-and-hold on touch) opens a menu of the statuses by
+  name, in Tasks' order, with the current one ticked. Choosing one replaces only
+  the checkbox character — except a `DONE`-type status, which goes through the
+  toggle when that is what the toggle would land on, and otherwise writes the
+  character.
+- **Show done tasks** still governs finished work: `DONE` and `CANCELLED` types
+  are hidden unless it is on. In-progress and waiting tasks always show.
+- Search matches state names too: `waiting`, `doing`, `done`, `cancelled`.
+
+#### High priority and the deadline warning
+
+A list that **starts at today** — the sidebar's agenda when today is the selected
+day, and the panel's Agenda when its focus date is today — opens with a **High
+priority** section: the open tasks (`TODO` or `IN_PROGRESS`) at `🔺` or `⏫` that
+are dated today or earlier, or whose `📅` due date falls inside the warning
+window. Those rows are not repeated in the day list below.
+
+**Deadline warning days** (Settings → Tasks, `3` by default, `0` turns it off) is
+how many days ahead that window reaches: an unscheduled task due within it also
+appears under today with the label `In N d.`, and on its due day it reads
+`Due today`. A task with a `⏳` date already has a day of its own, so it gets no
+warning.
 
 ### Opening an `.ics` file (0.6.1)
 
@@ -537,9 +612,11 @@ overrides the filename.
 Every `.ics` file in the calendar folder is parsed with
 [ical.js](https://github.com/kewisch/ical.js) and expanded for the days on
 screen: `RRULE` / `RDATE` / `EXDATE` are expanded, `RECURRENCE-ID` overrides are
-placed at their own time, `STATUS:CANCELLED` events are skipped, and all-day,
-timed, `TZID` and multi-day events are shown in local time. All-day values stay
-`YYYY-MM-DD`.
+placed at their own time, and all-day, timed, `TZID` and multi-day events are
+shown in local time. All-day values stay `YYYY-MM-DD`. `STATUS` is read too: a
+`CANCELLED` event is kept, drawn with its title struck through and the word
+*cancelled* after it, and a `TENTATIVE` one carries *tentative* — editing a
+status is out of scope, only reading it.
 
 A file is parsed **once** and re-expanded per view, so only a file whose mtime
 moved is read again. Nothing about a vault file's events is cached in
@@ -576,11 +653,17 @@ writes: one file per event, `<uid>.ics`.
 Any list line with a checkbox is a task. The Tasks emoji fields read are:
 
 ```
-- [ ] Buy milk ⏳ 2026-01-10 📅 2026-01-12 🛫 2026-01-05 ✅ 2026-01-12 🔁 every week
+- [ ] Buy milk ⏳ 2026-01-10 📅 2026-01-12 🛫 2026-01-05 ✅ 2026-01-12 🔁 every week 🔺
 ```
 
 - **placement**: `⏳` when present, otherwise `📅`. A task with neither is ignored.
-- `🛫` start and `✅` done are shown as metadata; `[x]`, `✅` and `[-]` count as done.
+- **state**: the checkbox character, read through the Obsidian Tasks status table
+  (see [Task states](#task-states-are-obsidian-tasks-states)). A `NON_TASK`
+  symbol is not a task at all; an unknown one is a to-do task, preserved.
+- **priority**: `🔺`/`⏫`/`🔼`/`🔽`/`⏬`, drawn as `[A]`/`[A]`/`[B]`/`[C]`/`[C]`
+  and used by the High priority section. A line with none has no letter.
+- `🛫` start and `✅` done are shown as metadata; `✅` counts as done, as does a
+  `DONE` or `CANCELLED` status.
 - `🔁` recurrence is expanded for display: `every day`, `every N days`, `every week`,
   `every N weeks`, `every week on Monday, Thursday`, `every month`, `every N months`,
   `every month on the 1st`, `every month on the last`, `every year`.
@@ -589,11 +672,11 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 - Projected future occurrences get a **disabled** checkbox; only the real line is
   tickable. Clicking a task's text opens its note at that line.
 - Ticking uses the Tasks plugin's API when it is installed
-  (`apiV1.executeToggleTaskDoneCommand`), so recurrence and done-dates behave
-  exactly as they do in Tasks; without Tasks, the checkbox is toggled in place.
-  The line is re-verified before the write — if the note changed underneath, the
-  task is re-found by its exact text, and failing that the write is abandoned
-  with a notice.
+  (`apiV1.executeToggleTaskDoneCommand`), so the user's own status cycle,
+  recurrence and done-dates behave exactly as they do in Tasks; without Tasks it
+  steps along Tasks' four default statuses. The line is re-verified before the
+  write — if the note changed underneath, the task is re-found by its exact text,
+  and failing that the write is abandoned with a notice.
 
 ## What is **not** included
 
@@ -615,7 +698,7 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
   mirror.
 - No task → calendar sync, and no `VTODO` support (only `VEVENT`s are read).
 - No recurring-task *completion* logic of its own: with the Tasks plugin it
-  delegates, without it a tick is just `[ ] ↔ [x]`.
+  delegates, and without it a tick steps along Tasks' four default statuses.
 - No lunar dates, holidays, weather, notifications or alarms.
 - No settings beyond those listed above.
 
@@ -625,7 +708,9 @@ Any list line with a checkbox is a task. The Tasks emoji fields read are:
 npm ci
 npm run dev      # esbuild watch
 npm run build    # tsc --noEmit + esbuild production
-npm test         # vitest: task lines, 🔁 expansion, .ics → occurrences, folder rules,
+npm test         # vitest: task lines and their Tasks statuses, priority → [A]/[B]/[C],
+                 #         the "when" labels, the deadline warning, 🔁 expansion,
+                 #         .ics → occurrences (STATUS included), folder rules,
                  #         CalDAV replies (privilege sets, per-resource href/etag),
                  #         write requests (If-None-Match / If-Match) and 412 handling,
                  #         editing a fetched resource (VTIMEZONE/VALARM kept, SEQUENCE

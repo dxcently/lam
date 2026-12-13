@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { isDone, makeTask, parseTaskLine, toggleTaskLine } from "./tasks";
+import { normaliseStatuses } from "./statuses";
+import { isDone, isOpen, makeTask, parseTaskLine, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+
+/** A table with a custom "Waiting" status, as a user would configure in Tasks. */
+const WAITING = normaliseStatuses({
+	coreStatuses: [
+		{ symbol: " ", name: "Todo", nextStatusSymbol: "x", type: "TODO" },
+		{ symbol: "x", name: "Done", nextStatusSymbol: " ", type: "DONE" },
+	],
+	customStatuses: [
+		{ symbol: "/", name: "In Progress", nextStatusSymbol: "w", type: "IN_PROGRESS" },
+		{ symbol: "w", name: "Waiting", nextStatusSymbol: "x", type: "IN_PROGRESS" },
+		{ symbol: "-", name: "Cancelled", nextStatusSymbol: " ", type: "CANCELLED" },
+		{ symbol: "P", name: "Proficiency", nextStatusSymbol: "P", type: "NON_TASK" },
+	],
+});
 
 describe("parseTaskLine", () => {
 	it("reads the due field", () => {
@@ -68,6 +83,42 @@ describe("parseTaskLine", () => {
 		const parsed = parseTaskLine("- [ ] Call 📅 2026-01-12 about the deck");
 		expect(parsed?.text).toBe("Call about the deck");
 	});
+
+	it("reads the checkbox character through the status table", () => {
+		expect(parseTaskLine("- [ ] open")).toMatchObject({ status: " ", statusType: "TODO" });
+		expect(parseTaskLine("- [/] doing")).toMatchObject({ status: "/", statusType: "IN_PROGRESS" });
+		expect(parseTaskLine("- [x] done")).toMatchObject({ status: "x", statusType: "DONE" });
+		expect(parseTaskLine("- [X] done")).toMatchObject({ status: "X", statusType: "DONE" });
+		expect(parseTaskLine("- [-] cancelled")).toMatchObject({ status: "-", statusType: "CANCELLED" });
+	});
+
+	it("reads a custom status, and keeps the character it does not know", () => {
+		expect(parseTaskLine("- [w] waiting", WAITING)).toMatchObject({
+			status: "w",
+			statusType: "IN_PROGRESS",
+			statusName: "Waiting",
+		});
+		// `?` is no status at all: a to-do task, character preserved.
+		expect(parseTaskLine("- [?] odd", WAITING)).toMatchObject({
+			status: "?",
+			statusType: "TODO",
+			statusName: "",
+		});
+	});
+
+	it("ignores a NON_TASK status line", () => {
+		expect(parseTaskLine("- [P] proficiency", WAITING)).toBeNull();
+	});
+
+	it("reads the priority emoji, strongest first, and strips it from the text", () => {
+		expect(parseTaskLine("- [ ] a 🔺 📅 2026-01-12")?.priority).toBe("highest");
+		expect(parseTaskLine("- [ ] a ⏫ 📅 2026-01-12")?.priority).toBe("high");
+		expect(parseTaskLine("- [ ] a 🔼 📅 2026-01-12")?.priority).toBe("medium");
+		expect(parseTaskLine("- [ ] a 🔽 📅 2026-01-12")?.priority).toBe("low");
+		expect(parseTaskLine("- [ ] a ⏬ 📅 2026-01-12")?.priority).toBe("lowest");
+		expect(parseTaskLine("- [ ] a 📅 2026-01-12")?.priority).toBeUndefined();
+		expect(parseTaskLine("- [ ] Call 🔺 📅 2026-01-12")?.text).toBe("Call");
+	});
 });
 
 describe("makeTask", () => {
@@ -93,6 +144,17 @@ describe("makeTask", () => {
 		expect(task).not.toBeNull();
 		expect(isDone(task!)).toBe(true);
 	});
+
+	it("carries the status symbol, type and name", () => {
+		const task = makeTask("a.md", 0, "- [w] wait 📅 2026-01-01", WAITING)!;
+		expect(task).toMatchObject({ statusSymbol: "w", statusType: "IN_PROGRESS", statusName: "Waiting" });
+		expect(isOpen(task)).toBe(true);
+		expect(isDone(task)).toBe(false);
+	});
+
+	it("drops a NON_TASK line, which is not a task", () => {
+		expect(makeTask("a.md", 0, "- [P] skill 📅 2026-01-01", WAITING)).toBeNull();
+	});
 });
 
 describe("toggleTaskLine", () => {
@@ -110,5 +172,37 @@ describe("toggleTaskLine", () => {
 
 	it("returns null for a non-task line", () => {
 		expect(toggleTaskLine("not a task")).toBeNull();
+	});
+
+	it("steps along the table's own cycle", () => {
+		expect(toggleTaskLine("- [ ] one", WAITING)).toBe("- [x] one");
+		expect(toggleTaskLine("- [/] two", WAITING)).toBe("- [w] two");
+		expect(toggleTaskLine("- [w] three", WAITING)).toBe("- [x] three");
+	});
+
+	it("treats an unknown character as to do and steps it to done", () => {
+		expect(toggleTaskLine("- [?] odd", WAITING)).toBe("- [x] odd");
+	});
+});
+
+describe("setStatusChar", () => {
+	it("replaces only the checkbox character", () => {
+		expect(setStatusChar("- [ ] Buy milk 📅 2026-01-12 🔺", "/")).toBe("- [/] Buy milk 📅 2026-01-12 🔺");
+		expect(setStatusChar("    - [x] nested", "w")).toBe("    - [w] nested");
+		expect(setStatusChar("1. [w] numbered", "-")).toBe("1. [-] numbered");
+	});
+
+	it("keeps an unknown status character when it is written back", () => {
+		expect(setStatusChar("- [?] odd", "?")).toBe("- [?] odd");
+	});
+
+	it("returns null for a non-task line", () => {
+		expect(setStatusChar("not a task", "x")).toBeNull();
+	});
+
+	it("reads the character it is about to replace", () => {
+		expect(statusChar("- [w] waiting")).toBe("w");
+		expect(statusChar("- [] empty")).toBe(" ");
+		expect(statusChar("plain")).toBeNull();
 	});
 });

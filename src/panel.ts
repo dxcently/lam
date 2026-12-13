@@ -100,6 +100,7 @@ import {
 	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
+	renderHighPrioritySection,
 	renderSyncNote,
 	showEventModal,
 	sliceSize,
@@ -1140,17 +1141,26 @@ export class LamPanelView extends LamViewBase {
 		const events = this.eventIndex();
 		const tasks = this.taskIndex();
 		const list = el(body, "div", "lam-scroll lam-agenda");
-		let any = false;
+		const days: string[] = [];
 		for (let i = 0; i < 30; i++) {
 			const day = addDays(this.focus, i);
-			const slice = daySlice(day, events, tasks);
-			if (sliceSize(slice) === 0) continue;
-			any = true;
+			if (sliceSize(daySlice(day, events, tasks)) > 0) days.push(day);
+		}
+		if (days.length === 0) {
+			el(list, "div", "lam-empty", "Nothing scheduled in these 30 days.");
+			return;
+		}
+
+		// The High priority section, at the top — and only when this list starts
+		// at today. Whatever it draws is left out of today's rows below.
+		const skip =
+			this.focus === todayYmd() ? renderHighPrioritySection(this.host, list, this.search.query) : undefined;
+
+		for (const day of days) {
 			const group = el(list, "div", "lam-agenda-day");
 			group.toggleClass("is-today", day === todayYmd());
-			renderDayRows(this.host, group, day, events, tasks, true);
+			renderDayRows(this.host, group, day, events, tasks, true, skip);
 		}
-		if (!any) el(list, "div", "lam-empty", "Nothing scheduled in these 30 days.");
 	}
 
 	/* ---------------- navigation into a month or a day ---------------- */

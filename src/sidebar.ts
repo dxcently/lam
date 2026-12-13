@@ -22,6 +22,11 @@
  * the agenda and Upcoming to what matches (`search.ts` — the panel has the same
  * field, with its own query), and a month label that opens "Go to date", which
  * jumps the mini-month and selects the day chosen.
+ *
+ * Since 0.6.8 both lists under the grid are drawn as Org-agenda-like rows with
+ * task checkboxes (`view.ts`'s one shared row renderer), not as compact chips,
+ * and a day agenda that starts at today opens with a **High priority** section.
+ * The month grid itself is unchanged: no bars, no dots beyond the three marks.
  */
 
 import type { WorkspaceLeaf } from "obsidian";
@@ -39,9 +44,9 @@ import {
 	el,
 	headerRow,
 	iconButton,
-	renderDayChips,
 	renderDayMarks,
 	renderDayRows,
+	renderHighPrioritySection,
 	renderSyncNote,
 	watchLongPress,
 	type LamHost,
@@ -114,8 +119,14 @@ export class LamSidebarView extends LamViewBase {
 
 		const scroll = el(root, "div", "lam-scroll lam-sidebar-scroll");
 		const agenda = el(scroll, "div", "lam-sidebar-agenda");
-		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true);
+		// The High priority section sits at the top of the day agenda, and only
+		// when that agenda starts at today — an agenda for a day next week has no
+		// business claiming what is urgent now.
+		const skip =
+			this.selectedDay === todayYmd() ? renderHighPrioritySection(this.host, agenda, this.search.query) : undefined;
+		renderDayRows(this.host, agenda, this.selectedDay, events, tasks, true, skip);
 
+		// Upcoming is the same list, day after day — the same rows, not chips.
 		const upcoming = el(scroll, "div", "lam-upcoming");
 		el(upcoming, "div", "lam-section-title", "Upcoming");
 		const days = upcomingDays(this.selectedDay, UPCOMING_LIMIT, events, tasks, UPCOMING_SPAN);
@@ -126,8 +137,7 @@ export class LamSidebarView extends LamViewBase {
 			const group = el(upcoming, "div", "lam-upcoming-day");
 			const head = el(group, "div", "lam-upcoming-head");
 			clickable(head, "div", "lam-upcoming-day-label", () => this.select(day), compactDayLabel(day));
-			const list = el(group, "div", "lam-upcoming-items");
-			renderDayChips(this.host, list, daySlice(day, events, tasks), Number.POSITIVE_INFINITY);
+			renderDayRows(this.host, group, day, events, tasks, false);
 		}
 	}
 

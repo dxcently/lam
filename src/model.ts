@@ -5,6 +5,7 @@
  */
 
 import { addDays, dayOf, formatTime, minutesOfDay } from "./dates";
+import { hasDeadlineWarning } from "./agenda";
 import { expandOccurrences } from "./recur";
 import { isDone } from "./tasks";
 import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
@@ -71,12 +72,22 @@ export interface TaskIndexOptions {
 	today: string;
 	horizonFrom: string;
 	horizonTo: string;
+	/**
+	 * Days before its 📅 due date an unscheduled task is also drawn under today
+	 * (the deadline warning). `0` or absent turns it off.
+	 */
+	warningDays?: number;
 }
 
 /**
  * Tasks (plus their projected 🔁 occurrences) indexed by the day they appear on.
  * Done and cancelled tasks are dropped unless `showDone`; only the real line is
  * ever shown on its own date, projected occurrences are marked `future`.
+ *
+ * An open task can therefore sit on more than its placement day: pulled onto
+ * today when it is overdue (`overdueOnToday`), and onto today when its 📅 due
+ * date is inside the deadline-warning window (`deadline`). A task never lands
+ * twice on one day, however many of those reasons apply to it.
  */
 export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): Map<string, TaskInstance[]> {
 	const index = new Map<string, TaskInstance[]>();
@@ -84,9 +95,17 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 	const push = (instance: TaskInstance): void => {
 		if (!within(instance.date)) return;
 		const bucket = index.get(instance.date);
-		if (bucket) bucket.push(instance);
-		else index.set(instance.date, [instance]);
+		if (!bucket) {
+			index.set(instance.date, [instance]);
+			return;
+		}
+		// One row per task per day: a task that is both overdue and due soon is
+		// still one task.
+		if (bucket.some((existing) => existing.task === instance.task)) return;
+		bucket.push(instance);
 	};
+
+	const warningDays = options.warningDays ?? 0;
 
 	for (const task of tasks) {
 		const done = isDone(task);
@@ -109,6 +128,10 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 
 		if (!done && options.overdueOnToday && task.placement < options.today) {
 			push({ date: options.today, task, future: false, overdue: true });
+		}
+
+		if (hasDeadlineWarning(task, options.today, warningDays)) {
+			push({ date: options.today, task, future: false, overdue: false, deadline: true });
 		}
 	}
 

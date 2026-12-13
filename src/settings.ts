@@ -75,6 +75,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	showDone: false,
 	showTasks: true,
 	overdueOnToday: true,
+	deadlineWarningDays: 3,
 	excludedFolders: [],
 	extraFiles: [],
 };
@@ -987,7 +988,10 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Show done tasks")
-				.setDesc("Also show checked, ✅-dated and cancelled ([-]) tasks.")
+				.setDesc(
+					"Also show finished tasks — a DONE status or a CANCELLED one, as the " +
+						"Obsidian Tasks plugin defines them.",
+				)
 				.addToggle((toggle) =>
 					toggle.setValue(this.plugin.settings.showDone).onChange(async (value) => {
 						this.plugin.settings.showDone = value;
@@ -1007,6 +1011,27 @@ export class LamSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 						this.plugin.renderViews();
 					}),
+				),
+		);
+
+		group.addSetting((setting) =>
+			setting
+				.setName("Deadline warning days")
+				.setDesc(
+					"A task due within this many days, with no ⏳ scheduled date, also " +
+						"shows under today as `In N d.` and counts as urgent in High priority. " +
+						"0 turns the warning off.",
+				)
+				.addSlider((slider) =>
+					slider
+						.setLimits(0, 14, 1)
+						.setValue(this.plugin.settings.deadlineWarningDays)
+						.setDynamicTooltip()
+						.onChange(async (value) => {
+							this.plugin.settings.deadlineWarningDays = value;
+							await this.plugin.saveSettings();
+							this.plugin.renderViews();
+						}),
 				),
 		);
 
