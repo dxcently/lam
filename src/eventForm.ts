@@ -214,9 +214,15 @@ export class EventFormModal extends Modal {
 	 * old one, word for word (`deleteEventPrompt`), and a user who thinks better of
 	 * it gets the form back exactly as it was — the form closes only once the
 	 * deletion is confirmed.
+	 *
+	 * Since 0.6.21 the row is also the form's ONLY separator under the linked
+	 * notes (`.lam-form-buttons`): the notes box and its empty state draw no
+	 * border, so an event with no notes no longer has three hairlines stacked
+	 * around one faint sentence.
 	 */
 	private renderButtons(parent: HTMLElement): void {
 		const row = new Setting(parent)
+			.setClass("lam-form-buttons")
 			.addButton((button) =>
 				button
 					.setButtonText(this.target === null ? "Create" : "Save")
@@ -417,6 +423,14 @@ export class EventFormModal extends Modal {
 		this.renderNotes();
 	}
 
+	/**
+	 * The linked notes the event tracks, as a row each: the note's path (a link
+	 * that opens it) and a faint **Remove**. The rows are separated from each
+	 * other and from nothing else — the one hairline before the form's buttons
+	 * belongs to the button row (0.6.21), and the empty state below is plain
+	 * faint text, so "No linked notes." sits under the buttons with normal
+	 * spacing instead of between two lines.
+	 */
 	private renderNotes(): void {
 		const box = this.notesEl;
 		if (!box) return;

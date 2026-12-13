@@ -2854,19 +2854,29 @@ textarea.lam-input {
 	flex: 2 1 0;
 }
 
+/* The linked-notes box draws NO border of its own (0.6.21): the ONE line between
+   this section and the form's bottom buttons is the button row's
+   (`.lam-form-buttons`). The box used to open with a hairline and the empty state
+   to close with another, so an event with no notes had three lines stacked
+   around one faint sentence — the box's, the sentence's, and the buttons'. */
 .lam-form-notes {
 	display: flex;
 	flex-direction: column;
 	margin-bottom: var(--size-4-2);
-	border-top: 1px solid var(--background-modifier-border);
 }
 
+/* Rows are separated from EACH OTHER, never from the box's bottom edge: a
+   hairline on every row's bottom would meet the button row's top one and double
+   the line before the buttons. */
 .lam-form-note-row {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-1) 0;
-	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lam-form-note-row + .lam-form-note-row {
+	border-top: 1px solid var(--background-modifier-border);
 }
 
 .lam-form-note-path {
@@ -2897,11 +2907,21 @@ textarea.lam-input {
 	color: var(--text-error);
 }
 
+/* The empty state is a sentence and nothing else (0.6.21): no border, no line of
+   its own — plain faint text under the Add note / New note buttons, with the
+   padding every other field's spacing gives it. */
 .lam-form-empty {
 	padding: var(--size-4-1) 0;
-	border-bottom: 1px solid var(--background-modifier-border);
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
+}
+
+/* The form's last row, Create / Save / Cancel / Delete (0.6.21): it says where
+   the linked notes end with ONE separator, whichever state that section is in —
+   no notes, or a list of them. Every other `.setting-item` keeps Obsidian's own
+   row; this class is set on this one row only (`Setting.setClass`). */
+.lam-form-buttons {
+	border-top: 1px solid var(--background-modifier-border);
 }
 
 /* An empty hour slot in Week/Day: the hairline that is already there turns into
