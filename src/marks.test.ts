@@ -4,9 +4,12 @@ import {
 	MARK_GAP_TIGHT,
 	MARK_SIZE,
 	MARK_SLOTS,
+	MARKERS_SQUARES_CLASS,
 	SMALL_MARK_SLOTS,
 	dayMarkPlan,
 	markRowWidth,
+	markerColor,
+	squareMarkers,
 } from "./marks";
 
 describe("markRowWidth", () => {
@@ -79,5 +82,46 @@ describe("dayMarkPlan", () => {
 
 	it("reads a negative count as none", () => {
 		expect(dayMarkPlan(-1, 2)).toEqual({ events: 0, tasks: 2, more: false });
+	});
+});
+
+describe("squareMarkers", () => {
+	it("squares the marks only for the Squares setting", () => {
+		expect(squareMarkers("squares")).toBe(true);
+		expect(squareMarkers("dots")).toBe(false);
+	});
+
+	it("rounds them for a missing setting — dots are the default", () => {
+		expect(squareMarkers(undefined)).toBe(false);
+	});
+
+	it("names the one class a view root and the popup's shell both wear", () => {
+		expect(MARKERS_SQUARES_CLASS).toBe("lam-markers-squares");
+	});
+});
+
+describe("markerColor", () => {
+	it("passes a calendar colour through untouched", () => {
+		expect(markerColor("#e93147")).toBe("#e93147");
+		expect(markerColor("rgb(20, 30, 40)")).toBe("rgb(20, 30, 40)");
+	});
+
+	it("trims what a picker or a stored value left around it", () => {
+		expect(markerColor("  #e93147 ")).toBe("#e93147");
+	});
+
+	it('answers "" for a calendar with no colour, so CSS picks the fallback', () => {
+		expect(markerColor("")).toBe("");
+		expect(markerColor("   ")).toBe("");
+		expect(markerColor(undefined)).toBe("");
+		expect(markerColor(null)).toBe("");
+	});
+
+	it("treats a leftover none/undefined/null as no colour — it paints nothing", () => {
+		expect(markerColor("none")).toBe("");
+		expect(markerColor("NONE")).toBe("");
+		expect(markerColor("transparent")).toBe("");
+		expect(markerColor("undefined")).toBe("");
+		expect(markerColor("null")).toBe("");
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { focusRange, stepFocus, weekDays } from "./focus";
+import { dayNumberClass, focusRange, stepFocus, weekDays } from "./focus";
 import type { ViewMode } from "./types";
 
 const MODES: ViewMode[] = ["year", "month", "week", "day", "agenda"];
@@ -90,5 +90,23 @@ describe("weekDays", () => {
 		expect(weekDays("2026-02-17", 3)[0]).toBe("2026-02-11");
 		// A day that IS the week's first day starts its own week.
 		expect(weekDays("2026-02-14", 6)[0]).toBe("2026-02-14");
+	});
+});
+
+describe("dayNumberClass", () => {
+	it("is the accent class for the viewed day", () => {
+		expect(dayNumberClass(false, true)).toBe("is-focus");
+	});
+
+	it("is the darker today class for today while another day is viewed", () => {
+		expect(dayNumberClass(true, false)).toBe("is-today");
+	});
+
+	it("is the accent class when today IS the viewed day — the viewed day wins", () => {
+		expect(dayNumberClass(true, true)).toBe("is-focus");
+	});
+
+	it("is no class at all for every other day", () => {
+		expect(dayNumberClass(false, false)).toBe("");
 	});
 });

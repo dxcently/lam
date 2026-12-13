@@ -17,7 +17,12 @@
  *     gutter and a red "now" line. Since 0.6.14 the hour rows ZOOM — two fingers
  *     on touch, Ctrl/⌘ + wheel on desktop — between 24px and 120px tall, keeping
  *     the time under the pointer where it is; the height is one setting shared by
- *     both grids, wide and narrow (`zoom.ts` does the arithmetic).
+ *     both grids, wide and narrow (`zoom.ts` does the arithmetic). A column header
+ *     marks its day by its NUMBER and nothing else (0.6.19): the viewed day is the
+ *     accent, today — while another day is being viewed — the darker
+ *     `--lam-today`, every other day plain, and no header carries an underline, a
+ *     box or a fill. `focus.ts`'s `dayNumberClass` is the one decider, so the wide
+ *     grid and the narrow one cannot colour a day differently.
  *   - Agenda is unchanged: the next 30 days grouped by day, empty days skipped.
  *
  * "Narrow" is decided by measuring the container with a ResizeObserver, never
@@ -82,7 +87,7 @@ import {
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
-import { focusRange, stepFocus, weekDays } from "./focus";
+import { dayNumberClass, focusRange, stepFocus, weekDays } from "./focus";
 import { IcsCalendar } from "./ics";
 import { paletteColor } from "./icsFiles";
 import { MARK_SLOTS, SMALL_MARK_SLOTS } from "./marks";
@@ -940,9 +945,11 @@ export class LamPanelView extends LamViewBase {
 		const heads = el(header, "div", "lam-tg-heads");
 		for (const day of days) {
 			const head = el(heads, "div", "lam-tg-head");
-			head.toggleClass("is-today", day === todayYmd());
-			// The focus date keeps a subtle accent underline — never a box (0.6.5).
-			head.toggleClass("is-selected", day === this.focus);
+			// The viewed day is the accent, today (when another day is viewed) the
+			// darker --lam-today, everything else plain — and no underline, box or
+			// fill marks any of them (0.6.19). One class, from one decision.
+			const dayClass = dayNumberClass(day === todayYmd(), day === this.focus);
+			if (dayClass) head.addClass(dayClass);
 			el(head, "span", "lam-wd", dayLabel(day).slice(0, 3));
 			el(head, "span", "lam-dn", String(Number(day.slice(8, 10))));
 		}
@@ -1261,8 +1268,11 @@ export class LamPanelView extends LamViewBase {
 		el(head, "div", "lam-cw-corner").setAttribute("aria-hidden", "true");
 		for (const day of days) {
 			const cell = clickable(head, "div", "lam-cw-day", () => this.openDay(day));
-			cell.toggleClass("is-today", day === todayYmd());
-			cell.toggleClass("is-selected", day === this.focus);
+			// The same one decision as the wide header: the viewed day is the accent,
+			// today (while another day is viewed) the darker --lam-today, and no cell
+			// carries an underline, a box or a fill (0.6.19).
+			const dayClass = dayNumberClass(day === todayYmd(), day === this.focus);
+			if (dayClass) cell.addClass(dayClass);
 			cell.title = longDayLabel(day);
 			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
 			el(cell, "span", "lam-cw-wd", dayLabel(day).slice(0, 3));

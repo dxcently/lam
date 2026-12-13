@@ -73,7 +73,7 @@ import {
 } from "./agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "./filter";
 import type { FilterMenuView } from "./filterMenu";
-import { MARK_SLOTS, dayMarkPlan } from "./marks";
+import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
 import type { EventState } from "./passed";
 import { sourcePlacement, sourceText } from "./rows";
@@ -218,6 +218,22 @@ export function clickable<K extends keyof HTMLElementTagNameMap>(
 		onActivate(evt);
 	});
 	return node;
+}
+
+/**
+ * Lam's own popup chrome (0.6.19): one class on the modal BOX and on its container,
+ * so `styles.css` can style the close `✕` and size Lam's popups for LAM's modals
+ * only — every other Obsidian modal keeps Obsidian's own chrome.
+ *
+ * Both elements carry it deliberately. The `✕` is `.modal-close-button` and has
+ * lived inside the box and beside it across Obsidian releases, so a descendant
+ * selector off either one finds it; and the popup's own box rules say
+ * `.modal.lam-modal-shell`, which the container — a full-screen flex wrapper that
+ * must never be given a height meant for the popup — does not match.
+ */
+export function lamModalShell(modal: Modal): void {
+	modal.modalEl.addClass("lam-modal-shell");
+	modal.containerEl.addClass("lam-modal-shell");
 }
 
 /**
@@ -551,6 +567,7 @@ export class GoToDateModal extends Modal {
 	onOpen(): void {
 		this.titleEl.setText("Go to date");
 		this.contentEl.addClass("lam-form");
+		lamModalShell(this);
 		new Setting(this.contentEl)
 			.setName("Date")
 			.setClass("lam-form-field")
@@ -1330,16 +1347,31 @@ export function renderDayMarks(
  * closed by Esc, a tap outside it, or the system back button — all chrome we no
  * longer draw or hit-test ourselves (0.3.1 anchored a popover at the click).
  *
+ * 0.6.19 keeps Obsidian's chrome but takes charge of two things about it, through
+ * `lamModalShell()` and two rules in styles.css scoped to it (so no other Obsidian
+ * modal changes): the close `×` is Lam's quiet one — an 18px icon in a 32px tap
+ * target with no fill, border or shadow in any state, only the icon's colour
+ * moving, `--text-muted` → `--text-normal` — instead of mobile's big filled round
+ * button; and on a phone the popup is as tall as its CONTENT. It used to be as
+ * tall as the sheet Obsidian gives a mobile modal, because `.modal-content` is a
+ * stretching flex item inside it, and the surplus read as blank space under the
+ * buttons; the bottom padding under them is now the popup's own side padding and
+ * nothing else (a centred popup needs no home-bar inset).
+ *
  * 0.6.15 is a clean-up of how the content sits in that chrome. The calendar's
- * colour dot (10px since 0.6.16) and the event's TITLE are in the modal's own
- * title bar (`Modal.titleEl`), on the line with the close `×` and wrapping to at
- * most two lines with an ellipsis — so the body no longer opens with a title block of its
- * own and starts with what the modal is FOR: When, Where, Calendar. Those are one
- * two-column grid — labels in `--text-muted` at a fixed width, values aligned
- * beside them, one `--size-4-2` gap between rows — then the description clamped
- * to six lines (`-webkit-line-clamp` in styles.css) with a "Show more" /
- * "Show less" text link that only appears when there really is more. The body
- * scrolls when it has to, inside Obsidian's own modal padding.
+ * colour marker (10px since 0.6.16) and the event's TITLE are in the modal's
+ * own title bar (`Modal.titleEl`), on the line with the close `×` and wrapping
+ * to at most two lines with an ellipsis — so the body no longer opens with a
+ * title block of its own and starts with what the modal is FOR: When, Where,
+ * Calendar. Those are ONE two-column grid (0.6.19): its label column is
+ * `max-content`, so it is as wide as the widest label the popup shows — 0.6.15
+ * had a fixed 56px track, which on a phone was narrower than the word "Calendar"
+ * and let the label paint over its value — with a `--size-4-3` column gap, a
+ * `--size-4-2` row gap, and every value wrapping inside its own column. Then the
+ * description, clamped to six lines (`-webkit-line-clamp` in styles.css) across
+ * both columns with a "Show more" / "Show less" text link that only appears when
+ * there really is more. The body scrolls when it has to, inside Obsidian's own
+ * modal padding.
  *
  * Two things are conditional. An event Lam may change — an OWN-calendar event, or
  * one on a server calendar whose privilege set granted write — gets its linked
@@ -1358,7 +1390,8 @@ export function renderDayMarks(
  * The buttons are Obsidian's own (0.6.15): one `.modal-button-container` — a
  * right-aligned row that wraps on a narrow modal — with **Edit** as the `mod-cta`
  * and **Delete** the `mod-warning`, and no bespoke styling of ours on any of
- * them.
+ * them. Since 0.6.19 the row is the popup's last line, with no bottom margin or
+ * padding of its own.
  */
 class EventModal extends Modal {
 	private readonly host: LamHost;
@@ -1374,8 +1407,9 @@ class EventModal extends Modal {
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
+		lamModalShell(this);
 
-		// The title goes through Obsidian's own `setTitle` first, and the dot and
+		// The title goes through Obsidian's own `setTitle` first, and the marker and
 		// the status word are drawn into the element AFTER it: on mobile a modal's
 		// title element is rebuilt when the modal opens, so anything written into
 		// `titleEl` before that is thrown away.
@@ -1383,21 +1417,21 @@ class EventModal extends Modal {
 		this.renderTitleBar();
 
 		// The body opens with what the modal is FOR (0.6.15): the title lives in the
-		// title bar above, so When is the first thing here.
-		const rows: [string, string][] = [];
-		rows.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
-		if (this.event.location) rows.push(["Where", this.event.location]);
-		rows.push(["Calendar", this.event.calendarName]);
-		for (const [label, value] of rows) {
-			const line = el(contentEl, "div", "lam-modal-row");
-			el(line, "span", "lam-modal-label", label);
-			el(line, "span", "lam-modal-value", value);
-		}
+		// title bar above, so When is the first thing here. The facts are one grid
+		// (0.6.19) — a label column as wide as the widest label, a value column that
+		// wraps inside itself — and the description and the notes are its items too,
+		// so every row shares one label width.
+		const rows = el(contentEl, "div", "lam-modal-rows");
+		const facts: [string, string][] = [];
+		facts.push(["When", this.event.allDay ? allDayLabel(this.event) : eventTimeRange(this.event)]);
+		if (this.event.location) facts.push(["Where", this.event.location]);
+		facts.push(["Calendar", this.event.calendarName]);
+		for (const [label, value] of facts) this.renderRow(rows, label, value);
 
-		if (this.event.description.trim() !== "") this.renderDescription(contentEl);
+		if (this.event.description.trim() !== "") this.renderDescription(rows);
 
 		const notes = this.event.notes ?? [];
-		if (notes.length > 0) this.renderNotes(contentEl, notes);
+		if (notes.length > 0) this.renderNotes(rows, notes);
 
 		const own = this.event.source === "own";
 		const writable = own || (this.event.source === "caldav" && this.writable());
@@ -1422,10 +1456,31 @@ class EventModal extends Modal {
 
 	/**
 	 * The event's calendar COLOUR and its title, in the modal's OWN title bar (0.6.15)
-	 * — the line the close `×` sits on. Since 0.6.16 the colour is a 10px round dot
-	 * at the very start of that bar, in the calendar's own colour, and the title
-	 * wraps beside it rather than pushing it away (`styles.css`: the bar is an
-	 * inline-flex run with a non-shrinking dot).
+	 * — the line the close `×` sits on. Since 0.6.16 the colour is a 10px marker at
+	 * the very start of that bar, in the calendar's own colour, and the title wraps
+	 * beside it rather than pushing it away (`styles.css`: the bar is a flex run with
+	 * a non-shrinking marker).
+	 *
+	 * 0.6.19 fixes why that marker did not always appear. Three things were wrong,
+	 * and each is now the same rule the grids use, asked through `marks.ts`:
+	 *
+	 *  - The marker had NO BOX of its own. `.lam-modal-dot` gave it a width, a height
+	 *    and a radius but never a `display`, and a `<span>` is inline: width and
+	 *    height do not apply to a non-replaced inline box, so it only ever had a size
+	 *    while the flex run it sat in gave it one. The title element is Obsidian's,
+	 *    and a mobile `.is-phone` / `.is-mobile` rule restyles it, so outside that
+	 *    flex context the span collapsed to 0×0 — in the DOM, nothing on screen.
+	 *    styles.css gives it `display: block` and its own 10px box.
+	 *  - Its colour arrived only as an inline background from `event.color`, and the
+	 *    CSS fallback was `--text-faint`: fainter than a month cell's dot, which falls
+	 *    back to `--text-muted`. A calendar whose stored colour is empty (a read-only
+	 *    vault `.ics` calendar whose entry has `color: ""`) therefore drew a marker
+	 *    the eye could not find. The colour goes through `markerColor()` now, onto
+	 *    `--lam-marker-color`, and the CSS falls back to `--text-muted` — the same
+	 *    colour a month cell's dot gives that calendar.
+	 *  - "Marker style: Squares" never reached the popup at all: it is ONE class on
+	 *    the VIEW root, and a modal is drawn outside `.lam-root`, so a Squares user
+	 *    still got a round marker. The bar carries the same class now.
 	 *
 	 * The element is read fresh from the modal each time instead of trusting the
 	 * cached `titleEl`: a mobile `Modal` may hand back a new title element.
@@ -1434,9 +1489,13 @@ class EventModal extends Modal {
 		const titleEl = this.modalEl.querySelector<HTMLElement>(".modal-title") ?? this.titleEl;
 		titleEl.empty();
 		titleEl.addClass("lam-modal-titlebar");
-		const dot = el(titleEl, "span", "lam-modal-dot");
-		dot.style.backgroundColor = this.event.color;
-		dot.setAttribute("aria-hidden", "true");
+		// Round for Dots, square for Squares — the same one class a view root wears,
+		// on the element that wraps the marker (0.6.19).
+		titleEl.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
+		const marker = el(titleEl, "span", "lam-modal-marker");
+		const color = markerColor(this.event.color);
+		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
+		marker.setAttribute("aria-hidden", "true");
 		el(titleEl, "span", "lam-modal-title", this.event.title);
 		const status = this.event.status ?? "confirmed";
 		if (status !== "confirmed") el(titleEl, "span", "lam-modal-flag", status);
@@ -1451,7 +1510,14 @@ class EventModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	/** Plain text, clamped — never parsed as Markdown. */
+	/** One label/value row of the popup's grid: the label, then its value beside it. */
+	private renderRow(parent: HTMLElement, label: string, value: string): void {
+		const line = el(parent, "div", "lam-modal-row");
+		el(line, "span", "lam-modal-label", label);
+		el(line, "span", "lam-modal-value", value);
+	}
+
+	/** Plain text, clamped — never parsed as Markdown, and across both grid columns. */
 	private renderDescription(parent: HTMLElement): void {
 		const desc = el(parent, "div", "lam-modal-desc", this.event.description);
 		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");
@@ -1558,6 +1624,7 @@ class ConfirmModal extends Modal {
 	onOpen(): void {
 		this.titleEl.setText(this.question);
 		this.contentEl.addClass("lam-modal");
+		lamModalShell(this);
 		el(this.contentEl, "p", "lam-modal-value", this.message);
 		new Setting(this.contentEl)
 			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()))
@@ -1715,8 +1782,9 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		root.empty();
 		root.toggleClass("is-narrow", this.narrow);
 		// "Marker style" (0.6.14) is one class on the view root: dots (the default)
-		// or squares, for every mark Month, Year and the sidebar draw.
-		root.toggleClass("lam-markers-squares", this.host.settings.markerStyle === "squares");
+		// or squares, for every mark Month, Year and the sidebar draw — and, since
+		// 0.6.19, the popup's own marker, which asks the same question of `marks.ts`.
+		root.toggleClass(MARKERS_SQUARES_CLASS, squareMarkers(this.host.settings.markerStyle));
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());

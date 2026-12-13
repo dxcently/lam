@@ -38,6 +38,7 @@ import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsi
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "./dates";
 import type { OwnEventDraft } from "./own";
 import { OWN_KEY } from "./sources";
+import { lamModalShell } from "./view";
 
 /**
  * Which event the form is editing: one of Lam's own (0.6.17 — `path` is the one
@@ -152,6 +153,7 @@ export class EventFormModal extends Modal {
 		const { contentEl, titleEl } = this;
 		titleEl.setText(this.target === null ? "New event" : "Edit event");
 		contentEl.addClass("lam-form");
+		lamModalShell(this);
 
 		// A repeating OWN event is not editable — the form says so instead of
 		// flattening the series. A repeating SERVER event reaches this form only

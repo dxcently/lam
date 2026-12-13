@@ -7,6 +7,14 @@
  * `renderDayMarks` and by the Year grid's own mini-cells (`panel.ts`), and every
  * one of them asks this module what to draw.
  *
+ * Since 0.6.19 the rules that decide what a mark LOOKS like live here too, so the
+ * event popup can ask the same question the grids ask instead of re-deriving it:
+ * `squareMarkers` (one class, `MARKERS_SQUARES_CLASS`, on whichever element wraps
+ * the marks — a view root, or the popup's own shell) and `markerColor` (the
+ * calendar colour a mark is filled with, or "" when the calendar has none, in
+ * which case the CSS falls back to `--text-muted` — the month cell's dot and the
+ * popup's marker fall back the same way).
+ *
  * Two surfaces have room for ONE row of six marks — the sidebar's mini-month and
  * the NARROW Month grid, whose cells are roughly square — so they show up to
  * `MARK_SLOTS` of them, in a single row under the day number. The Year grid's
@@ -26,6 +34,8 @@
  *
  * Pure: no DOM, no Obsidian, so the rule is directly testable.
  */
+
+import type { MarkerStyle } from "./types";
 
 /**
  * The marks a compact cell has room for, as one row of six 5px marks: the
@@ -72,6 +82,41 @@ export interface DayMarkPlan {
  */
 export function markRowWidth(slots: number = MARK_SLOTS, gap: number = MARK_GAP): number {
 	return slots * MARK_SIZE + Math.max(0, slots - 1) * gap;
+}
+
+/**
+ * The class that squares every mark inside one element (0.6.14), and since
+ * 0.6.19 the single name for it: a view root wears it, and so does the event
+ * popup's shell, because the popup is drawn outside any `.lam-root`.
+ */
+export const MARKERS_SQUARES_CLASS = "lam-markers-squares";
+
+/** True when the "Marker style" setting draws marks as squares rather than dots. */
+export function squareMarkers(style: MarkerStyle | undefined): boolean {
+	return style === "squares";
+}
+
+/**
+ * The colour a mark is filled with, from the colour its calendar resolved to.
+ *
+ * `""` means "the calendar has none": the caller leaves the CSS variable unset
+ * and the mark falls back to `--text-muted`, exactly as a month cell's dot does.
+ * A colour that arrived as the STRING "undefined"/"null"/"none"/"transparent" is
+ * treated the same way — a stored setting can hold one of those, and painting a
+ * mark in "none" is how a mark goes missing rather than greys out.
+ */
+export function markerColor(color: string | null | undefined): string {
+	const value = (color ?? "").trim();
+	switch (value.toLowerCase()) {
+		case "":
+		case "none":
+		case "transparent":
+		case "undefined":
+		case "null":
+			return "";
+		default:
+			return value;
+	}
 }
 
 /**

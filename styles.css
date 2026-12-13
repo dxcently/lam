@@ -4,9 +4,11 @@
    chips, agenda rows and Upcoming headings are transparent, and what separates
    them is a hairline. A selected day is a 1px --interactive-accent box with a
    small theme corner (`--radius-s`, 0.6.13), today is its number in the accent,
-   bold — and the word "Today", and only that word, is a DARKER shade of the
-   accent (`--lam-today`, defined once below) so the label and the heading it
-   follows are told apart — and where a corner is square it stays square:
+   bold. Two things are a DARKER shade of the accent instead (`--lam-today`,
+   defined once below): the word "Today", so the label and the heading it follows
+   are told apart, and — since 0.6.19 — today's day number in a Week/Day column
+   header while another day is the one being viewed. Where a corner is square it
+   stays square:
    Week/Day event blocks, all-day chips, the filter chip and a task's box inside a
    month chip (0.6.10). Since 0.6.13 the marks under a day number are ROUND again:
    a 5px round dot for an event, a 5px round ring for a task. Inputs, buttons,
@@ -56,11 +58,12 @@
 }
 
 /*
- * THE WORD "TODAY" (0.6.14 — narrowed from 0.6.13): a DARKER shade of the theme's
- * accent, used by the literal label "Today" beside today's day heading and by
- * nothing else. It is what tells the word apart from the heading it follows,
- * which is the accent like every other heading — so today is a bold, accented
- * number and a darker label, and no surface has a second shade of the accent.
+ * THE DARKER SHADE OF THE ACCENT (0.6.14 — narrowed from 0.6.13): used by the
+ * literal label "Today" beside today's day heading, which is what tells the word
+ * apart from the heading it follows (that heading is the accent like every other
+ * heading), and — since 0.6.19 — by today's day NUMBER in a Week/Day column
+ * header while another day is the one being viewed, so the eye can find today
+ * without it competing with the day actually being looked at.
  *
  * `.lam-block` is listed beside `.lam-root` because a ```lam``` block is drawn in
  * a note, outside any view's `.lam-root`, so it has to be told the value too.
@@ -489,7 +492,8 @@
 /* Today is its number in the ACCENT — the colour headings already use, as before
    0.6.13 — and bold, so "here" is told apart by weight rather than by a second
    shade of the accent (0.6.14; the darker --lam-today belongs to the word "Today"
-   alone). No fill, no circle. */
+   and, since 0.6.19, to today's number in a Week/Day header). No fill, no
+   circle. */
 .lam-cell.is-today .lam-day-num {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
@@ -710,7 +714,9 @@
    surface that draws them (Month, the narrow week strip, Year and the sidebar
    mini-month). Only the shape changes: a done mark's 35% fade and an
    out-of-month day's dimming are opacity on the marks, so both styles keep them.
-   The event modal's dot is outside `.lam-root` and stays round. */
+   Since 0.6.19 the event popup's marker wears the class too — on its title bar,
+   because a modal is drawn outside `.lam-root` — so it is round for Dots and
+   square for Squares like every other mark. */
 .lam-root.lam-markers-squares .lam-dot,
 .lam-root.lam-markers-squares .lam-mini-dot,
 .lam-root.lam-markers-squares .lam-ring,
@@ -773,7 +779,7 @@
    purple-accent vault the headings are purple, not a palette blue that clashes
    with it. Today's heading is the same accent, one weight heavier, and carries
    the word "Today" in the darker --lam-today (0.6.14: the shade belongs to that
-   word alone, not to the whole heading as it did in 0.6.13). */
+   word, not to the whole heading as it did in 0.6.13). */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -1430,15 +1436,22 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Today in the week/day header: the accent and bold, no circle (0.6.14 — as
-   before 0.6.13; the darker --lam-today is the word "Today" alone). */
-.lam-tg-head.is-today .lam-dn {
+/* The Week/Day column header marks its day with its NUMBER alone (0.6.19): the
+   viewed day is the accent, today — while another day is being viewed — is the
+   darker --lam-today the word "Today" uses, and every other day is plain. Both
+   are bold; neither carries an underline, a box or a fill, and no header cell
+   does (the old accent hairline on the selected/today column went in 0.6.16).
+   `focus.ts`'s `dayNumberClass` decides which of the two a cell is, so the two
+   rules below never meet on one element and their order cannot matter. */
+.lam-tg-head.is-focus .lam-dn {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
-/* No underline under a Week/Day column header (0.6.16): today's day NUMBER, in
-   the accent and bold (above), is the only thing that marks today here. */
+.lam-tg-head.is-today .lam-dn {
+	color: var(--lam-today);
+	font-weight: var(--font-bold);
+}
 
 .lam-strip-col {
 	display: flex;
@@ -1755,9 +1768,11 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
-/* The day header: plain weekday over plain number, no box around the day. Today
-   is the accent-bold number; the focus date keeps a subtle 1px accent underline
-   (0.6.5 replaced the outlined box this used to draw). */
+/* The day header: plain weekday over plain number, and the NUMBER is the only
+   thing that marks a day (0.6.19). The viewed day is the accent, today (while
+   another day is viewed) the darker --lam-today, everything else plain — the
+   same two rules as the wide header's. No box, no underline: the 1px accent
+   underline 0.6.5 put under the focus date is gone. */
 .lam-cw-day {
 	display: flex;
 	flex-direction: column;
@@ -1771,11 +1786,6 @@
 
 .lam-cw-day:hover {
 	background: var(--background-modifier-hover);
-}
-
-.lam-cw-day.is-selected {
-	border-radius: var(--radius-s);
-	box-shadow: inset 0 -1px 0 var(--interactive-accent);
 }
 
 .lam-cw-wd {
@@ -1792,8 +1802,13 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.lam-cw-day.is-today .lam-cw-dn {
+.lam-cw-day.is-focus .lam-cw-dn {
 	color: var(--text-accent);
+	font-weight: var(--font-bold);
+}
+
+.lam-cw-day.is-today .lam-cw-dn {
+	color: var(--lam-today);
 	font-weight: var(--font-bold);
 }
 
@@ -2207,7 +2222,8 @@
 }
 
 /* Today, here as everywhere (0.6.14): the accent — what the selection and the
-   headings use — and bold. The darker --lam-today is only ever the word "Today". */
+   headings use — and bold. The darker --lam-today belongs to the word "Today"
+   and, since 0.6.19, to today's number in a Week/Day header. */
 .lam-mini-day.is-today {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
@@ -2254,6 +2270,64 @@
 
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
+/* LAM'S OWN POPUP CHROME (0.6.19). `lam-modal-shell` is Lam's class on the modal
+   BOX and on its container (see `lamModalShell()` in view.ts), so the two rules
+   below — the close ✕ and, further down, the popup's height — reach Lam's modals
+   only and no other Obsidian modal changes. The box rules say
+   `.modal.lam-modal-shell`, so the container (a full-screen flex wrapper) never
+   takes a height meant for the popup; the ✕ rules say
+   `.lam-modal-shell .modal-close-button`, which finds the button whether Obsidian
+   put it inside the box or beside it.
+
+   The close ✕ (0.6.19): Obsidian's own is a small icon, but mobile and some themes
+   turn it into a big, filled, round button. Lam's popup wants the quiet one — an
+   18px icon in a 32px tap target, and NO background at all (no fill, no border, no
+   shadow) in the normal, hover and active states; only the icon's colour moves,
+   `--text-muted` → `--text-normal`. The `.is-mobile` / `.is-phone` selectors repeat
+   each rule at three classes deep, which is what makes it win against Obsidian's
+   own `.is-phone .modal-close-button` on a phone — there is no `!important` here.
+   The ✕'s SIZE and background are set once for every state; the state rule only
+   re-declares the empty box (a theme may fill it on hover) and moves the colour. */
+.lam-modal-shell .modal-close-button,
+.is-mobile .lam-modal-shell .modal-close-button,
+.is-phone .lam-modal-shell .modal-close-button {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.lam-modal-shell .modal-close-button:hover,
+.lam-modal-shell .modal-close-button:active,
+.lam-modal-shell .modal-close-button:focus,
+.is-mobile .lam-modal-shell .modal-close-button:hover,
+.is-mobile .lam-modal-shell .modal-close-button:active,
+.is-mobile .lam-modal-shell .modal-close-button:focus,
+.is-phone .lam-modal-shell .modal-close-button:hover,
+.is-phone .lam-modal-shell .modal-close-button:active,
+.is-phone .lam-modal-shell .modal-close-button:focus {
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+}
+
+/* The glyph inside it: 18px, whatever size the platform or the theme gave it. */
+.lam-modal-shell .modal-close-button .svg-icon,
+.is-mobile .lam-modal-shell .modal-close-button .svg-icon,
+.is-phone .lam-modal-shell .modal-close-button .svg-icon {
+	width: 18px;
+	height: 18px;
+}
+
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
    surface is the only background, and the body scrolls when it has to. The
@@ -2265,26 +2339,73 @@
 	user-select: text;
 }
 
-/* The title bar (0.6.15): the calendar's colour dot and the event's title go in
+/* THE POPUP FITS ITS CONTENT ON A PHONE (0.6.19). Obsidian's phone modal is a sheet
+   as tall as the screen and `.modal-content` is `flex: 1 1 auto` inside it, so the
+   content box stretched to the sheet's height whatever Lam drew in it — and since
+   the button row is the last thing in that box, the surplus showed up as blank
+   space UNDER the buttons (about 150px below "Mark done" in the report). Lam's own
+   `max-height: 70vh` above capped that box; it could not un-stretch it.
+
+   Two declarations put it right: the sheet is as tall as its content, and the
+   content stops stretching (it may still SHRINK, so a long event scrolls inside as
+   before). Under the buttons sits the popup's own side padding, `--size-4-4`, and
+   nothing else: this is a centred popup, so the home-bar inset
+   (`env(safe-area-inset-bottom)`) that a phone adds on top of a modal's padding
+   does not apply here. Both Lam popups are covered — the details popup
+   (`.lam-modal`) and the event form (`.lam-form`) — because the stretch was
+   Obsidian's, not either content's. */
+.is-mobile .modal.lam-modal-shell,
+.is-phone .modal.lam-modal-shell {
+	height: auto;
+	padding-bottom: var(--size-4-4, 16px);
+}
+
+.is-mobile .lam-modal-shell .modal-content,
+.is-phone .lam-modal-shell .modal-content {
+	flex: 0 1 auto;
+	min-height: 0;
+}
+
+/* The title bar (0.6.15): the calendar's colour marker and the event's title go in
    Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
-   body, so the body starts with When / Where / Calendar. Room is left at the end
-   for the ✕, which the theme pins to the modal's corner. */
+   body, so the body starts with When / Where / Calendar. In the order of its
+   children: MARKER, TITLE, and the ✕ the theme pins to the modal's corner — room
+   is left at the end for that ✕, its own `--size-4-4` inset plus its 32px box, so
+   a long title wraps before it and never under it. */
 .lam-modal-titlebar {
 	display: flex;
 	align-items: flex-start;
-	gap: var(--size-4-2);
-	padding-inline-end: var(--size-4-6, 28px);
+	gap: var(--size-4-2, 8px);
+	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
 }
 
-/* The calendar's colour dot (0.6.16): 10px, FIRST in the bar and never shrunk
-   away from the title, centred on its first line. */
-.lam-modal-dot {
+/* The calendar's colour MARKER (0.6.16; it renders for every event and task since
+   0.6.19): 10px, FIRST in the bar and never shrunk away from the title, centred
+   on its first line.
+
+   `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
+   `<span>` is inline, and width/height do not apply to a non-replaced inline box,
+   so the marker only had a size while the flex run it sat in happened to give it
+   one. Obsidian's own `.is-phone` / `.is-mobile` rules restyle the title element
+   this bar is, and outside that flex context the span collapsed to 0×0 — in the
+   DOM, invisible on the phone. Its colour arrives as `--lam-marker-color` from
+   the event's calendar (`markerColor()` in marks.ts) and falls back to
+   `--text-muted`: exactly what a month cell's dot falls back to for a calendar
+   with no colour of its own. */
+.lam-modal-marker {
+	display: block;
 	flex: 0 0 auto;
 	width: 10px;
 	height: 10px;
 	margin-top: calc((1em * 1.3 - 10px) / 2);
 	border-radius: 50%;
-	background: var(--text-faint);
+	background: var(--lam-marker-color, var(--text-muted));
+}
+
+/* "Marker style: Squares" reaches the popup too (0.6.19): the bar carries the same
+   class a view root does, so the marker is a square when the setting says so. */
+.lam-markers-squares .lam-modal-marker {
+	border-radius: 0;
 }
 
 /* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
@@ -2311,37 +2432,48 @@
 	font-weight: var(--font-normal);
 }
 
-/* One row of the When / Where / Calendar (and Notes) grid (0.6.15): the label in
-   a fixed column, `--text-muted`, and the value aligned beside it — two columns,
-   one width, so every value in the modal starts at the same x. The gap between
-   rows is `--size-4-2`. */
-.lam-modal-row {
+/* The popup's facts — When / Where / Calendar, then the description and the notes
+   (0.6.19, replacing 0.6.15's per-row grids): ONE grid, so the label column is as
+   wide as the widest label the popup shows. The track is `max-content`, not a
+   fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
+   word "Calendar", and a label that outgrows its track paints straight over the
+   value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
+   track. A `--size-4-3` column gap keeps the label off its value however wide it
+   gets, a `--size-4-2` row gap separates the rows. */
+.lam-modal-rows {
 	display: grid;
-	grid-template-columns: var(--lam-modal-label-w, 56px) minmax(0, 1fr);
-	column-gap: var(--size-4-2);
+	grid-template-columns: max-content minmax(0, 1fr);
+	column-gap: var(--size-4-3);
+	row-gap: var(--size-4-2);
 	align-items: baseline;
 	font-size: var(--font-ui-small);
 }
 
-.lam-modal-row + .lam-modal-row,
-.lam-modal-desc + .lam-modal-row {
-	margin-top: var(--size-4-2);
+/* One row is two grid items, not a box (0.6.19): `display: contents` drops the
+   row wrapper out of the layout, so every label in the popup lands in the same
+   column and every value in the same one — one label width, not one per row. */
+.lam-modal-row {
+	display: contents;
 }
 
 .lam-modal-label {
 	color: var(--text-muted);
 }
 
+/* A value wraps inside its own column: never wider than the column, never over
+   the label, however long the location or the calendar's name is. */
 .lam-modal-value {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
 /* The description as plain text — never parsed as Markdown — clamped to six
-   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other). */
+   lines (DESC_LINES / -webkit-line-clamp, kept in step with each other) and
+   SPANNING both columns of the grid above, so it lines up with the popup's
+   edges rather than with the value column. */
 .lam-modal-desc {
 	display: -webkit-box;
-	margin-top: var(--size-4-2);
+	grid-column: 1 / -1;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 6;
@@ -2360,12 +2492,15 @@
 
 /* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
    `--text-muted` text, no box of its own, left-aligned under the description it
-   belongs to. */
+   belongs to — a full-width row of the grid above, like the description, one
+   `--size-4-2` row gap under it (0.6.19; it carried its own top margin while the
+   rows were separate grids). */
 .lam-modal-toggle {
 	display: block;
+	grid-column: 1 / -1;
 	width: fit-content;
 	height: auto;
-	margin-top: var(--size-4-1);
+	margin-top: 0;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
@@ -2611,9 +2746,15 @@ textarea.lam-input {
 /* The modal's buttons are Obsidian's own `modal-button-container` — a
    right-aligned row, the theme's gaps and padding, wrapping when the modal is
    narrow — and its own `.mod-cta` / `.mod-warning` styles (0.6.15). Nothing of
-   ours may paint them: no pill, no border, no height of our own. */
+   ours may paint them: no pill, no border, no height of our own.
+
+   Since 0.6.19 the row is the popup's LAST line: what sits under it is the popup's
+   own bottom padding (`--size-4-4`, see `.modal.lam-modal-shell`), so the row
+   brings no bottom padding or margin of its own to sit on top of it. */
 .lam-modal-buttons {
 	margin-top: 0;
+	margin-bottom: 0;
+	padding-bottom: 0;
 }
 
 .lam-modal-notes {
