@@ -80,12 +80,6 @@ export async function deleteEvent(plugin: LamPlugin, event: CalendarEvent): Prom
 	await sendWrite(plugin, request, event.calendarPath, null, "Deleting the event");
 }
 
-/**
- * OwnCalendarHost: write one draft to a server collection — the other calendar
- * Lam may edit. A new event is `PUT <collection>/<uid>.ics` with a fresh UID
- * and `If-None-Match: *`; an edit starts from the resource's own fetched text,
- * changes only the managed fields and `PUT`s it back with `If-Match`.
- */
 export async function saveServerEvent(
 	plugin: LamPlugin,
 	draft: OwnEventDraft,
@@ -140,16 +134,6 @@ export async function saveServerEvent(
 	return sendWrite(plugin, request, calendarKey, uid, "Saving the event");
 }
 
-/**
- * Send one write and behave the same way whatever comes back:
- *
- *  - success refetches that one calendar at once, so the view shows the change
- *    without waiting for the interval;
- *  - `412` means the event changed elsewhere: refetch, say so, and reopen the
- *    fresh version (an edit), never overwrite it;
- *  - `401`/`403` marks the calendar read-only until the next Discover;
- *  - anything else only says so — nothing local changes on a failure.
- */
 async function sendWrite(plugin: LamPlugin,
 	request: HttpRequest,
 	key: string,
@@ -193,13 +177,6 @@ async function markReadOnly(plugin: LamPlugin, key: string): Promise<void> {
 	plugin.renderViews();
 }
 
-/**
- * Rewrite every event that links to a note (or folder) that moved, in both
- * calendars Lam may write. The vault files are rewritten in place; a server
- * event is `PUT` back with `If-Match`, and if that fails the rename is queued
- * and retried after the next refresh — a rename in the vault is never blocked
- * by a server.
- */
 export async function updateLinkedNotes(plugin: LamPlugin, oldPath: string, newPath: string): Promise<void> {
 	let changed = false;
 	// The own calendar is ONE file, so one rewrite covers every event in it.
@@ -258,11 +235,6 @@ async function renameNotesOnServers(plugin: LamPlugin,
 	return { failed, changed };
 }
 
-/**
- * Retry note renames whose PUT failed, against the bodies a refresh just
- * fetched. Runs as part of a refresh round; returns true when something was
- * written. A failure is queued again for the next round.
- */
 export async function retryNoteRenames(plugin: LamPlugin): Promise<boolean> {
 	if (plugin.pendingNoteRenames.length === 0) return false;
 	const queue = plugin.pendingNoteRenames;

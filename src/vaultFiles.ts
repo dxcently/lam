@@ -3,10 +3,6 @@
 import { TAbstractFile, TFile, type Vault } from "obsidian";
 import type LamPlugin from "./main";
 
-/**
- * The file's mtime, via `adapter.stat` — the one signal that a `.ics` file
- * changed. `null` when the file is unreadable, which reads as "leave it be".
- */
 export async function mtimeOf(plugin: LamPlugin, path: string): Promise<number | null> {
 	try {
 		const stat = await plugin.app.vault.adapter.stat(path);
@@ -16,12 +12,7 @@ export async function mtimeOf(plugin: LamPlugin, path: string): Promise<number |
 	}
 }
 
-/**
- * Move one file to the vault's TRASH — never a hard delete. `fileManager`'s
- * `trashFile` honours the user's own trash setting and `vault.trash` is the
- * documented older call; either can be missing, and then nothing is removed at
- * all, so the caller can leave the file where it is and try again next load.
- */
+// Never a hard delete: the user's own trash setting decides where it goes.
 export async function trashPath(plugin: LamPlugin, path: string): Promise<void> {
 	const file = plugin.app.vault.getAbstractFileByPath(path);
 	if (!(file instanceof TFile)) throw new Error(`no such file: ${path}`);

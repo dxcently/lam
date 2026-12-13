@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IcsCalendar, parseCalendarData } from "./ics";
 
-/**
- * The contents of one `.ics` file in the calendar folder, holding everything
- * the parser has to get right at once: a TZID series with RRULE, one EXDATE,
- * one RECURRENCE-ID override that moves an instance, and a multi-day all-day
- * event.
- */
 const FILE = `BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Lam test//EN

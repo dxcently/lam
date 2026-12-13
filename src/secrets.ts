@@ -10,11 +10,6 @@ export function secretStorage(plugin: LamPlugin): SecretStorage | null {
 	return storage && typeof storage.getSecret === "function" ? storage : null;
 }
 
-/**
- * A server's password, read from secret storage — never from data.json.
- * `null` when no secret is named, the secret is gone, or this Obsidian build
- * has no secret storage at all.
- */
 export function serverPassword(plugin: LamPlugin, server: CalDavServer): string | null {
 	const storage = secretStorage(plugin);
 	if (!storage || server.secretId === "") return null;

@@ -1,38 +1,4 @@
-/**
- * Publishing the vault's tasks WITH the own calendar (0.6.12), one-way.
- *
- * The publish mirror (`publish.ts`) is a hash-diff of a desired set against what
- * Lam last published. This module is the tasks' half of that desired set: every
- * dated, OPEN task becomes ONE all-day `VEVENT` on the day it is placed on —
- * `⏳` when it has one, else `📅` — so a calendar app subscribed to Lam's own
- * calendar sees the tasks beside the events.
- *
- * What that means, precisely:
- *
- *  - the `SUMMARY` is the task's text with its `#tags` taken OUT, and the tags
- *    ride in `CATEGORIES` together with `Tasks`, so another app can filter on
- *    them without them being part of the title;
- *  - the `DESCRIPTION` is the note's path and an `obsidian://open` link to it;
- *  - `TRANSP:TRANSPARENT` (a task does not make you busy) and `X-LAM-TASK:1`
- *    mark what it is, and `PRODID` is Lam's own `-//lam//EN`;
- *  - the `UID` is `lam-task-<short hash>` of the note path and the task's text,
- *    so it is STABLE across dates and status changes: ticking a task or moving
- *    its date rewrites the same resource instead of orphaning one. Two lines in
- *    one note that hash alike get `-2`, `-3` in line order;
- *  - an expandable `🔁` rule (anything but `when done`) becomes the equivalent
- *    `RRULE` starting at the placement date; anything else is a single event.
- *
- * Done and cancelled tasks, tasks that lose their date, deleted lines and tasks
- * in excluded folders are simply no longer in the desired set, and the existing
- * diff turns that into a `DELETE` — of a UID Lam published itself, never anyone
- * else's. Hiding the Tasks calendar in the filter changes nothing here: the
- * mirror follows the VAULT, not what is on screen.
- *
- * Lam never reads these back: `isPublishedTask` is what keeps a published task
- * from showing twice when the publish target is also ticked as a source.
- *
- * Pure — no vault, no network, no Obsidian — so every rule above is testable.
- */
+/** The vault's dated open tasks, as the all-day VEVENTs a publish round sends. */
 
 import ICAL from "ical.js";
 import { isValidYmd } from "./dates";
@@ -58,10 +24,6 @@ export interface TaskEvent {
 	body: string;
 }
 
-/**
- * A tag on a task's line. The character class is `search.ts`'s own — one rule
- * for what a `#tag` is across the plugin, so what search finds is what publishes.
- */
 const TAG = /#[^\s#,.;:!?()[\]{}]+/gu;
 
 /** The `#tags` of a task's text, in the order they are written, without the `#`. */
@@ -92,11 +54,6 @@ function shortHash(key: string): string {
 	return hash.toString(36).padStart(7, "0");
 }
 
-/**
- * The UID stem of one task: its note's path and its text, whitespace
- * normalised — and NOTHING else, so re-dating or ticking a task keeps its
- * resource. Two identical lines in one note collide here, and get a suffix.
- */
 export function taskUidStem(file: string, text: string): string {
 	return `${TASK_UID_PREFIX}${shortHash(`${file}\u0000${text.replace(/\s+/g, " ").trim()}`)}`;
 }
@@ -104,16 +61,6 @@ export function taskUidStem(file: string, text: string): string {
 /** ISO weekday numbers as `RRULE`'s two-letter codes, Monday first. */
 const WEEKDAY_CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
-/**
- * The `RRULE` equivalent of an expandable `🔁` rule, or `""` when there is none
- * to write — `when done` and an unrecognised rule decide their next date in
- * Obsidian, so they publish as a single event.
- *
- * The parts are `FREQ`, `INTERVAL` (only when it is more than 1), `BYDAY` for a
- * weekly rule that names weekdays and `BYMONTHDAY` for a monthly one (`last` is
- * RFC 5545's `-1`). `DTSTART` is the task's placement date, which is what the
- * rule counts from.
- */
 export function rruleOf(recurrence?: string): string {
 	if (!recurrence) return "";
 	const rule: RecurRule = parseRecurrence(recurrence);
@@ -147,14 +94,6 @@ export function rruleOf(recurrence?: string): string {
 	return parts.join(";");
 }
 
-/**
- * The iCalendar body of one published task: a complete `VCALENDAR` with exactly
- * one all-day `VEVENT` on `day`.
- *
- * `DTSTAMP` is the placement date at midnight UTC rather than "now", which keeps
- * the body a pure function of the task: the hash in the publish diff would
- * otherwise change on every round and every task would be `PUT` again each time.
- */
 export function taskEventIcs(input: {
 	uid: string;
 	summary: string;
@@ -200,15 +139,6 @@ function taskEvent(task: VaultTask, uid: string, vaultName: string): TaskEvent {
 	return { uid, hash: contentHash(body), body };
 }
 
-/**
- * Every task the mirror should carry, with its UID: the OPEN tasks that have a
- * placement date, in a stable order.
- *
- * The UID is derived from the note and the text alone, so it survives a tick, a
- * re-date or a recurrence change. Two lines in one note whose text is identical
- * (a shopping list of "milk", say) get `-2`, `-3` … in LINE ORDER, which is
- * also the order this walks them in.
- */
 export function taskPublishSet(tasks: readonly VaultTask[], vaultName: string): TaskEvent[] {
 	const ordered = [...tasks]
 		.filter((task) => !isDone(task) && isValidYmd(task.placement))
@@ -227,11 +157,6 @@ export function taskPublishSet(tasks: readonly VaultTask[], vaultName: string): 
 	return out;
 }
 
-/**
- * True when an occurrence read from ANY source is one Lam published from a task,
- * so it is not drawn twice: a UID with Lam's task prefix, or — for a body that
- * lost the UID but kept the property — an `X-LAM-TASK`.
- */
 export function isPublishedTask(occurrence: { uid: string; lamTask?: boolean }): boolean {
 	if (occurrence.lamTask === true) return true;
 	return occurrence.uid.startsWith(TASK_UID_PREFIX);

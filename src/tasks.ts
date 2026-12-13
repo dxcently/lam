@@ -1,31 +1,4 @@
-/**
- * Parsing of Obsidian Tasks lines.
- *
- * A task is a list item with a checkbox:
- *
- *   - [ ] Buy milk 📅 2026-01-12 ⏳ 2026-01-10 🔁 every week 🔺
- *
- * What is read: the emoji fields Tasks writes (🛫 start, ⏳ scheduled, 📅 due,
- * ✅ done, 🔁 recurrence, and the five priority emoji) and the checkbox
- * character. The task is placed on ⏳ when present, otherwise on 📅; a line
- * carrying neither is not a calendar task and is ignored.
- *
- * EVERY field's value ends at the next field emoji, whatever the order of the
- * fields on the line, and at a trailing `#tag` / `^block-id` — never at the end
- * of the line (0.6.12). Tasks' own field order puts the 🔁 rule BEFORE the
- * dates, so the old "run to the end of the line" rule gave `🔁` the value
- * `every month on the 15th 📅 2026-12-15 #home`: the rule read as unknown (the
- * task never repeated) and `every week on Monday, Wednesday` only matched its
- * first weekday. The tags stay in the task's TEXT, which is what search reads.
- *
- * The checkbox character is NOT interpreted here by name: `statuses.ts` holds
- * the table (from the user's Tasks settings, or Tasks' defaults) and this module
- * simply asks it what `[/]`, `[w]` or `[>]` means. A character no status claims
- * is a `TODO` and is preserved, so writing the line back never loses it. A
- * `NON_TASK` symbol is not a task at all and is ignored.
- *
- * Pure — it never touches the vault, so the parser is directly testable.
- */
+/** Parsing and rewriting one Obsidian Tasks line. */
 
 import type { Priority, VaultTask } from "./types";
 import { isValidYmd } from "./dates";
@@ -34,13 +7,6 @@ import type { TaskStatus } from "./types";
 
 const TASK_LINE = /^(\s*)(?:[-*+]|\d+[.)])\s+\[(.|[^\]])?\]\s?(.*)$/;
 
-/**
- * Every emoji that OPENS a field — the five Lam reads (🛫 start, ⏳ scheduled,
- * 📅 due, ✅ done, 🔁 recurrence) plus the four it does not (➕ created,
- * ❌ cancelled, 🆔 depends-on, ⛔ on-hold) and the five priority emoji — because a
- * field's value ends at the next one of these, whichever field comes first
- * (0.6.12).
- */
 const FIELD_EMOJI = ["📅", "⏳", "🛫", "✅", "❌", "➕", "🆔", "⛔", "🔁", "🔺", "⏫", "🔼", "🔽", "⏬"];
 
 /** Obsidian Tasks' five priority emoji, strongest first. */
@@ -78,11 +44,6 @@ interface FieldMark {
 	emoji: string;
 	/** Offset of the emoji itself. */
 	start: number;
-	/**
-	 * Where this field's VALUE ends: the start of the next field emoji, or of a
-	 * trailing `#tag` / `^block-id` — never the end of the line, unless the field
-	 * really is the last thing on it (0.6.12).
-	 */
 	end: number;
 	/** Where removing this field from the text stops — see `stripEnds`. */
 	stripEnd: number;
@@ -90,21 +51,11 @@ interface FieldMark {
 	value: string;
 }
 
-/**
- * Fields whose value is free text, so all of it belongs to the field: a `🔁` rule
- * and a `🆔` depends-on id. Every other field holds a date, and only the date is
- * the field's — text after it on the same line is the task's own.
- */
 const TEXT_FIELDS = new Set(["🔁", "🆔"]);
 
 /** The five priority emoji, which stand alone and hold no value. */
 const PRIORITY_EMOJI = new Set(PRIORITIES.map((entry) => entry.emoji));
 
-/**
- * Where a field's value stops, walking back over any trailing `#tag` and
- * `^block-id` tokens: they belong to the task, not to the field, and the task's
- * text keeps them (search matches them).
- */
 function valueEnd(body: string, from: number, limit: number): number {
 	let end = limit;
 	for (;;) {
@@ -116,15 +67,6 @@ function valueEnd(body: string, from: number, limit: number): number {
 	}
 }
 
-/**
- * Every emoji field on a line, in the order they appear, with the span each one
- * owns. A value ends at the NEXT field emoji whatever its order, so the normal
- * Obsidian Tasks line — the `🔁` rule BEFORE the dates — reads its rule as
- * `every month on the 15th` rather than swallowing `📅 2026-12-15 #home` (0.6.12).
- *
- * A priority emoji is a field with no value of its own, so its span is the emoji
- * alone: what follows it is the task's text, not a priority.
- */
 function fieldMarks(body: string): FieldMark[] {
 	const marks: FieldMark[] = [];
 	for (const emoji of FIELD_EMOJI) {
@@ -199,11 +141,6 @@ function stripFields(text: string): string {
 	return out.replace(/\s{2,}/g, " ").trim();
 }
 
-/**
- * Parse one markdown line. Returns `null` when the line is not a task (or is a
- * `NON_TASK` status), and `placement: undefined` when it is a task without a
- * date. `statuses` is the table in force; it defaults to Tasks' own defaults.
- */
 export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DEFAULT_STATUSES): ParsedTaskLine | null {
 	// A CRLF file leaves a carriage return on every split line; it is not text.
 	const m = TASK_LINE.exec(line.replace(/\r$/, ""));
@@ -299,10 +236,6 @@ function checkboxRange(line: string): { start: number; end: number } | null {
 	return { start, end };
 }
 
-/**
- * Replace ONLY the checkbox character of a task line, leaving everything else
- * byte for byte as it was. `null` when the line is not a task.
- */
 export function setStatusChar(line: string, symbol: string): string | null {
 	const range = checkboxRange(line);
 	if (!range) return null;
@@ -317,11 +250,6 @@ export function statusChar(line: string): string | null {
 	return line.slice(range.start + 1, range.end) || " ";
 }
 
-/**
- * Step a checkbox to its next status, leaving everything else untouched. The
- * cycle is the status table's own `nextStatusSymbol`, so it is the user's Tasks
- * cycle and not one Lam made up.
- */
 export function toggleTaskLine(
 	line: string,
 	statuses: readonly TaskStatus[] = DEFAULT_STATUSES,

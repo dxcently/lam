@@ -29,11 +29,6 @@ const MAX_FETCH_DAYS = 366;
 /** Never re-attempt the same window within this long. */
 const RETRY_QUIET_MS = 60_000;
 
-/**
- * One calendar object on a server as the last fetch returned it: the href an
- * edit or delete is sent to, the etag that guards it, the body an edit starts
- * from, and the note links it carries. Keyed by the event's UID.
- */
 export interface ServerResource {
 	href: string;
 	etag: string;
@@ -41,10 +36,6 @@ export interface ServerResource {
 	notes: string[];
 }
 
-/**
- * True when the last server round failed — the cache is what is on screen — or
- * when the last publish round did (the mirror will be retried).
- */
 export function isOffline(plugin: LamPlugin): boolean {
 	return plugin.offline || plugin.publishFailed;
 }
@@ -56,11 +47,6 @@ export function lastSyncLabel(plugin: LamPlugin): string {
 	return `last synced ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-/**
- * A view asked for a range. Fetch only when a server calendar's cache does
- * not cover it, and never re-attempt the same window within a minute —
- * otherwise an offline server would be hit once per render.
- */
 export function ensureRange(plugin: LamPlugin, range: { from: string; to: string }): void {
 	plugin.lastRange = range;
 	if (plugin.settings.servers.length === 0) return;
@@ -129,11 +115,6 @@ function needsFetch(plugin: LamPlugin, window: { from: string; to: string }): bo
 	return false;
 }
 
-/**
- * Fetch every ticked server calendar unless `force` is false and the cache
- * already covers the window. A failure keeps the previous cache — that is
- * what the faint "offline · last synced" note in the header is about.
- */
 export async function refreshServers(
 	plugin: LamPlugin,
 	force: boolean,
@@ -216,11 +197,6 @@ export async function refreshServers(
 	}
 }
 
-/**
- * Keep `entry` for a server calendar, rewritten only when the fetch actually
- * changed something — so a steady calendar does not rewrite data.json every
- * few minutes.
- */
 function rememberFetch(plugin: LamPlugin,
 	key: string,
 	window: { from: string; to: string },
@@ -247,17 +223,6 @@ function rememberFetch(plugin: LamPlugin,
 
 /* ---------------- server resources and privileges ---------------- */
 
-/**
- * Fetch ONE server calendar into the cache and into the in-memory resources.
- *
- * The occurrences take the same `ical.js` path a vault file does — a REPORT
- * body becomes exactly the occurrences a `.ics` file would produce — and each
- * object's href, etag and verbatim body are kept, because that is what an edit
- * or a delete needs (`If-Match: <etag>` against the resource's own href).
- * The collection's privilege set is re-read here too, so a calendar that
- * gained or lost write access since the last Discover is noticed on its normal
- * refresh. Returns whether the cache changed, and what failed.
- */
 async function loadCalendar(plugin: LamPlugin,
 	key: string,
 	server: CalDavServer,
@@ -305,11 +270,6 @@ function indexResources(plugin: LamPlugin, key: string, resources: readonly Cale
 	plugin.serverResources.set(key, map);
 }
 
-/**
- * The resource behind one event UID. A fresh session has no resources until
- * its first fetch, and a window may not have covered the event, so a miss
- * refetches that one calendar before giving up.
- */
 export async function ensureResource(plugin: LamPlugin, key: string, uid: string): Promise<ServerResource | null> {
 	const known = plugin.serverResources.get(key)?.get(uid);
 	if (known) return known;
@@ -317,12 +277,8 @@ export async function ensureResource(plugin: LamPlugin, key: string, uid: string
 	return plugin.serverResources.get(key)?.get(uid) ?? null;
 }
 
-/**
- * Re-read a collection's privilege set and remember whether Lam may write it.
- * A privilege read that fails — or that the server refuses — is read-only;
- * and a calendar a write was refused on stays read-only until the next
- * Discover (`writeDenied`), whatever a later read says.
- */
+// A failed or refused privilege read means read-only, and a calendar a write was
+// refused on stays read-only until the next Discover.
 async function readPrivileges(plugin: LamPlugin, key: string): Promise<void> {
 	const target = serverFor(plugin, key);
 	if (!target) return;
@@ -357,11 +313,6 @@ export function serverFor(
 	return password === null ? null : { server, path: parts.path, password };
 }
 
-/**
- * Refetch ONE server calendar right away — what a successful write does, so
- * the view shows the change without waiting for the interval — and refresh the
- * in-memory resources with it.
- */
 export async function refreshServerCalendar(plugin: LamPlugin, key: string): Promise<void> {
 	const target = serverFor(plugin, key);
 	if (!target) return;
@@ -373,12 +324,6 @@ export async function refreshServerCalendar(plugin: LamPlugin, key: string): Pro
 	plugin.renderViews();
 }
 
-/**
- * LamSettingTab: a Discover run's result. Every calendar of that server that
- * Lam is already tracking takes the privilege set it just read, and the
- * "refused" mark is cleared — a Discover is what re-opens a calendar a write
- * was refused on.
- */
 export async function applyDiscovery(
 	plugin: LamPlugin,
 	serverId: string,
@@ -401,12 +346,6 @@ export async function applyDiscovery(
 	plugin.renderViews();
 }
 
-/**
- * The calendars a NEW event may go to: the own one first — always, and it is
- * in the vault — then every server calendar whose privilege set granted write.
- * The publish target is left out: that collection is Lam's own mirror, never a
- * place to edit.
- */
 export function eventCalendars(plugin: LamPlugin): CalendarChoice[] {
 	const choices: CalendarChoice[] = [{ key: OWN_KEY, name: `${OWN_CALENDAR_NAME} (vault)` }];
 	const publishKey = publishing.publishKey(plugin);

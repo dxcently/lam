@@ -96,7 +96,6 @@ describe("the tri-state mark", () => {
 	});
 
 	it("reads an older mark — any other string — as done", () => {
-		// A 0.6.13 data.json has ISO timestamps only; nothing else is a version.
 		expect(isEventDone({ [`abc${DONE_KEY_SEP}2026-01-06`]: "2026-01-06T10:00:00.000Z" }, occurrence("abc", "2026-01-06"))).toBe(
 			true,
 		);

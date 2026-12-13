@@ -1,31 +1,4 @@
-/**
- * The one calendar list, and the rules that keep it honest across sources.
- *
- * Lam reads events from two places it must not write to: `.ics` files reached
- * through its calendar sources (the default source, and the only one until the
- * user adds a server) and — optionally — CalDAV collections. It also owns ONE
- * calendar of its own, the only events it can create, edit and delete. All three
- * are keyed the same way in `data.json`, so the settings list, the colours and
- * the show/hide toggles never care which source a calendar came from:
- *
- *  - a vault `.ics` file is keyed by its vault path, unchanged from earlier
- *    versions (0.6.16's source list only changes which files are found);
- *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
- *  - the own calendar is the single key `own`;
- *  - the vault's TASKS are the key `tasks` (0.6.12) — a view of the notes, not a
- *    calendar Lam writes. Since 0.6.16 its `show` flag is the filter menu's
- *    "Show → Tasks" kind switch rather than a row in the calendar list, and its
- *    `color` is the "Tasks colour" picker in settings.
- *
- * That is why the header's calendar filter (`filterSections`) can group all three
- * sources — the vault files, `Lam`, and one section per server — in settings
- * order, and why ticking a row there writes exactly the `show` flag a settings
- * toggle writes — one source of truth, so the menu and the settings page can
- * never disagree.
- *
- * Pure: no Obsidian, no network, nothing async — so the key format and the
- * cross-source de-duplication are directly testable.
- */
+/** The sources list, the calendar keys, and the settings that shape them. */
 
 import { calendarEntries, paletteColor } from "./icsFiles";
 import { OWN_CALENDAR_NAME } from "./own";
@@ -36,12 +9,6 @@ export const CALDAV_PREFIX = "caldav:";
 /** The `data.json` key of Lam's own calendar — the one it writes. */
 export const OWN_KEY = "own";
 
-/**
- * The `data.json` key of the **Tasks** calendar (0.6.12): the vault's tasks,
- * listed as a calendar of Lam's own so they are shown, hidden, coloured and
- * published like one. Nothing is written for it — the tasks stay in the notes —
- * so its entry holds only a colour and a show/hide flag.
- */
 export const TASKS_KEY = "tasks";
 
 /** The `data.json` key of one collection on one server. */
@@ -78,11 +45,6 @@ export function sourceOf(event: CalendarEvent): CalendarSource {
 	return event.source === "caldav" ? "caldav" : "vault";
 }
 
-/**
- * True when an expanded occurrence touches the `from`..`to` day window. A cache
- * entry covers a wider window (the view's range padded), and a view may ask for
- * any slice of it, so the slice is taken from the parsed occurrences.
- */
 export function occursWithin(
 	occurrence: { start: string; end: string },
 	from: string,
@@ -93,12 +55,6 @@ export function occursWithin(
 	return startDay <= to && endDay >= from;
 }
 
-/**
- * Identity of one occurrence: its UID plus where it starts. Two calendars that
- * carry the same series — a mirrored subscription, or the same event exported
- * twice — agree on both, including on the start a `RECURRENCE-ID` override was
- * moved to, so a moved instance matches its twin rather than its master.
- */
 function occurrenceKey(event: CalendarEvent): string {
 	return `${event.uid}\u0000${event.allDay ? "D" : "T"}\u0000${event.start}`;
 }
@@ -126,11 +82,6 @@ export function tasksSettings(stored: Record<string, CalendarSettings>): Record<
 	return tasks ? { [TASKS_KEY]: tasks } : {};
 }
 
-/**
- * True when vault tasks are shown. The Tasks calendar's own `show` flag is the
- * one switch — the header filter menu and Settings both write it, and it
- * defaults to shown, so a vault that never touched it still sees its tasks.
- */
 export function tasksShown(stored: Record<string, CalendarSettings>): boolean {
 	return stored[TASKS_KEY]?.show !== false;
 }
@@ -140,18 +91,6 @@ export function tasksColor(stored: Record<string, CalendarSettings>): string {
 	return stored[TASKS_KEY]?.color || paletteColor(1);
 }
 
-/**
- * `calendars` with the Tasks calendar's entry, migrating the pre-0.6.12
- * `showTasks` flag into it: that flag WAS the switch over every vault task, so
- * `false` starts the new calendar hidden and anything else starts it shown. Once
- * the entry exists the old flag is never read again — the calendar's own `show`
- * is the one switch, and the entry's `color` is left empty for the plugin's own
- * sync to fill from the palette (it is the only place that knows how many vault
- * calendars there are).
- *
- * Returns a new record and whether it differs from the one passed in, so a vault
- * that is already migrated costs no write.
- */
 export function withTasksCalendar(
 	calendars: Record<string, CalendarSettings>,
 	showTasks: unknown,
@@ -190,11 +129,6 @@ export const VAULT_SECTION_TITLE = "Vault files";
 /** The heading over Lam's own calendar. */
 export const OWN_SECTION_TITLE = "Lam";
 
-/**
- * One section of the filter list: a heading and the calendars under it. A
- * section with no calendars is not built at all, so every section drawn is one
- * that has something to show.
- */
 export interface FilterSection {
 	/** What the heading says: `Vault files`, `Lam`, or a server's name. */
 	title: string;
@@ -202,12 +136,6 @@ export interface FilterSection {
 	entries: FilterEntry[];
 }
 
-/**
- * The heading one CalDAV server's section carries: the host it points at
- * (`radicale.example.com`), which since 0.6.16 is the only thing that identifies
- * it — the user-set name is gone. A URL that will not parse falls back to the
- * URL as typed, then to the server id, so the heading is never blank.
- */
 export function serverSectionTitle(server: CalDavServer): string {
 	const url = server.url.trim();
 	if (url) {
@@ -222,14 +150,6 @@ export function serverSectionTitle(server: CalDavServer): string {
 	return server.id;
 }
 
-/**
- * The ACCOUNT a server calendar is read as (0.6.20), for the details popup's
- * "Show more": the calendar OWNER the collections were listed for (`khoa`, which
- * can be someone else than the login), and — when it is a different account —
- * "login <username>", because the difference is exactly what confuses a user whose
- * calendars are the wrong ones. Never the password, and never the name it is
- * stored under.
- */
 export function accountLabel(server: CalDavServer): string {
 	const owner = server.owner.trim();
 	const login = server.username.trim();
@@ -238,23 +158,6 @@ export function accountLabel(server: CalDavServer): string {
 	return `${owner} (login ${login})`;
 }
 
-/**
- * The calendars the filter menu lists, grouped by where they come from and in
- * the SAME order the settings page draws them: one `Vault files` section (every
- * `.ics` file the sources cover, in source order), then `Lam` with the own
- * calendar, then one section per CalDAV server (servers in the order they were
- * added, each server's calendars by name — `calendarRows` sorts them that way),
- * headed by the server's host.
- *
- * The vault's TASKS are not listed here (0.6.16): they are a KIND now, ticked in
- * the menu's "Show" section, so the calendar list holds calendars only.
- *
- * Only the server calendars Lam already has a `calendars` entry for are listed:
- * a collection becomes one by being ticked in settings, and the filter menu is
- * about the calendars Lam is already reading. Nothing here writes anything — it
- * is a projection of the same `stored` record the settings toggles edit, which
- * is what keeps the two agreeing.
- */
 export function filterSections(input: {
 	/** The calendar sources: folders and single `.ics` files, in order. */
 	sources: readonly string[];
@@ -264,10 +167,6 @@ export function filterSections(input: {
 	stored: Record<string, CalendarSettings>;
 	/** The configured servers, in the order they were added. */
 	servers: readonly CalDavServer[];
-	/**
-	 * Lam's own calendar FILE (0.6.17), which is never one of the vault files —
-	 * even when it sits inside a source folder. It has its own `Lam` section below.
-	 */
 	ownFile?: string;
 }): FilterSection[] {
 	const vaultEntries: FilterEntry[] = calendarEntries(
@@ -319,11 +218,6 @@ export function filterSections(input: {
 	return sections;
 }
 
-/**
- * `stored` with ONE calendar's show flag set, creating its entry when it had
- * none (a calendar shown for the first time). Returns a new record; the caller
- * saves it, which is the same write a settings toggle does.
- */
 export function setCalendarShown(
 	stored: Record<string, CalendarSettings>,
 	entry: Pick<FilterEntry, "key" | "color">,
@@ -375,15 +269,6 @@ export function sameOccurrence(a: OccurrenceFields, b: OccurrenceFields | undefi
 /** Which source's copy of a duplicated occurrence is kept, best first. */
 const PREFERENCE: CalendarSource[] = ["own", "caldav", "vault"];
 
-/**
- * One row per occurrence, even when several calendars yield it.
- *
- * The OWN copy wins, then CalDAV, then a vault `.ics` file: the own calendar is
- * the copy Lam itself writes (and the one that can be edited), a server calendar
- * is the live copy of a mirror, and an `.ics` file is a snapshot an exporter wrote
- * at some earlier time. Order is otherwise preserved, and the first copy of a
- * duplicated occurrence inside one source is kept.
- */
 export function dedupeEvents(events: readonly CalendarEvent[]): CalendarEvent[] {
 	const seen = new Set<string>();
 	const out: CalendarEvent[] = [];

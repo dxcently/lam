@@ -1,18 +1,4 @@
-/**
- * The pure half of Lam's CalDAV support: paths, dates, and reading a
- * `207 Multistatus` reply.
- *
- * Nothing here touches Obsidian or the network — `caldav.ts` is the thin client
- * that puts these functions behind `requestUrl` — so every rule below (how the
- * principal path is built, how a discovery reply is read, how the per-object
- * `calendar-data` blocks are merged into one iCalendar body) is unit-testable
- * under plain Node.
- *
- * The replies are read with a handful of local-name regexes rather than
- * `DOMParser`: a multistatus body is a flat list of `<response>` elements whose
- * text carries the iCalendar payload, so a full XML DOM buys nothing, and the
- * parsing stays available on every platform Obsidian runs on.
- */
+/** Parsing the WebDAV XML a CalDAV server answers with. */
 
 export interface DiscoveredCalendar {
 	/** Server-relative collection path, e.g. `/khoa/personal/`. */
@@ -21,12 +7,6 @@ export interface DiscoveredCalendar {
 	color: string;
 	/** Reported calendar components (`VEVENT`, `VTODO`, …). */
 	components: string[];
-	/**
-	 * True when the collection's `current-user-privilege-set` grants `write` or
-	 * `write-content`, so Lam may create, edit and delete events on it. A reply
-	 * with no privilege information reads as `false`: missing information is never
-	 * taken as permission.
-	 */
 	writable: boolean;
 }
 
@@ -40,15 +20,6 @@ export interface CalendarResource {
 	data: string;
 }
 
-/**
- * A server base URL as Lam should use it: whitespace and trailing slashes gone,
- * and a web-calendar UI address reduced to the server root.
- *
- * People paste what the browser shows them, and a calendar web UI often lives one
- * segment below the DAV root (`…/.web`); keeping that segment would put every
- * principal path one level too deep. Nothing else is rewritten — in particular
- * the case of a path is kept, because CalDAV paths are case-sensitive.
- */
 export function normalizeServerUrl(url: string): string {
 	return url
 		.trim()
@@ -85,16 +56,6 @@ export function calendarUrl(serverUrl: string, path: string): string {
 	return `${base}${suffix}`;
 }
 
-/**
- * Principal collection to PROPFIND when discovering calendars.
- *
- * The principal is the OWNER, which need not be the account used to log in: a
- * household Radicale often lets one account read another's collections, so
- * `username: magi` with `owner: khoa` discovers `/khoa/`. An empty owner means
- * "the username". A server URL that already ends in that segment (some
- * deployments hand out `https://host/radicale/user/`) is used as-is rather than
- * doubled up.
- */
 export function principalUrl(serverUrl: string, username: string, owner = ""): string {
 	const base = normalizeServerUrl(serverUrl);
 	const principal = (owner.trim() !== "" ? owner : username).trim().replace(/^\/+|\/+$/g, "");
@@ -104,10 +65,6 @@ export function principalUrl(serverUrl: string, username: string, owner = ""): s
 	return `${base}/${encodeURIComponent(principal)}/`;
 }
 
-/**
- * A server href as a path relative to the server base URL, so that
- * `calendarUrl()` can rebuild it later.
- */
 export function hrefToPath(href: string, serverUrl: string): string {
 	const base = new URL(`${normalizeServerUrl(serverUrl)}/`, "http://localhost/");
 	let path: string;
@@ -124,20 +81,10 @@ export function hrefToPath(href: string, serverUrl: string): string {
 	return path;
 }
 
-/**
- * The server-relative path of the principal collection, exactly as it will be
- * requested: `/Khoa/`, not `/khoa/`. That is what a 403/404 should name, because
- * the usual cause is a capital the keyboard added.
- */
 export function principalPath(serverUrl: string, username: string, owner: string): string {
 	return hrefToPath(principalUrl(serverUrl, username, owner), serverUrl);
 }
 
-/**
- * A Discover that was refused or answered with nothing at the principal path.
- * It carries the path so the notice can name it: `No access to /Khoa/ — check the
- * calendar owner's spelling and capitals.`
- */
 export class PrincipalAccessError extends Error {
 	constructor(readonly path: string) {
 		super(`No access to ${path} — check the calendar owner's spelling and capitals.`);
@@ -233,22 +180,10 @@ export function calendarDataBlocks(xml: string): string[] {
 	return out;
 }
 
-/**
- * True when a `current-user-privilege-set` grants `write` or `write-content` —
- * the two privileges that mean "this collection accepts Lam's PUTs". A body with
- * no privilege element at all answers `false`: an absent privilege set is taken
- * as "read-only", never as permission.
- */
 export function grantsWrite(xml: string): boolean {
 	return /<(?:[\w.-]+:)?(?:write|write-content)(?=[\s/>])/i.test(xml);
 }
 
-/**
- * One `calendar-query` reply as its resources: each `response` with a calendar
- * object's `href`, its `getetag` and its own iCalendar text. This is what an edit
- * needs — the href to PUT, the etag to guard it with, and the body to keep every
- * property Lam does not manage.
- */
 export function parseCalendarResources(xml: string): CalendarResource[] {
 	const out: CalendarResource[] = [];
 	for (const block of responseBlocks(xml)) {
@@ -283,13 +218,6 @@ export function mergeResources(resources: readonly CalendarResource[]): string {
 	);
 }
 
-/**
- * The calendars a discovery (`PROPFIND Depth: 1`) reply lists: every
- * `<response>` whose resourcetype is a calendar, skipping the principal
- * collection itself and any collection that publishes only non-event
- * components. Sorted by display name. Each one carries whether its
- * `current-user-privilege-set` lets Lam write to it.
- */
 export function parseDiscovery(xml: string, serverUrl: string, principal: string): DiscoveredCalendar[] {
 	const selfPath = safeDecode(new URL(principal, "http://localhost/").pathname).replace(/\/+$/, "");
 	const found: DiscoveredCalendar[] = [];
@@ -321,14 +249,6 @@ export function parseDiscovery(xml: string, serverUrl: string, principal: string
 	return found;
 }
 
-/**
- * Merge every `calendar-data` block of a `calendar-query` reply into one
- * `VCALENDAR` body. Empty string when the reply holds no event data (a calendar
- * with nothing in the window answers exactly like that).
- *
- * Each block keeps its own `VTIMEZONE`s, so ical.js resolves every object's
- * TZIDs; only the wrapper's VERSION/PRODID are dropped from each.
- */
 export function mergeCalendarData(xml: string): string {
 	return mergeResources(parseCalendarResources(xml));
 }

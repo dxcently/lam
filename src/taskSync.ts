@@ -104,15 +104,9 @@ function tasksApi(plugin: LamPlugin): TasksApi | null {
 	return api && typeof api.executeToggleTaskDoneCommand === "function" ? api : null;
 }
 
-/**
- * The status table in force — the user's Tasks statuses, or Tasks' own
- * defaults when nothing could be read. The row renderer draws its
- * right-click menu from this, in this order.
- */
 export function taskStatuses(plugin: LamPlugin): TaskStatus[] {
 	return plugin.statuses;
 }
-
 
 /** The one task index: built for today's window, reused by every view. */
 export function taskIndex(plugin: LamPlugin): Map<string, TaskInstance[]> {
@@ -132,7 +126,6 @@ export function taskIndex(plugin: LamPlugin): Map<string, TaskInstance[]> {
 	}
 	return plugin.taskIndexCache;
 }
-
 
 /** The running Tasks plugin's `statusSettings`, when it is reachable. */
 function tasksPluginStatusSettings(plugin: LamPlugin): unknown {
@@ -155,19 +148,6 @@ async function statusSettingsFromDisk(plugin: LamPlugin): Promise<unknown> {
 	}
 }
 
-/**
- * Read the status table again — from the running Tasks plugin when it is
- * enabled, otherwise from its `data.json`, otherwise Tasks' defaults.
- *
- * Called on load and on the 30 s tick (a cheap `stat` unless the file moved),
- * so a status added, renamed or deleted in Tasks is picked up without a
- * reload. When the table actually changes the cached task lines are dropped
- * and re-parsed, because every status character in them was read through the
- * OLD table.
- *
- * `rebuild` is false on load: the caller is about to parse every note anyway.
- * Answers `true` when the table changed.
- */
 export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Promise<boolean> {
 	let raw = tasksPluginStatusSettings(plugin);
 	if (raw === undefined) {
@@ -198,15 +178,6 @@ export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Prom
 	return true;
 }
 
-/**
- * Put one status on a task's line — what the row's menu does.
- *
- * Choosing a DONE-type status goes through the Tasks toggle when that toggle
- * is what lands there (so recurrence and the ✅ date happen, exactly as a tap
- * does), and otherwise writes the character directly: the toggle command
- * steps the user's cycle and cannot be aimed at an arbitrary status. Every
- * other status replaces only the checkbox character.
- */
 export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<void> {
 	const file = plugin.app.vault.getAbstractFileByPath(task.file);
 	if (!(file instanceof TFile)) {
@@ -258,11 +229,6 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 	plugin.renderViews();
 }
 
-/**
- * Tick or untick a task in its own note. The line is re-verified before the
- * write: if the file changed underneath us the task is re-found by its exact
- * text, and failing that the write is abandoned with a notice.
- */
 export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<void> {
 	const file = plugin.app.vault.getAbstractFileByPath(task.file);
 	if (!(file instanceof TFile)) {
@@ -319,10 +285,6 @@ export async function openTask(plugin: LamPlugin, task: VaultTask): Promise<void
 	const state = { eState: { line: task.line } } as OpenViewState;
 	await leaf.openFile(file, state);
 }
-/**
- * The line to write, in the file as it is now: the original index when the text
- * still matches, else the nearest exact match, else -1.
- */
 function findTaskLine(lines: string[], task: VaultTask): number {
 	if (lines[task.line] === task.raw) return task.line;
 	let best = -1;
@@ -338,11 +300,6 @@ function findTaskLine(lines: string[], task: VaultTask): number {
 	return best;
 }
 
-/**
- * Two status tables are the same table — same symbols, same names, same cycle,
- * same types, in the same order. Used to tell "the Tasks settings were edited"
- * from "they were read again".
- */
 function sameStatuses(a: readonly TaskStatus[], b: readonly TaskStatus[]): boolean {
 	if (a.length !== b.length) return false;
 	return a.every((status, index) => {

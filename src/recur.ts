@@ -1,16 +1,4 @@
-/**
- * Expansion of Obsidian Tasks `🔁` recurrence rules for display.
- *
- * Supported forms (the subset the Tasks plugin writes):
- *   every day / every N days
- *   every week / every N weeks / every week on Monday, Wednesday
- *   every month / every N months / every month on the 1st / on the last
- *   every year / every N years
- *
- * `when done` (and anything unparseable) cannot be projected onto future days —
- * the next date is decided when the task is ticked — so it expands to nothing
- * and the task simply stays on its own date.
- */
+/** Expanding an `RRULE`/`RDATE` series into its occurrences. */
 
 import { addDays, daysInMonth, isValidYmd, startOfWeek } from "./dates";
 
@@ -151,15 +139,6 @@ function stampToYm(stamp: number): string {
 	return `${Math.floor(stamp / 12)}-${String((stamp % 12) + 1).padStart(2, "0")}`;
 }
 
-/**
- * Occurrences after `start` and up to `until` (both inclusive bounds on the
- * returned dates; `start` itself is not repeated). At most `maxOccurrences`
- * dates are produced.
- *
- * `notBefore` keeps a long-running series cheap: dates earlier than it are
- * computed but not collected, so a daily task placed years ago still projects
- * into a window far from its anchor without producing thousands of dates.
- */
 export function expandOccurrences(
 	rule: string | RecurRule,
 	start: string,
@@ -200,8 +179,6 @@ export function expandOccurrences(
 					if (out.length >= maxOccurrences) break;
 				}
 			} else {
-				// ISO weeks, always from Monday: this is the recurrence rule's own
-				// arithmetic, not the display's "Week starts on" (0.6.14).
 				const weekStart = startOfWeek(start, 1);
 				for (let k = 0; k <= MAX_STEPS; k++) {
 					const block = addDays(weekStart, 7 * parsed.interval * k);

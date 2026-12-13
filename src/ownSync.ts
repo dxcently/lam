@@ -29,19 +29,11 @@ function message(error: unknown): string {
 /** What the own calendar is written to before being renamed into place. */
 const OWN_TEMP_SUFFIX = ".tmp";
 
-/**
- * How old a numbered duplicate (`Lam 1.ics`) may be and still count as a
- * sync-conflict copy of the own file without sharing a UID with it.
- */
 const CONFLICT_COPY_FRESH_MS = 24 * 60 * 60 * 1000;
 
 /** How often the own file's folder may be listed looking for a conflict copy. */
 const CONFLICT_SCAN_MS = 30_000;
 
-/**
- * Lam's own calendar — one file: its body as-is, its parsed occurrences, and
- * every event as a draft by UID.
- */
 export interface OwnFile {
 	path: string;
 	mtime: number;
@@ -60,11 +52,6 @@ export function vaultName(plugin: LamPlugin): string {
 	return plugin.app.vault.getName();
 }
 
-/**
- * The own file's text as it is on disk right now — `""` when it does not exist
- * yet (it is created by the first saved event). Read through the ADAPTER rather
- * than the vault's file index, so a file just written here is already there.
- */
 export async function readOwnSource(plugin: LamPlugin): Promise<string> {
 	try {
 		return await plugin.app.vault.adapter.read(ownCalendarPath(plugin));
@@ -88,11 +75,6 @@ async function readOwnFile(plugin: LamPlugin, path: string, mtime: number): Prom
 	return { path, mtime, source, calendar: IcsCalendar.parse(source), drafts };
 }
 
-/**
- * Re-read the own file when its mtime moved (or when the setting points
- * somewhere else); `true` when anything changed. A file that is gone simply
- * leaves nothing to show — the next saved event creates it again.
- */
 export async function syncOwnFile(plugin: LamPlugin, path: string, force: boolean): Promise<boolean> {
 	const mtime = await vaultFiles.mtimeOf(plugin, path);
 	if (mtime === null) {
@@ -114,13 +96,8 @@ export async function readOwnDraft(plugin: LamPlugin, uid: string): Promise<OwnE
 	return entry?.draft ?? null;
 }
 
-/**
- * Write the own file. Where the adapter can rename, the body goes to a temp
- * file first and is renamed into place, so a sync tool never sees half a
- * calendar; otherwise (or if that fails) it is one plain write. The temp name is
- * not an `.ics`, so nothing mistakes it for a calendar — and nothing matches it
- * as a conflict copy either.
- */
+// Write to a non-`.ics` temp file and rename it into place, so a sync tool never
+// sees half a calendar.
 export async function writeOwnBody(plugin: LamPlugin, body: string): Promise<void> {
 	const path = ownCalendarPath(plugin);
 	await vaultFiles.ensureFolder(plugin, folderOf(path));
@@ -141,20 +118,6 @@ export async function writeOwnBody(plugin: LamPlugin, body: string): Promise<voi
 	await adapter.write(path, body);
 }
 
-/**
- * The 0.6.16 own calendar was a FOLDER with one `.ics` file per event. 0.6.17
- * keeps one file, so on the first load that has not run this yet, every event
- * of every Lam-written file in that folder is merged into the own file (by UID;
- * for a UID both sides hold, the newer `SEQUENCE`, then the newer
- * `LAST-MODIFIED`), the old files are moved to the vault trash, and the folder
- * is removed once it is empty. `ownMigrated` is recorded LAST: a failure anywhere
- * leaves every old file where it is, and the next load tries again — merging
- * twice is merging once, so the retry is free. UIDs never change, so the
- * published-hash map stays valid across the migration.
- *
- * Only files with `PRODID:-//lam//EN` are touched; anything else in that folder
- * is somebody else's and is left exactly where it is.
- */
 export async function migrateOwnCalendar(plugin: LamPlugin, ownPath: string): Promise<void> {
 	if (plugin.settings.ownMigrated === true) return;
 	const folder = ownFolderFrom(plugin.settings.sources, plugin.settings.ownCalendarFolder);
@@ -197,28 +160,12 @@ export async function migrateOwnCalendar(plugin: LamPlugin, ownPath: string): Pr
 	await finishOwnMigration(plugin);
 }
 
-/** Record that the 0.6.17 migration ran, and drop the old folder setting. */
 async function finishOwnMigration(plugin: LamPlugin): Promise<void> {
 	plugin.settings.ownMigrated = true;
 	plugin.settings.ownCalendarFolder = "";
 	await plugin.saveData(plugin.settings);
 }
 
-/**
- * A single file can COLLIDE: two devices that edit the own calendar offline
- * produce two files, and the sync tool keeps both. Any such copy next to the own
- * file is merged into it by UID (`mergeOwnCalendars`) and moved to the trash,
- * with ONE notice for the round.
- *
- * The rules, per `conflictCopyKind`: Syncthing's
- * `Lam.sync-conflict-<date>-<time>-<device>.ics` and Obsidian's
- * `Lam (conflicted copy …).ics` are specific enough to be taken as they are; a
- * numbered `Lam 1.ics` is only a guess, so it must say `PRODID:-//lam//EN` AND
- * either share a UID with the own file or have been made in the last day. A copy
- * that will not parse is left alone — that is the one case worth looking at by
- * hand — and a deletion cannot be inferred from a file, so an event only one
- * side has is KEPT (a deleted event may come back once, and is deleted again).
- */
 export async function mergeOwnConflicts(plugin: LamPlugin, ownPath: string): Promise<void> {
 	const now = Date.now();
 	if (!plugin.conflictScanWanted && now - plugin.lastConflictScan < CONFLICT_SCAN_MS) return;
@@ -297,12 +244,6 @@ export function newDraft(plugin: LamPlugin, seed: EventSeed): OwnEventDraft {
 	};
 }
 
-/**
- * Delete one own event: its `VEVENT` goes out of the own file, and the file
- * stays (an empty calendar is still a calendar). The file is the unit 0.6.17
- * made it, so nothing is put in the trash here — Obsidian's own file recovery
- * covers the previous version of the file.
- */
 export async function deleteOwnEvent(plugin: LamPlugin, event: CalendarEvent): Promise<void> {
 	const source = await readOwnSource(plugin);
 	const body = source === "" ? null : removeOwnEvent(source, event.uid);
@@ -321,14 +262,6 @@ export async function deleteOwnEvent(plugin: LamPlugin, event: CalendarEvent): P
 	plugin.schedulePublish();
 }
 
-/**
- * OwnCalendarHost: write one draft into the own calendar FILE. Which event is
- * being edited is the draft's own UID, so a new event and an edit are the same
- * upsert — the `VEVENT` is modified in place, keeping every property Lam does
- * not manage (see `upsertOwnEvent`), and the file is created when it is the
- * first event. `existing` names the own file, which since 0.6.17 is always the
- * one `settings.ownCalendarFile`.
- */
 export async function saveOwnEvent(
 	plugin: LamPlugin,
 	draft: OwnEventDraft,

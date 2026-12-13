@@ -106,12 +106,6 @@ describe("the own calendar in the calendar list", () => {
 	});
 });
 
-/*
- * 0.6.12: the vault's tasks are a calendar of Lam's own — shown, hidden and
- * coloured like one — and the old `showTasks` flag is migrated into it. 0.6.16
- * made that flag the filter menu's "Show → Tasks" KIND, so the calendar list
- * holds calendars only.
- */
 describe("the Tasks calendar", () => {
 	it("is not a row in the calendar list any more (0.6.16)", () => {
 		const sections = filterSections({
@@ -320,15 +314,12 @@ describe("filterSections", () => {
 			"Vault files",
 			// The own calendar is a section of its own.
 			"Lam",
-			// Then one section per server, headed by its host (0.6.16).
 			"server-1.example.com",
 			"server-2.example.com",
 		]);
 		expect(build().map((section) => section.entries.map((entry) => entry.name))).toEqual([
 			// The folder's .ics files, in file order, then the file source's own.
 			["Personal", "Work", "Holidays"],
-			// The Lam section holds the own calendar, and nothing else since 0.6.16
-			// (the tasks are a KIND, ticked in the menu's "Show" section).
 			["Lam"],
 			// Each server's calendars by name.
 			["Family", "Work"],

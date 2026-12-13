@@ -12,7 +12,6 @@ import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
 import type LamPlugin from "./main";
 
 export async function loadLamData(plugin: LamPlugin): Promise<void> {
-
 	const stored = ((await plugin.loadData()) ?? {}) as Record<string, unknown>;
 	const calendars: Record<string, CalendarSettings> = {};
 	// 0.2 stored `calendars` as an array of CalDAV collections; only a record
@@ -29,30 +28,17 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 				// Absent means "not known to be writable", which is read-only:
 				// the next Discover or refresh reads the real privilege set.
 				...(entry.writable === true ? { writable: true } : {}),
-				// "Events are deadlines" (0.6.17) — off unless it was switched on.
 				...(entry.deadline === true ? { deadline: true } : {}),
 			};
 		}
 	}
 
-	// 0.6.16: the calendar folder and the additional files became ONE list of
-	// sources (folders and `.ics` files alike). `readSources` migrates a 0.6.15
-	// data.json on the way in — the old folder first, the old additional files
-	// after it — so nothing the user configured is lost and every stored colour
-	// still applies to its file path.
 	const sources = readSources(stored.sources, stored.calendarFolder, stored.extraFiles);
 
-	// 0.6.12: the separate `showTasks` flag became the Tasks CALENDAR's own
-	// show/hide flag, which since 0.6.16 is the filter menu's "Show → Tasks"
-	// kind switch. `withTasksCalendar` migrates the old value in, once.
 	const migrated = withTasksCalendar(calendars, stored.showTasks);
 
 	plugin.settings = {
 		sources,
-		// 0.6.17: the own calendar became ONE file, so `ownCalendarFile` replaces
-		// `ownCalendarFolder`. The old folder is kept — untouched — until the
-		// migration has folded its per-event files into the file, so a migration
-		// that cannot finish loses nothing and simply runs again next load.
 		ownCalendarFile: typeof stored.ownCalendarFile === "string" ? stored.ownCalendarFile.trim() : "",
 		ownCalendarFolder:
 			typeof stored.ownCalendarFolder === "string" ? stored.ownCalendarFolder.trim() : "",
@@ -72,8 +58,6 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 		hourHeight: clampHourHeight(stored.hourHeight),
 		showWeekNumbers: stored.showWeekNumbers === true,
 		showDayNumbers: stored.showDayNumbers === true,
-		// The filter menu's saved ticks (0.6.16). `showDone` is the old "Show done
-		// items" setting under the menu's "Status → Done".
 		showEvents: stored.showEvents !== false,
 		showOpen: stored.showOpen !== false,
 		showDone: stored.showDone === true,
@@ -84,11 +68,6 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 			? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 			: [],
 	};
-/**
- * The week's first day as stored: 0 = Sunday … 6 = Saturday (0.6.14). The
- * `weekStartsMonday` boolean of 0.6.13 and earlier is migrated once — true →
- * Monday, false → Sunday — and anything unusable falls back to Monday.
- */
 function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
 	if (raw !== undefined && raw !== null) {
 		const value = Number(raw);
@@ -98,10 +77,6 @@ function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
 	return DEFAULT_SETTINGS.weekStart;
 }
 
-/**
- * The deadline-warning window as stored: whole days, never negative, and
- * `DEFAULT_SETTINGS` when the value is missing or not a number.
- */
 function readWarningDays(raw: unknown): number {
 	const value = Number(raw);
 	if (raw === undefined || raw === null || !Number.isFinite(value)) {
@@ -110,11 +85,6 @@ function readWarningDays(raw: unknown): number {
 	return Math.max(0, Math.round(value));
 }
 
-/**
- * The servers stored in data.json, cleaned field by field. Anything that is not
- * a plausible server record is skipped rather than trusted, and a missing id or
- * interval is filled in — a hand-edited file must not break the plugin.
- */
 function readServers(raw: unknown): CalDavServer[] {
 	if (!Array.isArray(raw)) return [];
 	const out: CalDavServer[] = [];
@@ -132,8 +102,6 @@ function readServers(raw: unknown): CalDavServer[] {
 		const minutes = Number(entry.refreshMinutes);
 		out.push({
 			id,
-			// No label: 0.6.16 removed the "Name" field and identifies a server by
-			// its host, so an older data.json's name is simply not read again.
 			url,
 			username: typeof entry.username === "string" ? entry.username.trim() : "",
 			owner: typeof entry.owner === "string" ? entry.owner.trim() : "",
@@ -169,11 +137,6 @@ function readCache(raw: unknown): Record<string, CalDavCacheEntry> {
 	return out;
 }
 
-/**
- * The `uid → contents hash` map of what Lam has published, cleaned field by
- * field. It is the only record that lets Lam delete a resource on the server, so
- * anything that is not a non-empty string is dropped rather than trusted.
- */
 function readPublished(raw: unknown): Record<string, string> {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 	const out: Record<string, string> = {};

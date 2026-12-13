@@ -1,16 +1,4 @@
-/**
- * Date helpers shared by the task parser, the recurrence expander and the views.
- *
- * Calendar days are plain `YYYY-MM-DD` strings. Month arithmetic is done on UTC
- * midnight so a daylight-saving jump can never shift a day, and so that a date
- * string round-trips exactly. Timed values use local `YYYY-MM-DDTHH:mm`.
- *
- * A week's first day is a NUMBER since 0.6.14 — `weekStart`, 0 = Sunday … 6 =
- * Saturday, the "Week starts on" setting — where the helpers used to take a
- * `mondayStart` boolean. Every layout of a week (the weekday headers, the month
- * grids, the Week view's range, the step "start of week") follows it, so the two
- * start days are not two code paths any more.
- */
+/** Date and time helpers: local time, weeks, and the strings the views print. */
 
 export function pad2(n: number): string {
 	return n < 10 ? `0${n}` : String(n);
@@ -72,10 +60,6 @@ export function weekday(ymd: string): number {
 	return d ? d.getUTCDay() : 0;
 }
 
-/**
- * First day of the week containing `ymd`. `weekStart` is the week's first day,
- * 0 = Sunday … 6 = Saturday — the "Week starts on" setting (0.6.14).
- */
 export function startOfWeek(ymd: string, weekStart: number): string {
 	const wd = weekday(ymd);
 	return addDays(ymd, -((wd - weekStart + 7) % 7));
@@ -113,10 +97,6 @@ export function lastOfMonth(ym: string): string {
 	return `${ym}-${pad2(daysInMonth(ym))}`;
 }
 
-/**
- * The 6×7 grid of days for a month, starting on the week's first day and
- * covering the whole visible span (leading/trailing days included).
- */
 export function monthGrid(ym: string, weekStart: number): string[] {
 	const start = startOfWeek(firstOfMonth(ym), weekStart);
 	const out: string[] = [];
@@ -201,11 +181,6 @@ export function dayLabel(ymd: string): string {
 	return `${WEEKDAY_NAMES[weekday(ymd)].slice(0, 3)} ${Number(ymd.slice(8, 10))}`;
 }
 
-/**
- * e.g. `Wed 16 Dec` — a day with its month, for a surface with room for one more
- * word than `dayLabel` and none for a year: the sidebar's Upcoming headings, and a
- * DEADLINE's due date in an event's popup (0.6.20).
- */
 export function compactDayLabel(ymd: string): string {
 	return `${dayLabel(ymd)} ${monthName(Number(ymd.slice(5, 7)) - 1).slice(0, 3)}`;
 }
@@ -217,10 +192,6 @@ export function longDayLabel(ymd: string): string {
 	)} ${ymd.slice(0, 4)}`;
 }
 
-/**
- * The ISO-8601 week number: week 1 is the week holding the year's first
- * Thursday, and a week belongs to the year its Thursday falls in.
- */
 function isoWeekNumber(ymd: string): number {
 	const date = toUtc(ymd);
 	if (!date) return 1;
@@ -238,19 +209,6 @@ function weekOneStart(year: number, weekStart: number): string {
 	return startOfWeek(`${year}-01-01`, weekStart);
 }
 
-/**
- * The week number a day belongs to (0.6.14) — what "Show week numbers" puts in
- * the month grids, the Week view's label and the day headings.
- *
- * Two schemes, one per kind of week:
- *
- *  - Monday-start weeks are ISO-8601: week 1 holds the year's first Thursday, so
- *    a week at either end of the year belongs to the year its Thursday is in
- *    (2027-01-01 is still week 53 of 2026).
- *  - Any other start day: week 1 is the week containing 1 January, weeks begin on
- *    the chosen day, and a week that straddles New Year belongs to the year whose
- *    1 January it contains — every week gets exactly one number.
- */
 export function weekNumber(ymd: string, weekStart: number): number {
 	if (!isValidYmd(ymd)) return 1;
 	if (weekStart === 1) return isoWeekNumber(ymd);
@@ -267,11 +225,6 @@ export function weekNumber(ymd: string, weekStart: number): number {
 	return Math.round(diffDays(first, startOfWeek(ymd, weekStart)) / 7) + 1;
 }
 
-/**
- * The day of the year, 1–366 (0.6.14) — what "Show day numbers" appends to the
- * day headings. Counted on UTC midnight, so no daylight-saving hour is ever
- * counted twice or lost.
- */
 export function dayOfYear(ymd: string): number {
 	const date = toUtc(ymd);
 	if (!date) return 1;
@@ -279,7 +232,6 @@ export function dayOfYear(ymd: string): number {
 	return Math.round((date.getTime() - start) / 86400000) + 1;
 }
 
-/** Weekday header cells in display order, from the week's first day (0.6.14). */
 export function weekdayHeaders(weekStart: number): string[] {
 	const out: string[] = [];
 	for (let i = 0; i < 7; i++) out.push(WEEKDAY_NAMES[(weekStart + i) % 7].slice(0, 3));

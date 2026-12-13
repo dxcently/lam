@@ -122,10 +122,6 @@ describe("parseTaskLine", () => {
 	});
 });
 
-/*
- * 0.6.12: an emoji field's value ends at the next field emoji, whatever the
- * order — Tasks' own field order puts the 🔁 rule BEFORE the dates.
- */
 describe("parseTaskLine field boundaries (0.6.12)", () => {
 	it("reads a 🔁 rule written before the dates", () => {
 		const parsed = parseTaskLine("- [ ] Pay rent 🔁 every month on the 15th 📅 2026-12-15 #home");

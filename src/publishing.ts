@@ -38,20 +38,6 @@ export function schedulePublish(plugin: LamPlugin): void {
 	}, PUBLISH_DELAY_MS);
 }
 
-/**
- * The publish set: every event of the own FILE (the vault is the authority) and,
- * since 0.6.12, every dated OPEN vault task as one all-day `VEVENT`, so the same
- * mirror carries the tasks to the same collection (`publishTasks.ts`).
- *
- * The one file is split into one body PER UID (`eventIcs`), because a published
- * resource is still one event: the hash is taken from the text that resource
- * would get, so a change to one event does not re-`PUT` the others.
- *
- * The tasks are the ones already parsed for the views, filtered by nothing:
- * hiding the Tasks calendar changes what is DRAWN, never what is published.
- * `publishTasks` off leaves them out of the set entirely, which is what turns
- * them into `DELETE`s on the next round.
- */
 async function localPublishSet(plugin: LamPlugin): Promise<{ uid: string; hash: string; body: string }[]> {
 	const out: { uid: string; hash: string; body: string }[] = [];
 	const source = await ownSync.readOwnSource(plugin);
@@ -71,14 +57,6 @@ async function localPublishSet(plugin: LamPlugin): Promise<{ uid: string; hash: 
 	return out;
 }
 
-/**
- * Mirror the own file — and the tasks — to the configured collection. `PUT`s
- * what is new or changed, `DELETE`s what Lam published and no longer has, and
- * nothing else — see `publishDiff`. A failure changes nothing in `published`, so
- * the next round retries it, and the header shows the same faint "offline" note
- * a failed fetch does. Never a blocking error: the vault is the authority either
- * way, and Lam never reads any of it back.
- */
 export async function publishOwn(plugin: LamPlugin): Promise<void> {
 	const target = publishTarget(plugin);
 	if (target === null || plugin.publishing) return;

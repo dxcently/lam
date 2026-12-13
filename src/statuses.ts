@@ -1,27 +1,4 @@
-/**
- * The task status table — Obsidian Tasks' own statuses, never Lam's.
- *
- * A task's checkbox character means whatever the user's Tasks settings say it
- * means. Tasks keeps them as `coreStatuses` plus `customStatuses`, each
- *
- *   { symbol: ">", name: "Forwarded", nextStatusSymbol: "x", type: "TODO" }
- *
- * with `type` one of `TODO` / `IN_PROGRESS` / `DONE` / `CANCELLED` / `NON_TASK`.
- * Lam reads that list (from the running plugin, else from its `data.json`, see
- * `main.ts`) and everything downstream — the row's marker, its title styling,
- * the "when" label, the tap and the right-click menu — works off the TYPE, not
- * off a character Lam recognises by name.
- *
- * `normaliseStatuses` is pure and defensive: a hand-edited `data.json` must not
- * break the plugin, so a record that is not a plausible status is skipped, an
- * unknown type reads as `TODO`, and a missing `nextStatusSymbol` gets the one
- * Tasks itself would use for that type. A symbol Lam has never heard of is
- * still a status — `TODO` — and its character is preserved when the line is
- * written back.
- *
- * With Tasks absent, `DEFAULT_STATUSES` is what Lam uses: the four statuses
- * Tasks ships with (` ` Todo, `x` Done, `/` In Progress, `-` Cancelled).
- */
+/** The task status table, as Obsidian Tasks defines it. */
 
 import type { TaskStatus, TaskStatusType } from "./types";
 
@@ -33,11 +10,6 @@ export const DEFAULT_STATUSES: readonly TaskStatus[] = [
 	{ symbol: "-", name: "Cancelled", nextStatusSymbol: " ", type: "CANCELLED" },
 ];
 
-/**
- * The status names Tasks ships with. A status carrying one of these needs no
- * name of its own on the row: "Todo" beside a title that is plainly a task says
- * nothing. Any OTHER name is shown, which is how a custom "Waiting" reads.
- */
 const CORE_STATUS_NAMES: readonly string[] = ["todo", "done", "in progress", "cancelled"];
 
 const STATUS_TYPES: readonly TaskStatusType[] = ["TODO", "IN_PROGRESS", "DONE", "CANCELLED", "NON_TASK"];
@@ -84,15 +56,6 @@ function readList(raw: unknown): TaskStatus[] {
 	return out;
 }
 
-/**
- * Tasks' raw status settings → the table Lam uses.
- *
- * Accepts what `data.json` (or the running plugin's settings) holds: an object
- * with `coreStatuses` and `customStatuses`, or a bare array of status records.
- * Core statuses come first, then the custom ones, and the first record for a
- * symbol wins — two statuses cannot both own `[x]`. An empty result means
- * nothing usable was read, so the defaults stand in.
- */
 export function normaliseStatuses(raw: unknown): TaskStatus[] {
 	const source = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
 	const records = source
@@ -109,11 +72,6 @@ export function normaliseStatuses(raw: unknown): TaskStatus[] {
 	return out.length > 0 ? out : DEFAULT_STATUSES.map((status) => ({ ...status }));
 }
 
-/**
- * The status a checkbox character means. A character no status claims is a
- * `TODO` with no name — it is a to-do task whose meaning Lam does not know, and
- * its character is kept so the line can be written back unchanged.
- */
 export function statusOf(statuses: readonly TaskStatus[], symbol: string): TaskStatus {
 	const exact = statuses.find((status) => status.symbol === symbol);
 	if (exact) return exact;

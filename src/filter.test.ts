@@ -78,10 +78,6 @@ function instance(task: VaultTask, date = task.placement, overdue = false): Task
 	return { date, task, future: false, overdue };
 }
 
-/**
- * A fixed "now" for the passed rules: noon on TODAY. `event()` runs 09:00–10:00,
- * so it has PASSED; `later()` runs 13:00–14:00 and has not.
- */
 const NOW = new Date(Date.UTC(2026, 0, 7, 12, 0, 0));
 
 /** An event of the same day that is still ahead at NOW. */

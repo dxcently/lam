@@ -1,31 +1,6 @@
-/* Lam — a read-only calendar that looks like part of Obsidian.
-   Visual pass only: the views bring almost no chrome of their own. The pane's
-   background is inherited (never painted here) and NOTHING is filled: day cells,
-   chips, agenda rows and Upcoming headings are transparent, and what separates
-   them is a hairline. A selected day is a 1px --interactive-accent box with a
-   small theme corner (`--radius-s`, 0.6.13), today is its number in the accent,
-   bold. Two things are a DARKER shade of the accent instead (`--lam-today`,
-   defined once below): the word "Today", so the label and the heading it follows
-   are told apart, and — since 0.6.19 — today's day number in a Week/Day column
-   header while another day is the one being viewed. Where a corner is square it
-   stays square:
-   Week/Day event blocks, all-day chips, the filter chip and a task's box inside a
-   month chip (0.6.10). Since 0.6.13 the marks under a day number are ROUND again:
-   a 5px round dot for an event, a 5px round ring for a task. Inputs, buttons,
-   menus and modals keep Obsidian's own radii. Headings and the in-progress glyph
-   use --text-accent, not a palette colour, so they follow the theme. The only
-   literal colours are the per-calendar ones the user picks, the red "now" line
-   (--color-red) and the black the "Today" word is mixed towards. Everything else is a
-   theme variable — text is --text-normal / --text-muted / --text-faint /
-   --text-accent, hairlines are --background-modifier-border, spacing is
-   --size-4-*, the mobile clearance is --mobile-toolbar-height — so light and dark
-   themes both come out right. */
+/* Lam's look, built on Obsidian's own variables and class names. */
 
 .lam-root {
-	/* The Week/Day hour row. Since 0.6.14 the PANEL writes this inline from
-	   `settings.hourHeight` (24px–120px, a pinch or Ctrl/⌘ + wheel), so this value
-	   is only what a grid falls back to — the hour labels, the hour lines and every
-	   block are all derived from it, which is why they cannot drift apart. */
 	--lam-hour-h: 44px;
 	--lam-gutter-w: 2.75rem;
 	/* The compact (phone) week's hour gutter: one fixed width for all three grid
@@ -33,10 +8,6 @@
 	--lam-cw-gutter: 40px;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
-	/* The floor under a NARROW month cell, in px: `aspect-ratio` makes the cell as
-	   tall as it is wide, but never shorter than this — a day number plus its marks
-	   is the natural size of a cell, and no amount of squeezed pane may push a row
-	   under it (0.6.7). */
 	--lam-cell-h: 40px;
 	/* Bottom clearance under the last visible row. Off mobile the pane's own
 	   safe-area inset is all a list needs. */
@@ -57,17 +28,6 @@
 	--lam-day-min: 4.25rem;
 }
 
-/*
- * THE DARKER SHADE OF THE ACCENT (0.6.14 — narrowed from 0.6.13): used by the
- * literal label "Today" beside today's day heading, which is what tells the word
- * apart from the heading it follows (that heading is the accent like every other
- * heading), and — since 0.6.19 — by today's day NUMBER in a Week/Day column
- * header while another day is the one being viewed, so the eye can find today
- * without it competing with the day actually being looked at.
- *
- * `.lam-block` is listed beside `.lam-root` because a ```lam``` block is drawn in
- * a note, outside any view's `.lam-root`, so it has to be told the value too.
- */
 .lam-root,
 .lam-block {
 	--lam-today: color-mix(in srgb, var(--interactive-accent) 68%, black);
@@ -80,12 +40,6 @@
 	--lam-today: color-mix(in srgb, var(--interactive-accent) 58%, black);
 }
 
-/* Obsidian's mobile toolbar floats OVER the bottom of the pane: never let it
-   hide the last week of a month, the last hour of a day, or the end of a list.
-   `--mobile-toolbar-height` is the height Obsidian exposes for it (a theme may
-   override it); 96px is the fallback for when nothing does, plus the device's own
-   safe-area inset for the home bar / rounded corners. Mobile only — a desktop
-   pane has no toolbar to clear. */
 .is-mobile .lam-root {
 	--lam-bottom-clear: calc(var(--mobile-toolbar-height, 96px) + var(--lam-safe-bottom));
 	padding-bottom: var(--lam-bottom-clear);
@@ -93,9 +47,6 @@
 
 /* ---------------- header (our own row, never `nav-header`) ---------------- */
 
-/* Our own header row. Deliberately NOT a native `nav-header`: on mobile
-   Obsidian relocates a `nav-header` into the mobile navbar, which strands the
-   icon buttons at the bottom of the pane instead of the row they were drawn in. */
 .lam-header {
 	display: flex;
 	flex: 0 0 auto;
@@ -137,9 +88,6 @@
 	color: var(--interactive-accent);
 }
 
-/* The month/year title in the header. Since 0.6.5 it is a control — tapping it
-   opens "Go to date" — so it is pointer-cursored and answers a hover with the
-   theme's hover fill and a small corner; no border, no underline. */
 .lam-range {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -169,10 +117,6 @@
 	cursor: default;
 }
 
-/* The temporary one-calendar filter (0.6.1), beside the range: `<name> ✕`, a
-   hairline box and nothing else — square-cornered since 0.6.10, like every other
-   coloured or outlined calendar surface. Tapping it clears the filter, which is
-   why the whole chip — not just the ✕ — is the target. */
 .lam-filter-chip {
 	display: inline-flex;
 	flex: 0 1 auto;
@@ -206,12 +150,6 @@
 	font-size: var(--font-ui-smaller);
 }
 
-/* ---------------- header search (0.6.5) ---------------- */
-
-/* The field's own row, under the header: one input and its clear button. It is
-   Lam's shared input (`lam-input`) rather than a native `search-input-container`
-   so the field is the same control as the event form's, in every theme — and it
-   is never themed twice (no rule elsewhere styles a search field). */
 .lam-search {
 	display: flex;
 	flex: 0 0 auto;
@@ -334,17 +272,6 @@
 	overflow: auto;
 }
 
-/* Narrow (a phone): the grid IS the month. Six rows of roughly square cells —
-   each as tall as it is wide, from `aspect-ratio` on the cell, and never shorter
-   than `--lam-cell-h` — instead of stretching to fill the pane. On a ~400px-wide
-   phone a cell is ~57px, so the whole six-week grid is ~6 × 57 ≈ 340px tall and
-   the selected day's agenda follows it.
-
-   Sized from the CELL, never from the container's height (0.6.7): the rows used
-   to be tied to the grid's box, so an on-screen keyboard shrinking the pane
-   squeezed all six of them to a few pixels each and one row's day numbers sat on
-   the next row's line. `minmax()` keeps every row at least `--lam-cell-h` tall,
-   and the box under the header scrolls instead (`.lam-month-scroll`). */
 .lam-month-grid.is-square {
 	flex: 0 0 auto;
 	grid-template-rows: repeat(6, minmax(var(--lam-cell-h), auto));
@@ -356,13 +283,6 @@
 	min-height: var(--lam-cell-h);
 }
 
-/* ---------------- week numbers (0.6.14) ---------------- */
-
-/* "Show week numbers": a narrow leading column, one number per row — the week
-   of the row it opens. It widens the month grid and its weekday header to eight
-   columns; the mini-month in the sidebar draws the same two boxes, so the class
-   goes on whichever box holds them (`.lam-month` there, `.lam-sidebar-month`
-   here) and BOTH grids follow it. The Year grid takes no column at all. */
 .lam-has-weeks .lam-weekday-row,
 .lam-has-weeks .lam-month-grid {
 	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
@@ -374,9 +294,6 @@
 	color: var(--text-faint);
 }
 
-/* A week number: faint, a step smaller, tabular, and not a target — nothing in
-   the grid treats a tap on it as anything. It carries the same hairlines as the
-   cells beside it, so the grid still reads as one table. */
 .lam-week-num {
 	display: flex;
 	align-items: flex-start;
@@ -393,9 +310,6 @@
 	pointer-events: none;
 }
 
-/* In the sidebar mini-month the cells are hairlines UNDER each week only, with
-   no vertical rules: the week number follows them (and the last row ends on
-   nothing, like the cells beside it). */
 .lam-sidebar-month .lam-week-num {
 	align-items: center;
 	padding: var(--size-2-1);
@@ -407,10 +321,6 @@
 	border-bottom: 0;
 }
 
-/* What is under the header on a narrow pane in Month mode: the month grid AND
-   the selected day's agenda in ONE scroll box (0.6.7). Nothing inside it is
-   sized from the pane's height, so a short pane — an on-screen keyboard over the
-   search field — scrolls this box rather than compressing the grid. */
 .lam-month-scroll {
 	display: flex;
 	flex: 1 1 auto;
@@ -441,9 +351,6 @@
 	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
 }
 
-/* The selected day is a 1px accent box with the theme's small corner (0.6.13 —
-   0.6.10 had squared it) — no fill. Every side is 1px, so turning it on cannot
-   shift the grid. The Week/Day blocks and all-day chips stay square. */
 .lam-cell.is-selected {
 	border: 1px solid var(--interactive-accent);
 	border-radius: var(--radius-s);
@@ -451,8 +358,6 @@
 	box-shadow: none;
 }
 
-/* A day of another month: a faint number, and its marks faint with it, so the
-   month on screen reads clearly against the spill-over days (0.6.13). */
 .lam-cell.is-outside .lam-day-num {
 	color: var(--text-faint);
 	opacity: 0.45;
@@ -469,16 +374,6 @@
 	min-height: 16px;
 }
 
-/*
- * The day number, CENTRED in its own box (0.6.10). Single-digit and double-digit
- * numbers therefore share one centre line — the box hugs the digits (`min-width`
- * is gone, so nothing pads the number out to the left) and whatever centres the
- * BOX — `.lam-root.is-narrow .lam-cell-head` in a narrow month cell, the mini-
- * month cell's own `align-items: center` — puts that centre line in the middle of
- * the cell, exactly above the row of marks below it. In a WIDE month cell the
- * head is `flex-start`, so the number still sits at the cell's top-left as before:
- * the box is the digit, and the digit is at the head's left edge either way.
- */
 .lam-day-num {
 	display: inline-flex;
 	align-items: center;
@@ -489,11 +384,6 @@
 	text-align: center;
 }
 
-/* Today is its number in the ACCENT — the colour headings already use, as before
-   0.6.13 — and bold, so "here" is told apart by weight rather than by a second
-   shade of the accent (0.6.14; the darker --lam-today belongs to the word "Today"
-   and, since 0.6.19, to today's number in a Week/Day header). No fill, no
-   circle. */
 .lam-cell.is-today .lam-day-num {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
@@ -559,9 +449,6 @@
 	text-overflow: ellipsis;
 }
 
-/* A done event's chip (a wide month cell's, 0.6.13): the title muted and struck
-   through, its bar and time faded. It keeps its place in the month — a cell is a
-   grid, not a list — so "Show done items" never empties a day that has marks. */
 .lam-chip.is-done .lam-chip-title {
 	color: var(--text-muted);
 	text-decoration: line-through;
@@ -580,9 +467,6 @@
 	color: var(--text-error);
 }
 
-/* A task's box inside a wide month chip: a small SQUARE (0.6.10 — a chip is not a
-   day mark, so it keeps its corner), drawn in the Tasks calendar's colour (0.6.12)
-   — `--lam-cal-color` is set on the chip from that calendar. */
 .lam-box {
 	flex: 0 0 auto;
 	width: 7px;
@@ -610,9 +494,6 @@
 	color: var(--text-normal);
 }
 
-/* Everything clickable here is a `role="button"` element rather than a
-   `<button>` (so no theme button skin can land on a calendar surface), which
-   means the focus ring is ours to draw. */
 .lam-cell:focus-visible,
 .lam-chip:focus-visible,
 .lam-more:focus-visible,
@@ -627,15 +508,6 @@
 	outline-offset: -2px;
 }
 
-/* A day's marks: 5px round DOTS for events, 5px round RINGS for tasks, small and
-   close together, ONE row of them — up to six in a compact cell, three in the
-   Year grid and the narrow Week strip (see `marks.ts`, `MARK_SLOTS` /
-   `SMALL_MARK_SLOTS`). Round again since 0.6.13 (0.6.10 had made them squares),
-   and a task's ring is 5px overall, its 1px border included.
-
-   The row never wraps (0.6.15): a second line would make one cell taller than
-   its neighbours. A day holding more than the cell's slots draws five marks and
-   the faint `+` below instead. */
 .lam-dots {
 	display: flex;
 	flex-wrap: nowrap;
@@ -645,11 +517,6 @@
 	min-height: 5px;
 }
 
-/* Six 5px marks and the 2px between them need 40px. A compact cell whose content
-   box is 40px or less — the sidebar on a small pane — keeps the row by tightening
-   the gap to 1px (35px) rather than dropping a mark or wrapping; the marks
-   themselves are never shrunk. The two numbers are `markRowWidth()`'s: 40px at
-   `MARK_GAP`, 35px at `MARK_GAP_TIGHT`. */
 .lam-cell {
 	container-type: inline-size;
 	container-name: lam-day;
@@ -669,11 +536,6 @@
 	background: var(--text-muted);
 }
 
-/* The last place in a full row, when the day holds more than the cell drew
-   (0.6.15): a small, faint `+`. Not a mark — no calendar's colour — so it reads
-   as "there is more", not as one more item. Its BOX is one mark's 5px, so a day
-   with a `+` is exactly as tall as a day without one and the grid's rows stay
-   even; the glyph is drawn at 9px and simply overhangs its line box. */
 .lam-mark-more {
 	flex: 0 0 auto;
 	width: 5px;
@@ -684,17 +546,10 @@
 	text-align: center;
 }
 
-/* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show
-   done items" says, the month, the year and the narrow week keep their marks —
-   a calendar with holes in it is not a calendar — and draw the finished ones at
-   35% instead. */
 .lam-dot.is-done {
 	opacity: 0.35;
 }
 
-/* A task's mark under a day number is an OUTLINE in the Tasks calendar's colour
-   (0.6.12), where an event's is a fill in its calendar's: two kinds of item, two
-   calendars. A done task's mark stays faint, whatever colour its calendar is. */
 .lam-ring {
 	flex: 0 0 auto;
 	box-sizing: border-box;
@@ -709,14 +564,6 @@
 	background: var(--text-faint);
 }
 
-/* "Marker style: Squares" (0.6.14): ONE class on the view root squares both
-   marks — an event's dot and a task's ring — at the same 5px size, in every
-   surface that draws them (Month, the narrow week strip, Year and the sidebar
-   mini-month). Only the shape changes: a done mark's 35% fade and an
-   out-of-month day's dimming are opacity on the marks, so both styles keep them.
-   Since 0.6.19 the event popup's marker wears the class too — on its title bar,
-   because a modal is drawn outside `.lam-root` — so it is round for Dots and
-   square for Squares like every other mark. */
 .lam-root.lam-markers-squares .lam-dot,
 .lam-root.lam-markers-squares .lam-mini-dot,
 .lam-root.lam-markers-squares .lam-ring,
@@ -724,9 +571,6 @@
 	border-radius: 0;
 }
 
-/* A narrow month cell is a day number with its marks centred under it, the way
-   a phone calendar reads: the head and the row of marks share the cell's centre
-   line, so a single-digit number sits exactly above its marks (0.6.10). */
 .lam-root.is-narrow .lam-cell-head,
 .lam-root.is-narrow .lam-cell .lam-dots {
 	justify-content: center;
@@ -740,9 +584,6 @@
 	border-top: 1px solid var(--background-modifier-border);
 }
 
-/* Narrow: the agenda under the square grid keeps its natural height and scrolls
-   with the grid in `.lam-month-scroll` above — it never takes the pane's leftover
-   height, so a keyboard-shrunk pane cannot squash either of them (0.6.7). */
 .lam-root.is-narrow .lam-day-detail {
 	flex: 0 0 auto;
 	min-height: 0;
@@ -754,23 +595,6 @@
 	flex: 0 0 auto;
 }
 
-/* ---------------- an event that answers to a long press (0.6.20) ---------- */
-
-/*
- * Every surface that draws an EVENT wears this: list rows, month chips, all-day
- * strips and Week/Day blocks (see `watchEventLongPress()` in view.ts). A press on
- * one opens the edit form, and while the finger is down three things must not
- * happen — the platform's own callout (`-webkit-touch-callout`, which on iOS
- * raises the share/select sheet after half a second), a text selection, and the
- * magnifier that comes with one. `user-select: none` on the event's own box is
- * the whole fix; nothing here changes its look, its colour or its layout, and a
- * task's row is left exactly as it was (it answers to its own press, the status
- * menu).
- *
- * `touch-action` is deliberately NOT set: the hold is cancelled by the 10px
- * movement rule in the helper instead, so a finger that slides away still
- * scrolls the list it started in.
- */
 .lam-hold {
 	-webkit-touch-callout: none;
 	-webkit-user-select: none;
@@ -779,32 +603,6 @@
 
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
-/*
- * One row per item, one line each, like an Org agenda entry (0.6.8), tightened
- * in 0.6.9 so the row's first visible thing starts where the day heading's text
- * starts:
- *
- *   14:00–15:00  Call the plumber ...                     Notes
- *   [ ]          [A] Read the manual ...                  Todo · Due today
- *
- * THREE columns, not five: `max-content` (the leading cell — an event's time or
- * a task's checkbox, never an empty column in front of either), the title
- * (`minmax(0, 1fr)`, so the title is what shrinks first), then the source
- * (`max-content`). The leading cell carries a `min-width` of the widest time
- * string (`12:05–14:59`, ~11ch) in tabular figures, so every row in a list —
- * event and task alike — starts its title at the same offset. Rows are separated
- * by a hairline and hover with the theme's own hover wash.
- */
-
-/* A day heading (0.6.9, recoloured 0.6.10): the date in the user's OWN accent —
-   `--text-accent`, semibold — and nothing around it, so the DAYS are what the eye
-   finds first and the rows under them stay quiet. It follows the theme: on a
-   purple-accent vault the headings are purple, not a palette blue that clashes
-   with it. Today's heading is the same accent, one weight heavier, and carries
-   the word "Today" in the darker --lam-today (0.6.14: the shade belongs to that
-   word, not to the whole heading as it did in 0.6.13). Since 0.6.21 the word is
-   a child of the "· " suffix span below, so the dot is faint like every other
-   heading's and only the word is darker — nothing here had to change for that. */
 .lam-day-heading {
 	display: flex;
 	align-items: baseline;
@@ -824,11 +622,6 @@
 	font-weight: var(--font-normal);
 }
 
-/* How far off a day is, after its date (0.6.9): "Wed 16 Dec · in 3 d.". Faint
-   and no bolder than its date, until the day is inside the deadline-warning
-   window — then it is the same orange semibold a due task's label uses. Since
-   0.6.21 the "· Today" suffix wears this class too, so today's dot is faint like
-   this one and only the word after it is darker. */
 .lam-heading-away {
 	color: var(--text-faint);
 	font-weight: var(--font-normal);
@@ -839,19 +632,11 @@
 	font-weight: var(--font-semibold);
 }
 
-/* The faint notes a day heading or a header label carries (0.6.14): "· W50" and
-   "· day 347". One class for both surfaces, so the two read the same. */
 .lam-heading-note {
 	color: var(--text-faint);
 	font-weight: var(--font-normal);
 }
 
-/*
- * The list is its own size container (0.6.9), so a row can answer "am I narrow
- * enough that the source has to go under the title?" — see the query at the end
- * of this block. Inline-size containment only: the block size still comes from
- * the rows, so a list is as tall as what it holds.
- */
 .lam-day-rows {
 	display: flex;
 	flex-direction: column;
@@ -859,17 +644,6 @@
 	container-name: lam-rows;
 }
 
-/* A plain row, like one `tree-item-self` line: no box, no fill of its own.
-   Three columns — leading cell, title, source — with the same left padding the
-   day heading above it has, so nothing is indented against the heading. A row
-   carries no colour bar and no dot here (0.6.10): its calendar's colour is in its
-   TEXT — except in the sidebar, whose lists put a 3px edge down the row instead
-   (`.lam-rows-edged`, after the narrow-list block below).
-
-   The source column is `fit-content(40%)` since 0.6.11, not `max-content`: a
-   source may never take more than 40% of the row, so the TITLE always keeps 60%
-   of the first line. A name that needs more than that does not share the line at
-   all — it goes below it (see the two blocks after `.lam-row-when`). */
 .lam-row {
 	--lam-row-cross-shift: 0px;
 	--lam-row-below-shift: calc((var(--font-ui-smaller) * 1.2 + var(--size-2-1)) / 2);
@@ -885,10 +659,6 @@
 	background: none;
 }
 
-/* A done or cancelled row (0.6.16): ONE continuous hairline across it, from the
-   row's left padding to its right, instead of a `line-through` that stopped at the
-   title. `--lam-row-cross-shift` keeps it on the row's FIRST line: 0 for a
-   one-line row, half of what sits under the first line when the source is below. */
 .lam-row.is-done::after,
 .lam-row.is-cancelled::after {
 	content: "";
@@ -919,21 +689,6 @@
 	color: var(--text-accent);
 }
 
-/*
- * The leading cell: an event's time, or a task's checkbox (0.6.15 took the
- * checkbox off the event row; 0.6.13 had both kinds carrying one). ONE column for
- * both kinds and for every row of a list, and one WIDTH: the wider of the two
- * things either kind puts there — the longest time a day can print
- * (`12:05–14:59`, ~11ch in tabular figures) and the theme's checkbox. Every row of
- * every list is its own grid, so a `min-width` alone would still let a long time
- * widen ONE row's column and shift its title against the row above; a fixed
- * `width` is what makes the titles of both kinds line up to the pixel. A time a
- * theme renders wider than 11ch bleeds into the row's `column-gap` instead of
- * pushing its own title in.
- *
- * It is `flex-start` and the time is the first thing in it, so an event row opens
- * on its time at the list's left edge, exactly where a task row opens on its box.
- */
 .lam-row-lead {
 	display: flex;
 	flex: 0 0 auto;
@@ -946,9 +701,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The marker: the real checkbox of a TASK row (0.6.15 — an event row has none),
-   sized to the box itself so it sits flush at the leading cell's left edge rather
-   than centred in a column of its own. */
 .lam-row-marker {
 	position: relative;
 	display: flex;
@@ -971,15 +723,6 @@
 	opacity: 0.5;
 }
 
-/*
- * Lam's own glyphs, for the states a theme often leaves as a bare tick.
- *
- * The marker carries `data-task-type`, so the glyph follows what the character
- * MEANS rather than which character it is — a custom "Waiting" symbol still gets
- * the in-progress glyph. To do keeps the theme's empty box (it is unchecked);
- * done keeps the theme's tick (it is checked). In progress and cancelled hide
- * the theme's tick and draw Lam's own mark in theme colours.
- */
 .lam-row-marker[data-task-type="IN_PROGRESS"] .task-list-item-checkbox,
 .lam-row-marker[data-task-type="CANCELLED"] .task-list-item-checkbox {
 	background-image: none;
@@ -995,11 +738,6 @@
 	pointer-events: none;
 }
 
-/* In progress: a half-filled box, in the user's accent (0.6.10 — it was the
-   palette blue, which clashes with a theme whose accent is not blue). The accent
-   is the "something you can act on" colour, which an in-progress task is; the
-   yellow / green / orange / red states keep their own colours, because there they
-   carry meaning. */
 .lam-row-marker[data-task-type="IN_PROGRESS"]::after {
 	width: calc(var(--checkbox-size, 16px) * 0.62);
 	height: calc(var(--checkbox-size, 16px) * 0.62);
@@ -1015,24 +753,15 @@
 	background: var(--text-faint);
 }
 
-/* Done: the theme's own tick, on the theme's green (0.6.9). The row's TITLE
-   stays muted — the box is what says "finished", not a green line of text. */
 .lam-row-marker[data-task-type="DONE"] .task-list-item-checkbox:checked {
 	border-color: var(--color-green);
 	background-color: var(--color-green);
 }
 
-/* A custom status ("Waiting"): the box is edged in yellow, and its label with
-   it (`.lam-row-when.is-status`), so a state that is not one of Tasks' four is
-   visible without reading its name. */
 .lam-row.is-custom-status .lam-row-marker .task-list-item-checkbox {
 	border-color: var(--color-yellow);
 }
 
-/* An event's time, inside the leading cell: small, muted, tabular so the
-   digits of one row sit over the digits of the next. `all day` stays lowercase
-   and is never padded out to the column either — the cell's `min-width` does
-   the aligning. */
 .lam-row-time {
 	position: relative;
 	display: inline-flex;
@@ -1044,14 +773,6 @@
 	white-space: nowrap;
 }
 
-/*
- * The two places an EVENT row toggles its done mark (0.6.15): the time and the
- * calendar's name at the right. The title, and the rest of the row, still open the
- * details modal, so these two have to READ as something different — the theme's
- * pointer, its small corner and a hover tint, with no box of their own until they
- * are under the pointer. The class is on a `role="button"` element rather than a
- * `<button>`, so no theme button skin can land on a list row (see `clickable`).
- */
 .lam-row-toggle {
 	cursor: pointer;
 	border-radius: var(--radius-s);
@@ -1061,10 +782,6 @@
 	background: var(--background-modifier-hover);
 }
 
-/* The priority letter, tasks only: Org's `[A]`/`[B]`/`[C]`, in front of the
-   title inside the title cell, so it never widens the leading column. Its rank
-   is its colour (0.6.9) — red, orange, faint — and the title stays normal text,
-   so a list of rows keeps one voice. */
 .lam-row-prio {
 	flex: 0 0 auto;
 	color: var(--text-muted);
@@ -1116,10 +833,6 @@
 
 /* A cancelled event is crossed out by the ROW (`.lam-row.is-cancelled::after`)
    and faint, and its "cancelled" word stays readable beside the title. */
-/* A DONE event reads like a done task: the box is ticked in the theme's green
-   (`.lam-row-marker[data-task-type="DONE"]`), the title is muted, the row is
-   crossed out, and what is left — the time and the calendar's name — fades
-   behind it. A cancelled event keeps its own, fainter treatment above. */
 .lam-row-event.is-done .lam-row-title {
 	color: var(--text-muted);
 }
@@ -1138,8 +851,6 @@
 	color: var(--text-muted);
 }
 
-/* An event's `STATUS` word, after the title: faint for cancelled, the theme's
-   yellow for tentative (0.6.9). */
 .lam-row-flag {
 	margin-left: var(--size-4-1);
 	color: var(--text-faint);
@@ -1151,10 +862,6 @@
 	color: var(--color-yellow);
 }
 
-/* The right-hand tail: the source, then ` · ` and the "when" label. Faint and
-   smaller than the title, and it keeps its own width in the third column — the
-   title column is what shrinks first, and that column is capped so a source can
-   never leave the title less than 60% of the row. */
 .lam-row-right {
 	display: flex;
 	flex: 0 0 auto;
@@ -1168,10 +875,6 @@
 	white-space: nowrap;
 }
 
-/* The source itself: what `rows.ts` says is short enough to share the title's
-   line (10 columns, name and label together) — and only that. 0.6.11 dropped the
-   old `max-width: 12ch`: a name too long for the line is not shortened here, it
-   moves below (below), where it is shown in full. */
 .lam-row-source {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -1184,31 +887,9 @@
 	flex: 0 0 auto;
 }
 
-/*
- * The "when" label, coloured by what it says (0.6.9) and only ever with the
- * theme's own colour variables:
- *
- *   N d. late       --color-red                 the one alarm in the row
- *   Due today       --color-orange, semibold    inside the warning window
- *   In N d.         --color-orange, semibold    inside the warning window
- *   Sched. N d. ago --color-orange              planned for a day now past (0.6.12)
- *   Sched.          --text-muted, normal         placed here, nothing due
- *   Waiting         --color-yellow               a custom STATUS, not a date
- *
- * Everything inside the warning window is orange and semibold — the same signal
- * a day heading's countdown gets — so "nearly due" reads the same everywhere and
- * nothing further out competes with it.
- */
 .lam-row-when.is-late {
 	color: var(--color-red);
 }
-
-/* The same label, on an EVENT row (0.6.17): a deadline that passed and was not
-   marked done says `N d. late` — `late` on the day itself — in that same red, at
-   the right of the title's line and BEFORE the calendar's name (`2 d. late ·
-   School`). The row is otherwise untouched: no cross-out and no fade, because it
-   is the one state that is not done, and its mark in the grids keeps full
-   opacity. Nothing here needs a colour of its own, so the class only names it. */
 
 .lam-row-when.is-due,
 .lam-row-when.is-soon {
@@ -1216,8 +897,6 @@
 	font-weight: var(--font-semibold);
 }
 
-/* A ⏳ date that has passed is a slip, not a missed deadline (0.6.12): the
-   warning window's orange, never the red an overdue 📅 gets. */
 .lam-row-when.is-sched-late {
 	color: var(--color-orange);
 	font-weight: var(--font-normal);
@@ -1232,20 +911,6 @@
 	color: var(--color-yellow);
 }
 
-/*
- * A source that does not belong on the title's line takes a line of its own
- * (0.6.11), UNDER the title and starting at the title's left edge — the second
- * column, not under the time or the checkbox. `rows.ts` decides it per row from
- * the text and the renderer puts `is-source-below` on the row; the TITLE keeps
- * its single-line ellipsis and the rest of the width, and a two-line row is
- * simply taller (the hairline and the vertical padding are untouched, so rows
- * still line up with the day heading above them).
- *
- * The source is never shortened here: it is shown in FULL and may wrap. It keeps
- * its own colour — an event's calendar colour, `--text-faint` for a note's name,
- * and a task's status-coloured label right after it, separated by ` · `, on the
- * same line as far as the text allows.
- */
 .lam-row.is-source-below {
 	grid-template-columns: max-content minmax(0, 1fr);
 }
@@ -1272,9 +937,6 @@
 .lam-row.is-source-below .lam-row-right {
 	grid-column: 2;
 	grid-row: 2;
-	/* Block flow, not flex: the name and its label are one run of text that wraps
-	   where it must, so the label sits after the name rather than being pushed to
-	   the far right of the line. */
 	display: block;
 	white-space: normal;
 	overflow-wrap: anywhere;
@@ -1289,14 +951,6 @@
 	overflow-wrap: anywhere;
 }
 
-/*
- * …and the same layout again for a NARROW list (0.6.9, kept as the fallback a
- * row's own text cannot know about): under ~300px — a phone's agenda, the sidebar
- * on a small pane — there is no room for title AND source on one line even when
- * the name is short, so every row's source goes below. A container query is a
- * block, not a selector, so these declarations cannot join the rules above; they
- * must stay identical to them.
- */
 @container lam-rows (max-width: 300px) {
 	.lam-row {
 		--lam-row-cross-shift: var(--lam-row-below-shift);
@@ -1331,48 +985,16 @@
 	}
 }
 
-/*
- * THE SIDEBAR'S COLOUR EDGE (0.6.20). In the sidebar only — the day agenda under
- * the month, and Upcoming — a row says which calendar it belongs to with a 3px
- * square edge down its left side, in that calendar's colour, instead of with the
- * calendar's name in that colour at the right of the line. The sidebar is the
- * compact surface: the edge costs the row no width, while a calendar's name was
- * the first thing to take the title's line or to drop onto a second one.
- *
- * The class is on the sidebar's LIST containers (`lam-rows-edged`, sidebar.ts) and
- * not on the rows, so the shared row renderer stays shared: it writes the colour
- * onto the row as `--lam-row-edge` wherever the row is drawn, and only a list
- * carrying this class draws it. The full panel's lists and its Agenda keep the
- * calendar's name and get no edge. `--lam-row-edge` falls back to `--text-muted`,
- * exactly as a month cell's dot does for a calendar with no colour stored.
- *
- * `border-left`, not a pseudo-element: it is part of the row's own box, so it is
- * the row's full height whatever the row holds and square whatever radius a theme
- * gives `.lam-row`. The row's left padding is reduced by the edge's width, so the
- * edge eats into the row's own inset rather than shifting every title 3px away
- * from the day heading above it — what is left of that inset is the small gap
- * between the edge and the row's content.
- */
 .lam-rows-edged .lam-row {
 	border-left: 3px solid var(--lam-row-edge, var(--text-muted));
 	padding-left: calc(var(--size-4-2) - 3px);
 }
 
-/* …and the one hairline across a done or cancelled row still starts where that
-   inset used to (see `.lam-row.is-done::after`), so it spans the row's content and
-   not part of the edge. */
 .lam-rows-edged .lam-row.is-done::after,
 .lam-rows-edged .lam-row.is-cancelled::after {
 	left: calc(var(--size-4-2) - 3px);
 }
 
-/* …and the calendar's NAME goes with it (0.6.20): an event row in the sidebar shows
-   the edge instead, so the name — and the ` · ` that would have introduced it — is
-   not drawn. It was also the one thing that took a SECOND line under the title when
-   it was long, so an event row here is always one line: no `is-source-below` grid
-   and no second row, whatever the name would have measured. A task keeps its source
-   (the note it lives in) and its "when" label: neither is a calendar's name, and
-   the edge does not say either of them. */
 .lam-rows-edged .lam-row-event .lam-row-source,
 .lam-rows-edged .lam-row-event .lam-row-sep {
 	display: none;
@@ -1463,10 +1085,6 @@
 	display: flex;
 }
 
-/* Room above 00:00 for the first hour label, which is centred on its line and
-   so reaches up half a line-height above the grid. Both rows are children of
-   this box, so the padding shifts the gutter and the day columns together and
-   an hour line still meets its label. */
 .lam-tg-grid {
 	padding-top: var(--size-4-3);
 }
@@ -1538,13 +1156,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The Week/Day column header marks its day with its NUMBER alone (0.6.19): the
-   viewed day is the accent, today — while another day is being viewed — is the
-   darker --lam-today the word "Today" uses, and every other day is plain. Both
-   are bold; neither carries an underline, a box or a fill, and no header cell
-   does (the old accent hairline on the selected/today column went in 0.6.16).
-   `focus.ts`'s `dayNumberClass` decides which of the two a cell is, so the two
-   rules below never meet on one element and their order cannot matter. */
 .lam-tg-head.is-focus .lam-dn {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
@@ -1565,10 +1176,6 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
-/* A task in the Week/Day strip is a chip like an all-day event's — the Tasks
-   calendar's tint and its solid bar — carrying the tick box that changes it
-   (0.6.12). It keeps `.lam-strip-chip`'s colours and adds the gap its own
-   contents need. */
 .lam-strip-task {
 	display: flex;
 	align-items: center;
@@ -1597,10 +1204,6 @@
 	text-decoration: underline;
 }
 
-/* An all-day event in the Week/Day strip is the same colour block as a timed
-   one: the calendar's tint, its solid bar on the left, one line, ellipsised.
-   Placed after `.lam-chip`, which it overrides, so a chip outside a strip keeps
-   the flat bar-and-text look the month cells and Upcoming use. */
 .lam-strip-chip {
 	align-items: center;
 	gap: 0;
@@ -1617,9 +1220,6 @@
 	color: var(--text-normal);
 }
 
-/* A DONE all-day event in the strip is a Week/Day block too, so it fades the
-   same way a timed one does (0.6.13): 10% tint, title struck through. Written
-   after `.lam-strip-chip` for the same reason as the rule below. */
 .lam-strip-chip.is-done {
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
 }
@@ -1629,24 +1229,14 @@
 	text-decoration: line-through;
 }
 
-/* A task's chip holds a box and a title, so it keeps a small gap (the event
-   chip's `gap: 0` above would close it). Written after `.lam-strip-chip`, which
-   is what makes this rule win. */
 .lam-strip-task.lam-strip-chip {
 	gap: var(--size-2-2);
 }
 
-/* The hour gutter stays put while the day columns scroll sideways. Its width is
-   the one `--lam-gutter-w` the header and strip corners use, so every hour line
-   starts at the same x in all three rows. */
 .lam-tg-hours {
 	width: var(--lam-gutter-w);
 }
 
-/* One hour cell. Its LABEL is lifted half its own height, so the text sits
-   vertically centred on the hour line rather than under it — which is also why
-   the grid row carries a little top padding (the first label must not be cut
-   off). */
 .lam-hour {
 	position: relative;
 	height: var(--lam-hour-h);
@@ -1675,21 +1265,6 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/*
- * A timed event is a colour BLOCK (0.6.5) — not an outlined empty box.
- *
- * The calendar's own colour, set inline per block as `--lam-cal-color`, is
- * mixed with `transparent` for the fill: the same 22% tint is a light wash in a
- * light theme and a dark-but-readable one in a dark theme, because the mix keeps
- * the pane's own background and only adds colour to it. A solid 3px bar in the
- * full colour runs down the left edge; there is no other border, so nothing
- * outlines the block. The fallback is the accent, for a block that somehow has
- * no colour set.
- *
- * The block is SQUARE (0.6.10) — `border-radius: 0`, so the ends of its left bar
- * are square too: a colour drawn on a calendar has corners, and the blocks read as
- * blocks rather than as rounded pills.
- */
 .lam-segment {
 	position: absolute;
 	display: flex;
@@ -1734,10 +1309,6 @@
 	text-overflow: ellipsis;
 }
 
-/* Line 2: `HH:MM – HH:MM · location`. The span is drawn for any block longer
-   than half an hour; whether it is SHOWN is `is-tall`'s call — set by
-   `placeBlock` from the block's height, and re-set on every zoom (0.6.14), so a
-   block shows it exactly when it can show it whole. */
 .lam-segment-meta {
 	max-width: 100%;
 	overflow: hidden;
@@ -1768,10 +1339,6 @@
 	font-weight: var(--font-medium);
 }
 
-/* A done event's block in the Week/Day grid (0.6.13): the tint drops to 10% and
-   the title is struck through, so the block is still THERE — the hour it took up
-   is still its own — and still obviously finished. "Show done items" does not
-   hide it: a time grid with a gap in it would be a lie about the day. */
 .lam-segment.is-done {
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
 }
@@ -1808,12 +1375,6 @@
 
 /* ---------------- week / day on a narrow pane: the week that fits ---------------- */
 
-/* A phone's week: one fixed hour gutter and seven EQUAL day columns — the whole
-   week fits the width, so nothing scrolls sideways. The three rows (header,
-   all-day strip, hours) are grids sharing ONE column template, set on
-   `.lam-cw-inner` as `--lam-cw-cols`, which is why a weekday label sits exactly
-   over its column. Nothing here is filled either: the sticky header paints the
-   pane's own colour so the hours can scroll under it. */
 .lam-cw {
 	display: flex;
 	flex: 1;
@@ -1870,11 +1431,6 @@
 	border-right: 1px solid var(--background-modifier-border);
 }
 
-/* The day header: plain weekday over plain number, and the NUMBER is the only
-   thing that marks a day (0.6.19). The viewed day is the accent, today (while
-   another day is viewed) the darker --lam-today, everything else plain — the
-   same two rules as the wide header's. No box, no underline: the 1px accent
-   underline 0.6.5 put under the focus date is gone. */
 .lam-cw-day {
 	display: flex;
 	flex-direction: column;
@@ -1962,10 +1518,6 @@
 	border-bottom-color: var(--interactive-accent);
 }
 
-/* A timed event in a compact column: the same colour block as the wide grid, one
-   size down — the calendar's tint, its solid bar on the left, and the title
-   alone in `--font-ui-smaller`, because seven day columns have no width for a
-   time range. No outline of any kind, and square corners (0.6.10). */
 .lam-cw-event {
 	position: absolute;
 	display: flex;
@@ -2005,8 +1557,6 @@
 	text-overflow: ellipsis;
 }
 
-/* The same 10% tint and struck title for a done event in a narrow Week/Day
-   column (0.6.13). */
 .lam-cw-event.is-done {
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
 }
@@ -2038,9 +1588,6 @@
 	margin-bottom: var(--size-4-2);
 }
 
-/* The High priority section that opens a list starting at today. A hairline
-   under it, and its title reads like every other section title, so it is a
-   heading in the list rather than a boxed callout. */
 .lam-agenda-priority {
 	margin-bottom: var(--size-4-2);
 	padding-bottom: var(--size-4-2);
@@ -2053,15 +1600,6 @@
 
 /* ---------------- sidebar: one compact month + agenda ---------------- */
 
-/* Everything under the header and the search row (0.6.5 put them in a box of
-   their own, so a search keystroke can redraw it without touching the field):
-   the mini-month, then the agenda and Upcoming, which scroll. It takes the rest
-   of the pane exactly as `.lam-body` does in the panel.
-
-   It is also the fallback scroll box (0.6.7): when the pane is shorter than the
-   mini-month plus a usable agenda — an on-screen keyboard over the search field —
-   the body scrolls. Neither part shrinks, so nothing is ever compressed or
-   clipped over anything else. */
 .lam-sidebar-body {
 	display: flex;
 	flex: 1 1 auto;
@@ -2113,8 +1651,6 @@
 	color: var(--text-normal);
 }
 
-/* The selected day is a 1px accent box, never a tint — the theme's small corner
-   since 0.6.13, like the panel's month cell. */
 .lam-compact-cell.is-selected {
 	border: 1px solid var(--interactive-accent);
 	border-radius: var(--radius-s);
@@ -2126,16 +1662,11 @@
 	font-weight: var(--font-semibold);
 }
 
-/* …but a selected TODAY stays today: the accent (which the selection uses too)
-   and bold, never the semibold of a merely selected day (0.6.14). */
 .lam-compact-cell.is-selected.is-today .lam-day-num {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
-/* The number is centred on the cell's own centre line (0.6.10) — `margin: auto`
-   on top of the cell's `align-items: center` — so single and double digits sit
-   above the marks, and the marks centre under them. */
 .lam-compact-cell .lam-day-num {
 	margin: 0 auto;
 	justify-content: center;
@@ -2147,11 +1678,6 @@
 	min-height: 5px;
 }
 
-/* The rows and headings inside carry their own --size-4-2 inset, so the scroll
-   container adds none: one inset, exactly like a native list of tree items.
-   Its floor is what makes `.lam-sidebar-body` scroll rather than squeeze it to
-   nothing in a keyboard-short pane; above that floor it still fills the leftover
-   height and scrolls the agenda on its own (0.6.7). */
 .lam-sidebar-scroll {
 	min-height: 8rem;
 	padding: 0 0 var(--size-4-4);
@@ -2161,19 +1687,11 @@
 	padding-top: 0;
 }
 
-/* The sidebar is the compact surface, so its rows take one step smaller titles
-   than the full panel's (`--font-ui-medium` there, 0.6.9). Both lists under the
-   grid are covered: the day agenda (and its High priority section, which lives
-   inside it) and Upcoming. */
 .lam-sidebar-agenda .lam-row-title,
 .lam-upcoming .lam-row-title {
 	font-size: var(--font-ui-small);
 }
 
-/* A section heading ("Upcoming", "High priority"): a quiet LABEL, not a colour
-   (0.6.10) — `--text-muted`, the smallest UI size, semibold, uppercase with a
-   little letter-spacing. It sits above the day headings, which are the accent, so
-   the sections frame a list instead of competing with what is in it. */
 .lam-section-title {
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
 	color: var(--text-muted);
@@ -2191,8 +1709,6 @@
 	padding: 0;
 }
 
-/* An Upcoming day heading is the day heading's own colour — the user's accent
-   (0.6.10), semibold — over one hairline, so a list of days reads as dates. */
 .lam-upcoming-head {
 	display: flex;
 	align-items: center;
@@ -2218,8 +1734,6 @@
 	color: var(--text-accent);
 }
 
-/* Upcoming holds the same list rows as the agenda below the grid (0.6.8), so
-   the heading ends on the same hairline the first row carries. */
 .lam-upcoming-day .lam-day-rows {
 	overflow: hidden;
 }
@@ -2299,8 +1813,6 @@
 	height: 20px;
 }
 
-/* A year cell's only outline is its hover/focus one, and it is square too: the
-   day number above its marks, everything on the same centre line (0.6.10). */
 .lam-mini-day:hover {
 	background: none;
 	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
@@ -2311,9 +1823,6 @@
 	color: var(--text-faint);
 }
 
-/* A day of another month is fainter STILL (0.6.13): the number and its marks both
-   drop to 45% of --text-faint, so each mini-month reads as its own month and the
-   spill-over days stay behind it. */
 .lam-mini-day.is-outside .lam-mini-day-num {
 	color: var(--text-faint);
 	opacity: 0.45;
@@ -2323,16 +1832,11 @@
 	opacity: 0.45;
 }
 
-/* Today, here as everywhere (0.6.14): the accent — what the selection and the
-   headings use — and bold. The darker --lam-today belongs to the word "Today"
-   and, since 0.6.19, to today's number in a Week/Day header. */
 .lam-mini-day.is-today {
 	color: var(--text-accent);
 	font-weight: var(--font-bold);
 }
 
-/* A year cell's day number, centred over its marks (0.6.10): single and double
-   digits share one centre line, and the marks under them are 5px dots. */
 .lam-mini-day-num {
 	text-align: center;
 	font-variant-numeric: tabular-nums;
@@ -2352,7 +1856,6 @@
 	background: var(--text-muted);
 }
 
-/* …and the same 35% for a done event's dot in a year mini-month (0.6.13). */
 .lam-mini-dot.is-done {
 	opacity: 0.35;
 }
@@ -2372,67 +1875,12 @@
 
 /* ---------------- event details (an Obsidian Modal) ---------------- */
 
-/* LAM'S OWN POPUP CHROME — THE PART THAT SIZES IT (0.6.19). `lam-modal-shell` is
-   Lam's class on the modal BOX and on its container (see `lamModalShell()` in
-   view.ts), so the height rules further down reach Lam's modals only and no other
-   Obsidian modal changes. Those rules say `.modal.lam-modal-shell`, so the
-   container — a full-screen flex wrapper that must never be given a height meant
-   for the popup — is not matched by them; they reach it only as the parent in a
-   child selector (see the phone block).
-
-   The close ✕ is OBSIDIAN'S, untouched (0.6.20). 0.6.19 tried to make it quiet —
-   an 18px glyph in a 32px unfilled box — with three rules at three classes deep
-   and a repeat for each of `.is-mobile` and `.is-phone`. It was a fight with the
-   platform over chrome that was never Lam's, and chrome Obsidian owns should stay
-   native; every one of those rules is gone. What Lam still owes the native button
-   is ROOM: the title reserves enough on the right that no title ever runs under it
-   (see `.lam-modal-titlebar`). */
-
-/* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
-   chrome is Obsidian's, only the content is ours. No fills — the modal's own
-   surface is the only background, and the body scrolls when it has to. The
-   PADDING is Obsidian's too (0.6.15): this class never adds one, so the content
-   sits exactly where a native modal's content sits and never touches an edge. */
 .lam-modal {
 	max-height: 70vh;
 	overflow-y: auto;
 	user-select: text;
 }
 
-/* THE POPUP FITS ITS CONTENT ON A PHONE — SECOND ATTEMPT (0.6.20).
-
-   0.6.19 tried this and it did NOT work on the device: about 130px of blank space
-   still stood under "Mark done" in the details popup — a centred, rounded card on
-   Android. So this cannot be reproduced outside Obsidian; the reasoning below is
-   from Obsidian's own layout, and the fix is written to win by SPECIFICITY rather
-   than by guessing at the numbers.
-
-   What Obsidian does on a phone: the container is a flex wrapper, the modal BOX is
-   laid out as a sheet, and `.modal-content` is `flex: 1 1 auto` inside it — so the
-   content box takes whatever height the box has, and since the button row is the
-   last thing in that box, the surplus shows up UNDER the buttons. 0.6.19's
-   `.modal.lam-modal-shell` rules were too SHALLOW to win against Obsidian's mobile
-   `.modal` / `.modal-content` rules, which is the likeliest way they lost.
-
-   These are three classes deep plus the `body` tag, matched as CHILDREN of Lam's
-   own container (both elements carry `lam-modal-shell`), and there is no
-   `!important` anywhere:
-
-     - the box is as tall as its content, never taller, and never taller than 85vh
-       (`height`, `min-height` and `max-height` together: a mobile theme may set any
-       of the three);
-     - `.modal-content` stops GROWING but may still SHRINK (`flex: 0 1 auto`), so a
-       long event scrolls inside the popup instead of pushing the buttons off;
-     - under the buttons sits the popup's own bottom padding, `--size-4-4`, and
-       nothing else: this is a centred popup, so the home-bar inset
-       (`env(safe-area-inset-bottom)`) a phone adds to a sheet's padding does not
-       belong here.
-
-   Both Lam popups are covered — the details popup and the event form — because the
-   stretch is Obsidian's, not either content's. Lam's own wrappers bring nothing to
-   undo: `.lam-modal` (no min-height, no auto margin, no grow), the form's setting
-   rows, and `.lam-modal-buttons` (which zeroes its own margins and bottom padding,
-   see below). */
 body.is-mobile .modal-container.lam-modal-shell > .modal.lam-modal-shell,
 body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell {
 	height: auto;
@@ -2448,21 +1896,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	min-height: 0;
 }
 
-/* The title bar (0.6.15): the event's title goes in Obsidian's own `Modal.titleEl`,
-   on the same line as the close ✕ and NOT in the body, so the body starts with
-   When / Where. Room is left at the end of that element for Obsidian's own close
-   ✕, which the theme pins to the modal's corner, so a long title wraps before that
-   ✕ and never under it.
-
-   On a phone that ✕ is a big round button — about 48px including its own inset —
-   and the title bar is narrow, so the reserve there is a flat 56px rather than the
-   desktop `--size-4-4 + 32px`. This is the ONLY thing Lam does about that button
-   (0.6.20 left the button itself alone entirely).
-
-   This element is Obsidian's, and Obsidian's `.is-mobile` / `.is-phone` rules
-   restyle it — on a phone a flex row put here floated the marker above-left of a
-   CENTRED, two-line title. So the bar carries no layout of its own; the flex row
-   is Lam's own element inside it (`.lam-modal-titleline`). */
 .lam-modal-titlebar {
 	padding-inline-end: calc(var(--size-4-4, 16px) + 32px);
 }
@@ -2472,31 +1905,12 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	padding-inline-end: 56px;
 }
 
-/* The row Lam lays out itself, inside Obsidian's title element: the calendar's
-   colour MARKER, then the title's text. `align-items: flex-start` and not
-   `center`: a title may wrap onto any number of lines (0.6.20), and the marker
-   belongs to the FIRST of them — its own `margin-top` centres it on that line. */
 .lam-modal-titleline {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2, 8px);
 }
 
-/* The calendar's colour MARKER (0.6.16; restored in 0.6.20 after one release
-   drew the colour as the box's left edge instead): 10px, first in the title bar
-   and never shrunk away from the title, centred on the title's first line.
-
-   `display: block` is what gives it a box at all, and it is the 0.6.19 fix: a
-   `<span>` is inline, and width/height do not apply to a non-replaced inline box,
-   so the marker only had a size while the flex run it sat in happened to give it
-   one — in the DOM, invisible on the phone. Its colour arrives as
-   `--lam-marker-color` from the event's calendar (`markerColor()` in marks.ts)
-   and falls back to `--text-muted`: exactly what a month cell's dot falls back to
-   for a calendar with no colour of its own.
-
-   Its `margin-top` is half of what a line box leaves over its 10px: the title sets
-   `line-height: 1.4` (below), and `1em` here is that same size, so the marker's
-   centre lands on the centre of the first line's text. */
 .lam-modal-marker {
 	display: block;
 	flex: 0 0 auto;
@@ -2507,20 +1921,10 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	background: var(--lam-marker-color, var(--text-muted));
 }
 
-/* "Marker style: Squares" reaches the popup too (0.6.19): the title bar's own
-   wrapper carries the same class a view root does, so the marker is a square when
-   the setting says so. */
 .lam-markers-squares .lam-modal-marker {
 	border-radius: 0;
 }
 
-/* The title in FULL (0.6.20). Until 0.6.20 it was clamped to two lines with an
-   ellipsis, which cut the one thing the popup is named after: a sentence-long
-   title, or a long one on a phone, showed as "Dentist — bring the form and the…".
-   The popup is where an event is READ, so the title wraps onto as many lines as it
-   needs, left-aligned (Obsidian centres a phone modal's title; a wrapped paragraph
-   centred under its own marker is unreadable) and broken mid-word only when a word
-   is wider than the line. Lists and grids are untouched: a row still truncates. */
 .lam-modal-title {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -2532,11 +1936,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	overflow-wrap: anywhere;
 }
 
-/* A cancelled or tentative event says so on its OWN LINE, directly under the title,
-   small and muted (0.6.20 — it sat beside the title in the title bar and competed
-   with it). The body's old title block used to carry the word; the bar is now the
-   title and the close ✕, and nothing else. It takes no grid column of the rows
-   below: it is the first child of the content, before them. */
 .lam-modal-status {
 	margin-bottom: var(--size-4-2);
 	color: var(--text-muted);
@@ -2544,15 +1943,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	line-height: 1.3;
 }
 
-/* The popup's facts — When (Due for a deadline), Where and Calendar, then the
-   description, the extra details "Show more" reveals, and the notes (0.6.19,
-   replacing 0.6.15's per-row grids): ONE grid, so the label column is as wide as
-   the widest label the popup shows. The track is `max-content`, not a
-   fixed width: 0.6.15 sized it 56px, which a phone's font made narrower than the
-   word "Calendar", and a label that outgrows its track paints straight over the
-   value beside it ("Calendarcanvas"). `--lam-modal-label-w` went with the fixed
-   track. A `--size-4-3` column gap keeps the label off its value however wide it
-   gets, a `--size-4-2` row gap separates the rows. */
 .lam-modal-rows {
 	display: grid;
 	grid-template-columns: max-content minmax(0, 1fr);
@@ -2562,19 +1952,10 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	font-size: var(--font-ui-small);
 }
 
-/* One row is two grid items, not a box (0.6.19): `display: contents` drops the
-   row wrapper out of the layout, so every label in the popup lands in the same
-   column and every value in the same one — one label width, not one per row. */
 .lam-modal-row {
 	display: contents;
 }
 
-/* A row "Show more" reveals (0.6.20): where the calendar comes from — a file path,
-   or a server, its account and the collection's path. Written into the same
-   grid, so a revealed row lands under the same label column as the facts above it;
-   simply not drawn until the grid is expanded, which is the one class the toggle
-   puts on it. `display` is the only thing either rule changes: no box, no gap, no
-   ordering of its own. */
 .lam-modal-more {
 	display: none;
 }
@@ -2594,24 +1975,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	overflow-wrap: anywhere;
 }
 
-/* The description is MARKDOWN (0.6.20): Obsidian's own `MarkdownRenderer` fills this
-   block, so a bullet list, bold, italics, an external link and an internal
-   `[[note]]` link all come out as the user's theme draws them — and are clickable.
-   Until 0.6.20 it was `white-space: pre-wrap` PLAIN TEXT, which showed a
-   description's asterisks and brackets.
-
-   The clamp is unchanged: six lines of `-webkit-line-clamp` — which clamps the
-   RENDERED blocks too, because Chromium breaks a `-webkit-box`'s block children
-   into its line boxes — SPANNING both columns of the grid above, so it lines up
-   with the popup's edges rather than with the value column.
-
-   The block is compact on purpose: the popup is a summary, not a note. Paragraphs
-   and every other block carry ONE `--size-4-1` below them instead of the theme's
-   `1em`-ish margins, the first and last block are flush with the block's edges (so
-   the clamp measures text and not margin), lists keep a small indent, and the font
-   size is the popup's own — `.lam-modal-desc` is where it is set, and the rendered
-   children inherit. `.lam-modal-desc` is the popup's own class, so nothing here
-   reaches a rendered note. */
 .lam-modal-desc {
 	display: -webkit-box;
 	grid-column: 1 / -1;
@@ -2666,11 +2029,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	color: var(--text-accent);
 }
 
-/* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
-   `--text-muted` text, no box of its own, left-aligned under the description it
-   belongs to — a full-width row of the grid above, like the description, one
-   `--size-4-2` row gap under it (0.6.19; it carried its own top margin while the
-   rows were separate grids). */
 .lam-modal-toggle {
 	display: block;
 	grid-column: 1 / -1;
@@ -2698,8 +2056,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	box-shadow: none;
 }
 
-/* Where a change goes (or why there is nothing to change): a faint note in the
-   footer, above the buttons, one `--size-4-3` above them (0.6.15). */
 .lam-modal-hint {
 	margin-top: var(--size-4-4);
 	margin-bottom: var(--size-4-3);
@@ -2719,24 +2075,6 @@ body.is-phone .modal-container.lam-modal-shell > .modal.lam-modal-shell > .modal
 	font-size: var(--font-ui-small);
 }
 
-/*
- * THE one input look in Lam, and it is Obsidian's own settings field: the
- * form-field background, a hairline border, a modest corner, the theme's font,
- * and the accent border on focus — exactly what Settings → Files and links →
- * "Override config folder" shows. A text input, a native date, a native time
- * and a textarea all carry `.lam-input`, so they cannot drift apart.
- *
- * Every value is a theme variable, so light and dark both come out right.
- * Deliberately NOT `--input-radius`: on some mobile themes that resolves to a
- * pill, which is the grey blob 0.6.2 drew. `--radius-m` is a corner, never a
- * pill. Nothing here sets a colour literally, and no rule anywhere else in this
- * file styles one of these fields.
- *
- * The typed selectors are spelled out (`input.lam-input[type="date"]`, …) so
- * these declarations outrank Obsidian's own `input[type="text"]`/`textarea`
- * rules and a theme's copy of them: the whole point is that the shape comes
- * from here and not from whichever of those happened to load last.
- */
 .lam-input,
 input.lam-input[type="text"],
 input.lam-input[type="date"],
@@ -2773,14 +2111,6 @@ input.lam-input {
 	line-height: 1.4;
 }
 
-/*
- * A native date or time picker: no platform appearance, so the OS pill styling
- * is not used, and NO icon or pseudo-element of ours — the native picker
- * indicator is stretched invisibly over the whole field instead, so the value
- * reads from the left edge at normal padding and a tap anywhere opens the
- * picker. That is what fixed the calendar glyph sitting on top of the date
- * ("▯12/12/2026") on Android.
- */
 input.lam-input[type="date"],
 input.lam-input[type="time"] {
 	position: relative;
@@ -2815,15 +2145,6 @@ textarea.lam-input {
 	resize: vertical;
 }
 
-/*
- * A row whose control is a WIDE field (title, start, end, location, notes,
- * linked notes) stacks: the name and its description on a line of their own,
- * the control full width underneath, so every field shares the same left and
- * right edges. Small controls are not given this class, so the All-day toggle
- * keeps Obsidian's own row — name on the left, the toggle on the right of it.
- * The class is added per setting with `Setting.setClass`, so no other settings
- * pane is affected.
- */
 .lam-form-field {
 	flex-direction: column;
 	align-items: stretch;
@@ -2858,20 +2179,12 @@ textarea.lam-input {
 	flex: 2 1 0;
 }
 
-/* The linked-notes box draws NO border of its own (0.6.21): the ONE line between
-   this section and the form's bottom buttons is the button row's
-   (`.lam-form-buttons`). The box used to open with a hairline and the empty state
-   to close with another, so an event with no notes had three lines stacked
-   around one faint sentence — the box's, the sentence's, and the buttons'. */
 .lam-form-notes {
 	display: flex;
 	flex-direction: column;
 	margin-bottom: var(--size-4-2);
 }
 
-/* Rows are separated from EACH OTHER, never from the box's bottom edge: a
-   hairline on every row's bottom would meet the button row's top one and double
-   the line before the buttons. */
 .lam-form-note-row {
 	display: flex;
 	align-items: center;
@@ -2911,26 +2224,16 @@ textarea.lam-input {
 	color: var(--text-error);
 }
 
-/* The empty state is a sentence and nothing else (0.6.21): no border, no line of
-   its own — plain faint text under the Add note / New note buttons, with the
-   padding every other field's spacing gives it. */
 .lam-form-empty {
 	padding: var(--size-4-1) 0;
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 }
 
-/* The form's last row, Create / Save / Cancel / Delete (0.6.21): it says where
-   the linked notes end with ONE separator, whichever state that section is in —
-   no notes, or a list of them. Every other `.setting-item` keeps Obsidian's own
-   row; this class is set on this one row only (`Setting.setClass`). */
 .lam-form-buttons {
 	border-top: 1px solid var(--background-modifier-border);
 }
 
-/* An empty hour slot in Week/Day: the hairline that is already there turns into
-   the accent colour under the pointer, so the slot reads as a target without
-   gaining a fill. */
 .lam-tg-col .lam-hour-line {
 	cursor: pointer;
 }
@@ -2939,14 +2242,6 @@ textarea.lam-input {
 	border-bottom-color: var(--interactive-accent);
 }
 
-/* The modal's buttons are Obsidian's own `modal-button-container` — a
-   right-aligned row, the theme's gaps and padding, wrapping when the modal is
-   narrow — and its own `.mod-cta` / `.mod-warning` styles (0.6.15). Nothing of
-   ours may paint them: no pill, no border, no height of our own.
-
-   Since 0.6.19 the row is the popup's LAST line: what sits under it is the popup's
-   own bottom padding (`--size-4-4`, see `.modal.lam-modal-shell`), so the row
-   brings no bottom padding or margin of its own to sit on top of it. */
 .lam-modal-buttons {
 	margin-top: 0;
 	margin-bottom: 0;
@@ -2973,9 +2268,6 @@ textarea.lam-input {
 	padding: var(--size-4-1) 0;
 }
 
-/* The block's heading sits at the note's text edge, so its rows do too (0.6.9):
-   the same rows every other surface draws, minus the horizontal padding, so the
-   list is not indented against its own heading. */
 .lam-block .lam-row {
 	padding-right: 0;
 	padding-left: 0;
@@ -2997,19 +2289,10 @@ textarea.lam-input {
 
 /* ---------------- settings: a path row ---------------- */
 
-/*
- * Two small things settings needs, and nothing more: the faint "(missing)" a
- * folder or file row adds when what Lam was pointed at is no longer in the
- * vault, and the full-width field of an "add one" row. Both are theme
- * variables — light and dark come out right — and neither restyles an input:
- * a settings field is Obsidian's own, exactly as in core settings.
- */
 .lam-missing-note {
 	color: var(--text-faint);
 }
 
-/* The folder/file icon a "Calendar sources" row opens with (0.6.16): an inline
-   Obsidian icon, then the path. */
 .lam-source-icon {
 	display: inline-flex;
 	align-items: center;
@@ -3050,19 +2333,6 @@ textarea.lam-input {
 
 /* ---------------- settings: a list row that keeps its controls ---------------- */
 
-/*
- * Obsidian's phone layout stacks a Setting (`flex-direction: column`), which is
- * right for a wide control — a text field, the add row's picker, a dropdown —
- * and wrong for a LIST row whose control is a few small buttons: a
- * "Calendar sources" row put its "×" on a line of its own, under the path and
- * left-aligned (0.6.18).
- *
- * `lam-inline-row` is the one class those rows carry — the calendar source rows
- * (icon + path + ×), the excluded-folder rows (path + ×) and the per-calendar
- * rows (name + colour + toggle [+ the deadlines switch]). Everything here is
- * scoped to Lam's own settings container, `.lam-settings`, so no core setting is
- * touched, and the rules are three classes deep to outrank the phone layout.
- */
 .lam-settings .setting-item.lam-inline-row {
 	flex-direction: row;
 	align-items: center;
@@ -3104,11 +2374,6 @@ textarea.lam-input {
 
 /* ---------------- settings: the read-only tag ---------------- */
 
-/*
- * One faint word beside a server calendar's name, saying Lam may not write it.
- * Faint rather than muted, and no fill or frame: it marks a fact, it is not a
- * control.
- */
 .lam-readonly-tag {
 	margin-left: var(--size-4-2);
 	color: var(--text-faint);

@@ -1,43 +1,4 @@
-/**
- * The one form in Lam: create or edit an event.
- *
- * It edits an `OwnEventDraft` and nothing else — the writing (which file or
- * resource, which properties, `SEQUENCE`, note links) belongs to `own.ts` and
- * `main.ts`. Since 0.6.0 the same form serves both calendars Lam may write: the
- * own one (a file per event in the vault) and any server collection whose
- * privilege set grants write. A **Calendar** row picks between them; an existing
- * event never changes calendar — the row is fixed when editing.
- *
- * Linked notes ("tracking notes within events") are the interesting part:
- *
- *  - **Add note** picks an existing Markdown file with Obsidian's own
- *    `FuzzySuggestModal`;
- *  - **New note** (0.6.15 — it was "New note for this event", which the row's own
- *    "Add note" and the event beside it already said) creates
- *    `<title> <YYYY-MM-DD>.md` in the vault's default new-note location
- *    (`app.fileManager.getNewFileParent`),
- *    with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter, links it and opens
- *    it — so the note is where the user is, ready to write in.
- *
- * A recurring own event (one that somehow carries an `RRULE`) is not editable in
- * this version: the form says so instead of flattening the series.
- *
- * Since 0.6.20 the form is also where an existing event is DELETED from: the
- * details popup no longer offers it. Editing an event — not creating one — adds a
- * **Delete** button beside Save and Cancel, which asks the popup's old question
- * first and closes the form only once the deletion is confirmed.
- *
- * The form's controls are Obsidian's own, never a look of Lam's: every row is a
- * `Setting`, and every text-like field — a text box, a native `date`, a native
- * `time`, the Notes textarea — carries the one shared class `lam-input`, which
- * `styles.css` styles from theme variables only (form-field background, hairline
- * border, small corner, accent on focus). A row whose control is a wide field
- * stacks its label above a full-width control; a small control (the All-day
- * toggle) keeps Obsidian's row, name left and control right. Native date and
- * time inputs draw no icon of Lam's — the platform's own picker indicator is
- * made invisible over the whole field instead, so the value reads from the left
- * edge and a tap anywhere opens the picker.
- */
+/** The event form modal: create, edit and delete. */
 
 import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsidian";
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "../dates";
@@ -46,11 +7,6 @@ import { OWN_KEY } from "../sources";
 import type { CalendarEvent } from "../types";
 import { confirmDeleteEvent, lamModalShell } from "./view";
 
-/**
- * Which event the form is editing: one of Lam's own (0.6.17 — `path` is the one
- * own calendar FILE, and WHICH event is the draft's UID), or a server resource,
- * which is still one resource per event.
- */
 export type FormTarget =
 	| { kind: "own"; path: string }
 	| { kind: "server"; calendarKey: string; uid: string };
@@ -63,11 +19,6 @@ export interface CalendarChoice {
 	name: string;
 }
 
-/**
- * How a write ended. `conflict` means the event changed elsewhere: Lam reloaded
- * that calendar, showed its notice and reopened the fresh version, so this form
- * closes rather than overwriting it. `failed` leaves the form open.
- */
 export type SaveOutcome = "saved" | "conflict" | "failed";
 
 /** What the form needs from the plugin. */
@@ -75,20 +26,8 @@ export interface OwnCalendarHost {
 	app: App;
 	/** The own calendar first, then every server calendar Lam may write. */
 	eventCalendars(): CalendarChoice[];
-	/**
-	 * Write one draft into the own calendar FILE: the event with the draft's UID is
-	 * updated in place with its unknown properties kept, or added when it is new.
-	 */
 	saveOwnEvent(draft: OwnEventDraft, existing: FormTarget | null): Promise<void>;
-	/**
-	 * Write one draft to a server collection: a new resource (`uid` `null`), or
-	 * the resource `uid` rewritten from its own fetched body.
-	 */
 	saveServerEvent(draft: OwnEventDraft, calendarKey: string, uid: string | null): Promise<SaveOutcome>;
-	/**
-	 * Delete one event (0.6.20 — the form is where the button lives now; the popup
-	 * only reads an event). The form asks first, with the popup's old confirmation.
-	 */
 	deleteEvent(event: CalendarEvent): Promise<void>;
 }
 
@@ -130,10 +69,6 @@ export class EventFormModal extends Modal {
 	private draft: OwnEventDraft;
 	/** The event being edited; `null` creates a new one. */
 	private readonly target: FormTarget | null;
-	/**
-	 * The EVENT the form was opened on (0.6.20), when there is one: what the
-	 * **Delete** button deletes. Null when creating.
-	 */
 	private readonly event: CalendarEvent | null;
 	/** Every calendar this form may create on, own first. */
 	private readonly choices: CalendarChoice[];
@@ -173,9 +108,6 @@ export class EventFormModal extends Modal {
 		contentEl.addClass("lam-form");
 		lamModalShell(this);
 
-		// A repeating OWN event is not editable — the form says so instead of
-		// flattening the series. A repeating SERVER event reaches this form only
-		// through "Edit series", which changes the master and keeps the RRULE.
 		if (this.draft.recurring && this.target !== null && this.target.kind === "own") {
 			contentEl.createEl("p", {
 				cls: "lam-form-note",
@@ -203,23 +135,6 @@ export class EventFormModal extends Modal {
 		window.setTimeout(() => this.titleInput?.focus(), 0);
 	}
 
-	/**
-	 * The form's last row: **Create** / **Save** (the call to action), **Cancel**,
-	 * and — since 0.6.20, and only when this form is EDITING an event — **Delete**,
-	 * in the theme's warning style.
-	 *
-	 * Delete is here rather than in the details popup because this is the form that
-	 * changes an event: the popup reads one, and a destructive button sitting in it
-	 * was one stray press from the thing it says. The confirmation is the popup's
-	 * old one, word for word (`deleteEventPrompt`), and a user who thinks better of
-	 * it gets the form back exactly as it was — the form closes only once the
-	 * deletion is confirmed.
-	 *
-	 * Since 0.6.21 the row is also the form's ONLY separator under the linked
-	 * notes (`.lam-form-buttons`): the notes box and its empty state draw no
-	 * border, so an event with no notes no longer has three hairlines stacked
-	 * around one faint sentence.
-	 */
 	private renderButtons(parent: HTMLElement): void {
 		const row = new Setting(parent)
 			.setClass("lam-form-buttons")
@@ -247,30 +162,12 @@ export class EventFormModal extends Modal {
 
 	/* ---------------- fields ---------------- */
 
-	/**
-	 * One row of the form whose control is a WIDE field (title, start, end,
-	 * location, notes, linked notes): the name and any description on a line of
-	 * their own, the control full width underneath, so every one of them shares
-	 * the same left and right edges. Small controls keep Obsidian's own row —
-	 * name on the left, the control on the right — so the All-day toggle is NOT
-	 * built through here.
-	 *
-	 * The class is per setting (`Setting.setClass`), so nothing about
-	 * `.setting-item` elsewhere moves.
-	 */
 	private field(parent: HTMLElement, name: string, desc?: string): Setting {
 		const setting = new Setting(parent).setName(name).setClass("lam-form-field");
 		if (desc !== undefined) setting.setDesc(desc);
 		return setting;
 	}
 
-	/**
-	 * The one input look in Lam: `lam-input` is what `styles.css` styles — the
-	 * theme's form-field background, a hairline border, a modest corner and the
-	 * accent on focus — so a text box, a native date, a native time and a
-	 * textarea are the same control as in Obsidian's own settings. Nothing about
-	 * any of them is styled here.
-	 */
 	private input(component: { inputEl: HTMLElement }): void {
 		component.inputEl.addClass("lam-input");
 	}
@@ -349,14 +246,6 @@ export class EventFormModal extends Modal {
 		this.setAllDay(this.draft.allDay);
 	}
 
-	/**
-	 * Where the event goes: the own calendar, or any server collection whose
-	 * server granted Lam write. Disabled while editing — moving an event between
-	 * calendars is not in this version.
-	 *
-	 * Not a wide field, so this row keeps Obsidian's own layout: the name on the
-	 * left, the dropdown on the right of it.
-	 */
 	private renderCalendarField(parent: HTMLElement): void {
 		const setting = new Setting(parent).setName("Calendar").setDesc("Where the event is kept.");
 		if (this.target !== null) setting.setDesc("The calendar of an existing event is fixed.");
@@ -398,9 +287,6 @@ export class EventFormModal extends Modal {
 	/* ---------------- linked notes ---------------- */
 
 	private renderNotesField(parent: HTMLElement): void {
-		// A wide row, like the fields above it: the name and its description, then
-		// the buttons and (below them) the list, all on the same left and right
-		// edges as the Notes textarea.
 		this.field(parent, "Linked notes")
 			.addButton((button) =>
 				button.setButtonText("Add note").onClick(() => {
@@ -410,9 +296,6 @@ export class EventFormModal extends Modal {
 					}).open();
 				}),
 			)
-			// "New note", and the aria-label says what it is next to: a note linked to
-			// THIS event, in the vault's default new-note location (0.6.15 shortened
-			// the visible text — the row is already the event's own Linked notes row).
 			.addButton((button) => {
 				button.setButtonText("New note").onClick(() => void this.newNote());
 				button.buttonEl.setAttribute("aria-label", "Create a new note linked to this event");
@@ -423,14 +306,6 @@ export class EventFormModal extends Modal {
 		this.renderNotes();
 	}
 
-	/**
-	 * The linked notes the event tracks, as a row each: the note's path (a link
-	 * that opens it) and a faint **Remove**. The rows are separated from each
-	 * other and from nothing else — the one hairline before the form's buttons
-	 * belongs to the button row (0.6.21), and the empty state below is plain
-	 * faint text, so "No linked notes." sits under the buttons with normal
-	 * spacing instead of between two lines.
-	 */
 	private renderNotes(): void {
 		const box = this.notesEl;
 		if (!box) return;
@@ -458,11 +333,6 @@ export class EventFormModal extends Modal {
 		else void this.app.workspace.openLinkText(note, "", false);
 	}
 
-	/**
-	 * Make a note for this event, in the vault's default new-note location, link
-	 * it and open it. The frontmatter carries the event's UID, so the note can
-	 * find its event again from the other side.
-	 */
 	private async newNote(): Promise<void> {
 		const title = (this.titleInput?.value ?? this.draft.title).trim();
 		if (title === "") {
@@ -545,11 +415,6 @@ export class EventFormModal extends Modal {
 	}
 }
 
-/**
- * The calendar the form starts on: the target's own when editing, else the one
- * the caller asked for, else the own calendar — so a new event lands in Lam's
- * calendar unless another one is picked for it.
- */
 function resolveCalendar(
 	choices: readonly CalendarChoice[],
 	target: FormTarget | null,

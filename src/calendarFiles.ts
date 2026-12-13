@@ -35,28 +35,12 @@ export interface CalendarFile {
 	calendar: IcsCalendar | null;
 }
 
-/**
- * Bring the in-memory calendars in step with the folder AND the additional
- * `.ics` files chosen by hand: files that are gone are dropped, files whose
- * mtime moved are re-read and re-parsed, and new files are picked up. With
- * `force`, every file is re-read even when its mtime looks unchanged.
- *
- * The own calendar comes first, and comes through three gates of its own
- * (0.6.17): the one-time migration from the old per-event folder, the merge of
- * any sync-conflict copy that landed beside the file, and then the read — so
- * what the views see is always the file AFTER those two have run.
- */
 export async function syncCalendars(plugin: LamPlugin, force: boolean): Promise<void> {
 	const ownPath = ownSync.ownCalendarPath(plugin);
 	await ownSync.migrateOwnCalendar(plugin, ownPath);
 	await ownSync.mergeOwnConflicts(plugin, ownPath);
 
 	const vaultPaths = plugin.vaultPaths();
-	// Every `.ics` file the calendar sources cover right now. A source whose
-	// path is gone is left out — its settings row says "(missing)" and its
-	// events stop being served, rather than lingering in memory. The own file is
-	// never one of them, even when the user put it inside a source folder: it is
-	// Lam's to WRITE, not a read-only calendar.
 	const paths = calendarPaths(plugin.settings.sources, vaultPaths, [ownPath]);
 
 	let changed = await ownSync.syncOwnFile(plugin, ownPath, force);
@@ -87,9 +71,6 @@ export async function syncCalendars(plugin: LamPlugin, force: boolean): Promise<
 		dirty = true;
 	}
 
-	// The Tasks calendar (0.6.12) is a row like the others: it gets the palette's
-	// next colour the first time the vault is scanned, and keeps it after that.
-	// `loadSettings` has already migrated the old `showTasks` flag into it.
 	const tasks = plugin.settings.calendars[TASKS_KEY];
 	if (!tasks) {
 		plugin.settings.calendars = {
@@ -126,10 +107,6 @@ export async function syncCalendars(plugin: LamPlugin, force: boolean): Promise<
 	plugin.renderViews();
 }
 
-/**
- * Read and parse one file. `adapter.read` rather than `vault.read`: these are
- * not Markdown, and the adapter works for any file, on mobile too.
- */
 async function readCalendar(plugin: LamPlugin, path: string): Promise<IcsCalendar | null> {
 	let source: string;
 	try {
@@ -143,23 +120,9 @@ async function readCalendar(plugin: LamPlugin, path: string): Promise<IcsCalenda
 	return calendar;
 }
 
-/**
- * Expand every shown calendar into occurrences for one window: the `.ics`
- * files just parsed, and each server calendar's cache sliced to the window.
- * Occurrences that both sources know about are collapsed to one — see
- * `dedupeEvents`.
- *
- * The filter menu's "Show → Events" tick (0.6.16) is answered here, with no
- * events at all: it is a KIND switch, so it hides events in the grids as well
- * as in the lists, exactly as the Tasks kind hides tasks.
- */
 export function buildEvents(plugin: LamPlugin, from: string, to: string): CalendarEvent[] {
 	const out: CalendarEvent[] = [];
 	if (!plugin.settings.showEvents) return out;
-	// A source may be the collection Lam publishes its own calendar to. Anything
-	// carrying a published TASK (`X-LAM-TASK`, or a `lam-task-` UID) is Lam's
-	// own mirror of a note line, never an event, so it is dropped on the way in
-	// — a task must never be shown twice (0.6.12).
 	for (const [path, file] of plugin.calendars) {
 		const settings = plugin.settings.calendars[path];
 		if (!file.calendar || settings?.show === false) continue;
@@ -265,13 +228,6 @@ export function handleVaultChange(plugin: LamPlugin, file: TAbstractFile): void 
 	if (own) plugin.schedulePublish();
 }
 
-/**
- * A rename reaches both jobs. An `.ics` file Lam watches needs a re-scan (and
- * an own one a republish); a Markdown note that an own event links to needs the
- * event's `X-LAM-NOTE`/`ATTACH` rewritten so the link does not break — and a
- * folder rename moves everything under it, which `renameNoteInIcs` handles by
- * prefix.
- */
 export function handleRename(plugin: LamPlugin, file: TAbstractFile, oldPath: string): void {
 	const ownPath = ownSync.ownCalendarPath(plugin);
 	const calendar =

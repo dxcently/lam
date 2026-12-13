@@ -203,9 +203,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.detachLegacyLeaves();
 		void this.syncCalendars(true);
 		void serverCalendars.refreshServers(this, true);
-		// The tasks are read BEFORE the first publish, and the publish waits for
-		// them: an empty task list would look like "every published task is gone"
-		// and delete the whole mirrored set.
 		void this.rebuildTasks().then(() => this.publishOwn());
 	}
 
@@ -414,11 +411,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		for (const block of Array.from(this.blocks)) block.render();
 	}
 
-	/**
-	 * Drop anything that is not one of the two current views: a leaf left over
-	 * from an earlier version's view type, and duplicate copies of the two we
-	 * do have. Runs once on load, before the first render.
-	 */
 	private detachLegacyLeaves(): void {
 		const current = new Set(VIEW_TYPES);
 		const stale: WorkspaceLeaf[] = [];

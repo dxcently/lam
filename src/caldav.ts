@@ -1,39 +1,4 @@
-/**
- * CalDAV client for Lam — the OPTIONAL second source.
- *
- * This module is only ever reached when the user has added a server in
- * Settings → Sources. With no server configured there is no client, no timer
- * and no request: the vault `.ics` folder stays the default source and Lam is
- * exactly the offline viewer it was.
- *
- * The requests, all through Obsidian's `requestUrl`:
- *
- *  - `PROPFIND Depth: 1` on the principal collection to discover calendars
- *    (displayname, calendar-color, supported components, and the
- *    `current-user-privilege-set` that decides whether Lam may write one);
- *  - `PROPFIND Depth: 0` on one collection to re-read that privilege set on a
- *    refresh;
- *  - `REPORT calendar-query` with a `time-range` filter to pull the objects of
- *    one calendar for the visible window — `calendar-data` AND `getetag`, because
- *    an edit starts from the resource's own text and is guarded by its etag.
- *
- * Writes:
- *
- *  - the optional publish mirror (`publish.ts`) `PUT`s/`DELETE`s `<uid>.ics` in
- *    ONE collection the user picks, and only ever resources it published itself;
- *  - since 0.6.0, a collection whose privilege set grants `write` is editable in
- *    place: `PUT`/`DELETE` of a resource's own href, `If-Match`ed against the etag
- *    the last fetch saw (`caldavWrite.ts` builds those requests and reads their
- *    status). The collection the own calendar is published to stays excluded.
- *
- * Everything goes through Obsidian's `requestUrl`, so the plugin works on
- * mobile (no `fetch`, no Node APIs). The password is passed in by the caller and
- * only ever lives in an Authorization header — never in plugin data.
- *
- * The request bodies and the reply parsing are in `caldavXml.ts`, and the write
- * requests in `caldavWrite.ts`; neither has an Obsidian import, so both are
- * unit-testable outside Obsidian.
- */
+/** The CalDAV client: discover collections, fetch objects, read a privilege set. */
 
 import { requestUrl } from "obsidian";
 import {
@@ -95,11 +60,6 @@ function objectUrl(serverUrl: string, collectionPath: string, name: string): str
 	return `${collection}/${encodeURIComponent(name)}`;
 }
 
-/**
- * Write one event into a collection (`PUT`). Idempotent on purpose: several
- * devices publishing the same state put identical bytes, and a re-put of an
- * unchanged event is harmless. Throws with a readable message on any refusal.
- */
 export async function putCalendarObject(
 	serverUrl: string,
 	username: string,
@@ -127,11 +87,6 @@ export async function putCalendarObject(
 	}
 }
 
-/**
- * Remove one event from a collection (`DELETE`). A `404` counts as done: the
- * resource is already gone, which is exactly the state Lam wanted, and it is what
- * makes several devices publishing the same deletion harmless.
- */
 export async function deleteCalendarObject(
 	serverUrl: string,
 	username: string,
@@ -155,11 +110,6 @@ export async function deleteCalendarObject(
 	}
 }
 
-/**
- * Ask the server which calendars live under the principal collection of
- * `owner` (defaulting to `username`). Throws with a readable message on any
- * non-multistatus reply.
- */
 export async function discoverCalendars(
 	serverUrl: string,
 	username: string,
@@ -182,9 +132,6 @@ export async function discoverCalendars(
 	if (response.status === 401) {
 		throw new Error("CalDAV refused the credentials (HTTP 401). Check the username and password.");
 	}
-	// 403/404 on the principal path is nearly always a path that does not exist:
-	// a hand-typed owner whose capitals a phone keyboard changed, or an owner
-	// segment that is simply wrong. Name the path that was tried.
 	if (response.status === 403 || response.status === 404) {
 		throw new PrincipalAccessError(principalPath(serverUrl, username, owner));
 	}
@@ -210,12 +157,6 @@ const reportBody = (start: string, end: string): string => `<?xml version="1.0" 
   </c:filter>
 </c:calendar-query>`;
 
-/**
- * Fetch the objects of one calendar between two instants. Each `calendar-data`
- * block is a full VCALENDAR, so they are merged into a single body for parsing
- * (ical.js resolves each block's TZIDs), AND kept one per resource — href, etag
- * and text — because that trio is exactly what an edit or a delete needs.
- */
 export async function fetchCalendarObjects(
 	serverUrl: string,
 	username: string,
@@ -247,12 +188,6 @@ export async function fetchCalendarObjects(
 	return { ics: mergeResources(resources), resources };
 }
 
-/**
- * Re-read one collection's `DAV:current-user-privilege-set` (`PROPFIND
- * Depth: 0`) and answer whether it grants `write`/`write-content`. Anything the
- * server does not answer with a multistatus body — including a refusal — reads as
- * "not writable", which is the safe direction: Lam then stays a viewer there.
- */
 export async function fetchCalendarWritable(
 	serverUrl: string,
 	username: string,
@@ -275,11 +210,6 @@ export async function fetchCalendarWritable(
 	return grantsWrite(response.text);
 }
 
-/**
- * Send one already-built request (see `caldavWrite.ts`) and hand back its status
- * and the etag the server answered with, if any. Never throws on an HTTP status:
- * `writeOutcome` is what decides what a status means.
- */
 export async function sendRequest(request: HttpRequest): Promise<{ status: number; etag: string }> {
 	const response = await requestUrl({
 		url: request.url,
