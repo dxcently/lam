@@ -49,6 +49,7 @@ import {
 	renderDayRows,
 	renderHighPrioritySection,
 	renderSyncNote,
+	todayIcon,
 	watchLongPress,
 	type LamHost,
 } from "./view";
@@ -193,7 +194,7 @@ export class LamSidebarView extends LamViewBase {
 		renderSyncNote(this.host, header);
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent({ day: this.selectedDay, allDay: false }));
-		iconButton(actions, "calendar", "Today", () => this.select(todayYmd()));
+		iconButton(actions, todayIcon(), "Today", () => this.select(todayYmd()));
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});

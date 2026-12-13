@@ -337,10 +337,13 @@ navbar and strands them at the bottom of the pane. It reads `‹ Month YYYY ›`
 the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) and
 **open full calendar** icons on the right.
 
-- `‹ ›` step one month at a time; the calendar icon jumps back to today.
-- A day shows at most three small marks under its number: a coloured dot per
-  event (in its calendar's colour) and a ring per task. Nothing else is drawn —
-  no fills, no `+N`.
+- `‹ ›` step one month at a time; the **Today** icon — lucide's `calendar-1`, a
+  calendar with a `1` on it (0.6.10; plain `calendar` if the running Obsidian
+  does not ship that icon) — jumps back to today.
+- A day shows at most three small marks under its number: a coloured square per
+  event (in its calendar's colour) and a square outline per task, 5px each, all
+  square-cornered (0.6.10). Nothing else is drawn — no fills, no `+N`. The day
+  number is centred over those marks, so a single digit sits exactly above them.
 - Today is its day number in the accent colour and bold. The selected day is a
   1px accent outline, never a tinted block.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
@@ -361,7 +364,8 @@ in the sidebar. If it is already open, that tab is revealed instead of a second
 one being created. Commands: **Open full calendar** (and the sidebar button).
 
 - **Year** — all twelve months of the year in one view as small grids (4
-  columns wide, 3 on a narrow pane), with dots on every day that has something.
+  columns wide, 3 on a narrow pane), with a 5px square on every day that has
+  something, under a day number centred in its cell (0.6.10).
   Tapping a day opens **Day** for it; tapping a month's name opens that month.
   `‹ ›` change the year.
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
@@ -369,8 +373,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   `+N more`; tapping any of them opens that day's agenda under the grid. On a
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
-  down the pane — and a cell shows dots for events and rings for tasks under the
-  day number. The grid and the selected day's agenda then scroll together under
+  down the pane — and a cell shows squares for events and square outlines for
+  tasks under the day number, which is centred so it sits exactly above them. The
+  grid and the selected day's agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by
   the on-screen keyboard (with the search field focused) scrolls instead of
   squeezing one row's day numbers onto the next row's line.
@@ -388,7 +393,8 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   column template, so each weekday label sits exactly over its column. A sticky
   header shows the weekday and the day number (today's in accent bold, the
   focus day underlined in the accent), and under it a compact strip shows at most
-  three dots (events, in their calendar's colour) and rings (tasks) per day.
+  three squares (events, in their calendar's colour) and square outlines (tasks)
+  per day.
   Tapping a day header or its strip opens that **Day**. Timed events are colour
   blocks — a soft tint of the calendar's colour with a solid bar down the left
   and the title on one line; two overlapping events sit side by side and a
@@ -402,7 +408,8 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
 - The panel keeps **one focus date** — the day last selected or navigated to —
   across all five views, so picking the 17th in Month and switching to Week shows
   the week that holds the 17th. `‹ ›` step that date by the unit you are in (a
-  year, a month, a week, a day, or 30 days), the calendar icon returns to today,
+  year, a month, a week, a day, or 30 days), the **Today** icon (`calendar-1`,
+  0.6.10) returns to today,
   the reload button re-reads the files and the [calendar
   filter](#the-calendar-filter-064) icon beside it shows or hides any calendar.
   The view switcher is a compact segmented control in the same header, and the
@@ -420,8 +427,13 @@ lines, the sidebar's mini-month one line under each week. Text uses
 `--text-normal` / `--text-muted` / `--text-faint`, today is the accent-coloured
 bold day number, the focus day is a 1px accent underline in Week/Day and a 1px
 `--interactive-accent` box in Month, and the active view is accent text over an
-accent underline. List rows have no colour bar of their own — the source name
-carries the calendar — and answer a hover with `--background-modifier-hover`. The
+accent underline. List rows have no colour bar and no dot of their own (0.6.10) —
+the source name carries the calendar — and answer a hover with
+`--background-modifier-hover`. Colour BARS exist only inside the Week/Day grid,
+where a block's extent is the event itself. Every corner a calendar surface draws
+is square (0.6.10): event blocks, all-day chips, the selected-day outline, the
+filter chip and the day marks are all `border-radius: 0`, while inputs, buttons,
+menus and modals keep Obsidian's own radius. The
 only literal colours are the per-calendar colours you pick and the red "now"
 line.
 
@@ -487,7 +499,7 @@ renderer) — draw each item as one plain line built from three columns, like an
 Org agenda entry. Week/Day grids, Month and Year are unchanged.
 
 ```
-09:00–10:00   Stand-up                ● Personal
+09:00–10:00   Stand-up                Personal
 [✓]           [A] Call the plumber    Notes · Due today
 [ ]           [-] Old idea            Todo · 3 d. late
 ```
@@ -496,34 +508,44 @@ Three columns, and the first visible thing in a row starts at the same left edge
 as the day heading above it: a **leading cell** that holds an event's **time** or
 a task's **checkbox** (never an empty column in front of either), the **title**
 with a task's **priority** letter in front of it, then pushed right the
-**source** — a task's note basename, or an event's calendar name with a small dot
-in that calendar's colour before it. The leading cell is `max-content` with a
+**source** — a task's note basename, or an event's calendar name, written in that
+calendar's own colour. The leading cell is `max-content` with a
 `min-width` of the widest time (`12:05–14:59`, ~11ch in tabular figures), so every
 title in a list starts at the same offset. The title is what shrinks first: the
 source keeps up to `12ch` and ellipsizes only beyond that. On a list under ~300px
-wide (a phone, a small sidebar) the source — with a task's label and the dot —
+wide (a phone, a small sidebar) the source — with a task's label —
 moves to a second faint line under the title rather than being cut to a letter.
 Rows are separated by hairlines and hover with `--background-modifier-hover`.
 
-**Headings** are Org-agenda-coloured (0.6.9), so the skeleton of a list reads at a
-glance and its contents stay quiet: **section** headings ("Upcoming", "High
-priority") in `--color-cyan` semibold, one step larger; **day** headings in
-`--color-blue` semibold; **today's** day heading in `--text-accent`. In Upcoming
-and the Agenda view every heading that is not today also says how far off it is —
-"Wed 16 Dec · in 3 d.", "tomorrow", or "N d. ago" behind today — faint, or
-`--color-orange` and semibold once the day is inside the warning window.
+Since **0.6.10** a row carries **no dot and no colour bar**: the small dot that
+used to lead an event's source is gone, because the calendar's name is already
+written in the calendar's colour. A row's colours are all in its text, and a row
+of a list stays a row of a list.
+
+**Headings** follow the vault's own accent (0.6.10), so the skeleton of a list
+reads at a glance and its colours never fight the theme: **day** headings —
+"Wednesday, 16 December 2026", "Sat 19 Dec" — in `--text-accent` semibold, today's
+the same accent one weight heavier (`font-bold`) and still carrying its "Today"
+word; **section** headings ("Upcoming", "High priority") as quiet labels —
+`--text-muted`, `--font-ui-smaller`, semibold, uppercase with a little
+letter-spacing, not a colour at all. (0.6.9 used a fixed `--color-cyan` and
+`--color-blue` here, which clashed on a theme whose accent is not blue.) In
+Upcoming and the Agenda view every heading that is not today also says how far
+off it is — "Wed 16 Dec · in 3 d.", "tomorrow", or "N d. ago" behind today —
+faint, or `--color-orange` and semibold once the day is inside the warning window.
 
 **Colour** is status, not decoration, and only ever the theme's own variables:
 the priority letter is `--color-red` `[A]`, `--color-orange` `[B]`,
 `--text-faint` `[C]`; the "when" label is `--color-red` for `N d. late`,
 `--color-orange` and semibold for `Due today` and `In N d.` inside the warning
 window, `--text-muted` for `Sched.`, and `--color-yellow` for a custom status
-name. An `IN_PROGRESS` box glyph is `--color-blue`, `DONE` fills `--color-green`,
-a custom status edges its box in `--color-yellow`, `CANCELLED` stays faint and
-struck through, and a `TENTATIVE` event says so in `--color-yellow`. Titles stay
-normal text, so a list stays calm — and so does a task's source, while an
-**event's** calendar name is drawn in that calendar's own colour (0.6.9), the
-same colour as its dot.
+name. An `IN_PROGRESS` box glyph is `--text-accent` (0.6.10 — the accent, so it
+follows the theme, where it used to be a palette blue), `DONE` fills
+`--color-green`, a custom status edges its box in `--color-yellow`, `CANCELLED`
+stays faint and struck through, and a `TENTATIVE` event says so in
+`--color-yellow`. Titles stay normal text, so a list stays calm — and so does a
+task's source, while an **event's** calendar name is drawn in that calendar's own
+colour (0.6.9).
 
 The **when** label is one of `Sched.` (placed on today by its `⏳` date),
 `Due today`, `In N d.` (due inside the deadline-warning window), or `N d. late`
@@ -547,8 +569,9 @@ whose character is preserved when the line is written back.
   its wrapping element, `data-task-type` — so Lam's own fallback glyphs follow
   what the character *means*: to do is the theme's empty box, done its tick, in
   progress a half-filled box, cancelled a dash. Any custom symbol gets the glyph
-  of its type. The glyphs are the theme's colours — blue in progress, green done,
-  faint cancelled, yellow for a custom status.
+  of its type. The glyphs are the theme's colours — the accent in progress (it
+  follows a non-blue theme accent, 0.6.10), green done, faint cancelled, yellow
+  for a custom status.
 - Row styling follows the type too: **cancelled** is struck through and faint,
   **done** is muted, everything else is normal text.
 - **Tapping** the checkbox is exactly what Tasks does: it calls the Tasks API
@@ -618,7 +641,8 @@ themes like the rest of the header.
 ### Event details
 
 Tapping an event anywhere — a month chip, an agenda row, a Week/Day block, the
-all-day strip — opens an Obsidian **modal**: the calendar's dot and the title,
+all-day strip — opens an Obsidian **modal**: the calendar's colour square and the
+title,
 **When**, **Where** (when there is one), the calendar, then the description as
 plain text clamped to six lines with a **Show more** / **Show less** toggle. It
 closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the

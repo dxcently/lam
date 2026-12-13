@@ -36,7 +36,7 @@
  * `agenda.ts`. The Week/Day grids, Month and Year are untouched by any of it.
  */
 
-import { ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
+import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import {
 	dayLabel,
 	formatTime,
@@ -233,6 +233,27 @@ const LONG_PRESS_MS = 500;
 
 /** How far a finger may drift before a long press is cancelled (px). */
 const LONG_PRESS_SLOP = 10;
+
+/**
+ * The icon the header's **Today** button asks for: lucide's `calendar-1`, the
+ * calendar with a `1` on it (0.6.10) — a clearer "back to today" than a bare
+ * calendar. Obsidian ships the lucide set it ships, so the id is checked against
+ * `getIconIds()` first: a build that does not know `calendar-1` would draw an
+ * EMPTY button for it, so it falls back to plain `calendar` instead.
+ *
+ * Icon ids are reported with their set's prefix (`lucide-calendar-1`), which is
+ * why the check is not simply `includes("calendar-1")`.
+ */
+export function todayIcon(): string {
+	let ids: string[] = [];
+	try {
+		ids = getIconIds();
+	} catch {
+		// An environment without the icon registry: the long-standing name.
+		return "calendar";
+	}
+	return ids.includes("lucide-calendar-1") ? "calendar-1" : "calendar";
+}
 
 /**
  * An icon button in Obsidian's own icon style (`clickable-icon`). Deliberately
@@ -553,14 +574,13 @@ function eventTimeLabel(event: CalendarEvent): string {
  *
  * A row is one plain line built from THREE columns, like an Org agenda entry:
  *
- *   14:00–15:00  Stand-up …………………………………………………… ● Personal
- *   [✓]          [A] Call the plumber ……………………………… Notes · Due today
- *    │            │    │                                  │        └ "when"
- *    │            │    │                                  └ source (an event's
- *    │            │    │                                    calendar dot leads it)
- *    │            │    └ title (ellipsis)
- *    │            └ priority letter, tasks only
- *    └ leading cell: the time (events) or the checkbox (tasks)
+ *  14:00–15:00  Stand-up …………………………………………………… Personal
+ *  [✓]          [A] Call the plumber ……………………………… Notes · Due today
+ *   │            │    │                                  │        └ "when"
+ *   │            │    │                                  └ source
+ *   │            │    └ title (ellipsis)
+ *   │            └ priority letter, tasks only
+ *   └ leading cell: the time (events) or the checkbox (tasks)
  *
  * Tightening the leading cell is what 0.6.9 is (styles.css): 0.6.8 reserved an
  * empty checkbox column for events and then a wide fixed time column, so
@@ -569,10 +589,12 @@ function eventTimeLabel(event: CalendarEvent): string {
  * one `max-content` column — a task's box, an event's time, at least `11ch` so
  * titles line up — and the source keeps `max-width: 12ch` of its own.
  *
- * The calendar colour is one small DOT before an event's source (0.6.9: not a
- * bar down the row) — it says which calendar without turning a list of rows into
- * a second calendar. Task rows carry no dot: a task belongs to a note, not a
- * calendar. Everything else about a row's colour is a status (see styles.css).
+ * A row carries no colour bar and no dot (0.6.10 removed the small dot 0.6.9 put
+ * before an event's source): what a row IS shows in its TEXT — the calendar's
+ * name in the calendar's own colour, and the status colours the labels and the
+ * task box already use (see styles.css). A list of rows stays a list of rows; the
+ * only colour BARS in Lam are inside the Week/Day grid, where a block's extent
+ * is the event itself.
  */
 
 /** A task's marker: the real Obsidian checkbox, inside the leading cell. */
@@ -596,19 +618,15 @@ function rowTime(parent: HTMLElement, text: string): void {
  * letter. In a narrow list (under ~300px) a container query drops this whole
  * cell to a second line under the title instead (styles.css).
  *
- * An event's calendar colour is one small DOT before the source (0.6.9), not a
- * bar down the row: it says which calendar without turning the list into a
- * second calendar, and it stays with the source on the second line.
+ * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
+ * is no dot in front of it any more (0.6.10), so nothing is reserved before the
+ * source and every row is exactly as wide as its text.
  */
 function rowRight(parent: HTMLElement, source: string, when: WhenLabel | null, color?: string): void {
 	const right = el(parent, "span", "lam-row-right");
-	if (color) {
-		const dot = el(right, "span", "lam-row-dot");
-		dot.style.backgroundColor = color;
-	}
 	if (source !== "") {
 		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
-		// which the month grid and the dot already use — no second colour scheme.
+		// which the month grid's marks already use — no second colour scheme.
 		const name = el(right, "span", "lam-row-source", source);
 		if (color) name.style.color = color;
 	}
@@ -788,6 +806,10 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
  * event's time), then the title, then the calendar's name. A cancelled event is
  * struck through and says so; a tentative one just says so. No checkbox — Lam
  * does not tick an event.
+ *
+ * The calendar's colour stays in the row's TEXT (its source name is drawn in it,
+ * 0.6.9); 0.6.10 removed the small dot that used to lead the source, because on a
+ * list row the name in colour already says which calendar it is.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
@@ -824,9 +846,10 @@ export function distanceSuffix(parent: HTMLElement, day: string, warningDays: nu
 
 /**
  * A day's heading: the date, with the word "Today" after it on today. No pill,
- * no background. Org-agenda-style colour (0.6.9): the date is `--color-blue` and
- * semibold, today's is `--text-accent` — the structure of a list reads before
- * its contents do (styles.css).
+ * no background. The date is `--text-accent` and semibold (0.6.10 — it was a
+ * fixed palette blue, which clashed with a theme whose accent is not blue), so a
+ * list's structure is drawn in the user's own accent and reads before its
+ * contents do; today's heading is the same accent, bold (styles.css).
  *
  * With `distance` (0.6.9), a heading that is not today also carries how far off
  * it is: "Friday, 11 December 2026 · in 3 d." Today keeps its "Today".

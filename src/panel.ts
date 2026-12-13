@@ -104,6 +104,7 @@ import {
 	renderSyncNote,
 	showEventModal,
 	sliceSize,
+	todayIcon,
 	watchLongPress,
 	type LamHost,
 } from "./view";
@@ -476,7 +477,7 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent(this.newEventSeed()));
-		iconButton(actions, "calendar", "Today", () => this.goToday());
+		iconButton(actions, todayIcon(), "Today", () => this.goToday());
 		iconButton(actions, "refresh-cw", "Refresh calendars", () => {
 			void this.host.refreshCalendars();
 		});
