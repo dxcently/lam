@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CALENDAR_FOLDER } from "./icsFiles";
 import { IcsCalendar } from "./ics";
 import { isIcsPath, resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
-import { ownFolderFrom } from "./own";
+import { OWN_FILE_NAME } from "./own";
 
 const FOLDER = DEFAULT_CALENDAR_FOLDER;
 /** The default source list: one folder. */
 const SOURCES = [FOLDER];
-const OWN = ownFolderFrom(SOURCES, "");
+/** The default own calendar file: `Lam.ics` in the vault root. */
+const OWN = OWN_FILE_NAME;
 
-describe("which calendar or event an .ics path means", () => {
+describe("which calendar an .ics path means", () => {
 	it("claims .ics paths and nothing else", () => {
 		expect(isIcsPath(`${FOLDER}/Work.ics`)).toBe(true);
 		expect(isIcsPath(`${FOLDER}/Work.ICS`)).toBe(true);
@@ -32,26 +33,27 @@ describe("which calendar or event an .ics path means", () => {
 		});
 	});
 
-	it("reads a file in the own folder as one event, not as a calendar", () => {
-		expect(resolveIcsTarget(`${OWN}/lam-20260105T101530Z-abc123.ics`, SOURCES, OWN)).toEqual({
-			kind: "event",
-			path: `${OWN}/lam-20260105T101530Z-abc123.ics`,
-		});
+	it("reads Lam's own calendar file as the own calendar (0.6.17)", () => {
+		expect(resolveIcsTarget(OWN, SOURCES, OWN)).toEqual({ kind: "own", path: OWN });
+		// A leading slash is the same file.
+		expect(resolveIcsTarget("/Lam.ics", SOURCES, OWN)).toEqual({ kind: "own", path: "/Lam.ics" });
 	});
 
-	it("checks the own folder first, even when it IS the calendar folder", () => {
-		const shared = resolveIcsTarget(`${FOLDER}/event.ics`, SOURCES, FOLDER);
-		expect(shared).toEqual({ kind: "event", path: `${FOLDER}/event.ics` });
+	it("checks the own file first, even when it sits in a source folder", () => {
+		const own = `${FOLDER}/Lam.ics`;
+		expect(resolveIcsTarget(own, SOURCES, own)).toEqual({ kind: "own", path: own });
 	});
 
-	it("honours a custom own folder, and leaves its old default alone", () => {
-		const custom = "Personal/Events";
-		expect(resolveIcsTarget(`${custom}/e1.ics`, SOURCES, custom)).toEqual({ kind: "event", path: `${custom}/e1.ics` });
-		// The default location is now just another `.ics` file in a subfolder.
-		expect(resolveIcsTarget(`${OWN}/e1.ics`, SOURCES, custom)).toEqual({
-			kind: "file",
-			path: `${OWN}/e1.ics`,
-			name: "e1",
+	it("honours a custom own file, and leaves the default path alone", () => {
+		const custom = "Personal/Events.ics";
+		expect(resolveIcsTarget(custom, SOURCES, custom)).toEqual({ kind: "own", path: custom });
+		// With the own file elsewhere, `Lam.ics` at the root is just another file.
+		expect(resolveIcsTarget("Lam.ics", SOURCES, custom)).toEqual({ kind: "file", path: "Lam.ics", name: "Lam" });
+		// …and so is one in a source folder.
+		expect(resolveIcsTarget(`${FOLDER}/Lam.ics`, SOURCES, custom)).toEqual({
+			kind: "calendar",
+			path: `${FOLDER}/Lam.ics`,
+			name: "Lam",
 		});
 	});
 
@@ -89,8 +91,12 @@ describe("which calendar or event an .ics path means", () => {
 	});
 
 	it("treats a file at the vault root as a calendar when a source is the root", () => {
-		expect(resolveIcsTarget("Root.ics", [""], "lam")).toEqual({ kind: "calendar", path: "Root.ics", name: "Root" });
-		expect(resolveIcsTarget("Root.ics", SOURCES, "lam").kind).toBe("file");
+		expect(resolveIcsTarget("Root.ics", [""], "Lam.ics")).toEqual({
+			kind: "calendar",
+			path: "Root.ics",
+			name: "Root",
+		});
+		expect(resolveIcsTarget("Root.ics", SOURCES, "Lam.ics").kind).toBe("file");
 	});
 });
 

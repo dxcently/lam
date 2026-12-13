@@ -19,17 +19,22 @@
  *                                  in the lists only (a grid keeps drawing a done
  *                                  event, faded).
  *
- * Pure: no DOM, no Obsidian, no clock — `today` and `weekStart` are handed in —
- * so every option, the overdue definition and the "is anything filtered?" check
- * are directly testable (`filter.test.ts`).
+ * Pure: no DOM, no Obsidian, no clock — `today`, `weekStart` and `now` are handed
+ * in — so every option, the overdue definition and the "is anything filtered?"
+ * check are directly testable (`filter.test.ts`).
+ *
+ * 0.6.17 gave the EVENTS an overdue state too (see `passed.ts`): a deadline that
+ * passed and is not marked done is OPEN for the Status ticks and is what
+ * "Overdue" shows, while a plain event that passed counts as DONE. Which bucket
+ * an occurrence falls in is `eventState`, never a second rule here.
  */
 
 import { addDays, diffDays, startOfWeek } from "./dates";
 import type { DoneEvents } from "./done";
-import { isEventDone } from "./done";
-import type { DaySlice } from "./model";
+import type { DaySlice, EventIndex } from "./model";
+import { eventState } from "./passed";
 import { isDone } from "./tasks";
-import type { CalendarEvent, LamData, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, CalendarSettings, LamData, TaskInstance, VaultTask } from "./types";
 
 /** The five "When" choices, in the menu's order. */
 export type WhenFilter = "all" | "today" | "week" | "next7" | "overdue";
@@ -112,31 +117,82 @@ export function taskPasses(task: TaskInstance, filter: ListFilter): boolean {
 }
 
 /**
- * True when one event occurrence passes the filter. An event is open or done and
- * nothing else — it can never be overdue, so the "Overdue" choice drops every
- * event and keeps only the tasks.
+ * True when one event occurrence passes the filter. What a row READS decides it
+ * (0.6.17): a passed plain event counts as done, a passed deadline counts as open
+ * (and is what "Overdue" keeps), and an explicitly marked occurrence follows its
+ * mark. `now` is what makes "passed" true, a minute at a time.
  */
-export function eventPasses(event: CalendarEvent, done: DoneEvents, filter: ListFilter): boolean {
-	if (filter.when === "overdue") return false;
-	return isEventDone(done, event) ? filter.done : filter.open;
+export function eventPasses(
+	event: CalendarEvent,
+	calendars: Record<string, CalendarSettings>,
+	done: DoneEvents,
+	filter: ListFilter,
+	now: Date = new Date(),
+): boolean {
+	const state = eventState(event, calendars, done, now);
+	if (filter.when === "overdue") return state.overdue;
+	return state.done ? filter.done : filter.open;
 }
 
 /**
  * One day's slice as a LIST surface draws it: the days the "When" window does
  * not reach are empty, and inside a day the rows are narrowed to the Status
- * ticks and — for Overdue — to the overdue tasks. The pure `dropDone` of the
- * grids is deliberately NOT applied here: a grid draws every event, faded.
+ * ticks and — for Overdue — to the overdue tasks and deadlines. The pure
+ * `dropDone` of the grids is deliberately NOT applied here: a grid draws every
+ * event, faded.
  */
-export function filterSlice(slice: DaySlice, filter: ListFilter, done: DoneEvents): DaySlice {
+export function filterSlice(
+	slice: DaySlice,
+	filter: ListFilter,
+	done: DoneEvents,
+	calendars: Record<string, CalendarSettings> = {},
+	now: Date = new Date(),
+): DaySlice {
 	if (!dayInWhen(filter.when, slice.day, filter.today, filter.weekStart)) {
 		return { day: slice.day, allDay: [], timed: [], tasks: [] };
 	}
-	const events = (list: CalendarEvent[]): CalendarEvent[] => list.filter((event) => eventPasses(event, done, filter));
+	const events = (list: CalendarEvent[]): CalendarEvent[] =>
+		list.filter((event) => eventPasses(event, calendars, done, filter, now));
 	return {
 		day: slice.day,
 		allDay: events(slice.allDay),
 		timed: events(slice.timed),
 		tasks: slice.tasks.filter((instance) => taskPasses(instance, filter)),
+	};
+}
+
+/**
+ * One day's slice with the OVERDUE DEADLINES added to it — the events half of
+ * `overdueInstances`, for the "Overdue" choice. `overdueInstances` pulls late
+ * tasks forward onto today; a deadline that ended a week ago is not on today at
+ * all, so it is added to today's rows here rather than left in a day the window
+ * never reaches. An occurrence already in the slice (one that ended earlier
+ * today) is not repeated.
+ */
+export function overdueSlice(
+	slice: DaySlice,
+	index: EventIndex,
+	calendars: Record<string, CalendarSettings>,
+	done: DoneEvents,
+	now: Date = new Date(),
+): DaySlice {
+	const seen = new Set([...slice.allDay, ...slice.timed].map((event) => `${event.uid}\u0000${event.start}`));
+	const allDay: CalendarEvent[] = [];
+	const timed: CalendarEvent[] = [];
+	for (const event of index.all()) {
+		if (!eventState(event, calendars, done, now).overdue) continue;
+		const key = `${event.uid}\u0000${event.start}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		(event.allDay ? allDay : timed).push(event);
+	}
+	if (allDay.length === 0 && timed.length === 0) return slice;
+	const byStart = (a: CalendarEvent, b: CalendarEvent): number => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+	return {
+		day: slice.day,
+		allDay: [...slice.allDay, ...allDay.sort(byStart)],
+		timed: [...slice.timed, ...timed.sort(byStart)],
+		tasks: slice.tasks,
 	};
 }
 

@@ -43,6 +43,12 @@
  * draws it in that calendar's colour: the outline under a day number, the box in
  * a chip, and the note's name on a list row. That entry's `show` flag is the one
  * switch over whether any task is drawn at all.
+ *
+ * Since 0.6.17 the CLOCK is one of the inputs every surface reads: an event that
+ * has passed is drawn crossed out, or — when it is a deadline — as overdue, and
+ * whose deadline it is lives in `passed.ts`. Nothing is stored to say so, so the
+ * base view re-decides it once a minute and redraws only when a row's state
+ * actually moved (`LamViewBase.tickClock`).
  */
 
 import { getIconIds, ItemView, Menu, Modal, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from "obsidian";
@@ -65,10 +71,11 @@ import {
 	taskWhenLabel,
 	type WhenLabel,
 } from "./agenda";
-import { filterSlice, listFilter, overdueInstances, type ListFilter, type WhenFilter } from "./filter";
+import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "./filter";
 import type { FilterMenuView } from "./filterMenu";
 import { MARK_SLOTS, dayMarkPlan } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "./model";
+import type { EventState } from "./passed";
 import { sourcePlacement, sourceText } from "./rows";
 import { matchesTask, parseQuery, type SearchQuery } from "./search";
 import { tasksColor, tasksShown } from "./sources";
@@ -112,9 +119,17 @@ export interface LamHost {
 	lastSyncLabel(): string;
 	toggleTask(task: VaultTask): Promise<void>;
 	/**
-	 * True when this event OCCURRENCE has been marked done from Lam (0.6.13). The
-	 * mark is Lam's own data — see `done.ts` — never a field of the calendar, so it
-	 * works for a read-only calendar too.
+	 * The state one event OCCURRENCE is drawn in (0.6.17): done (crossed out),
+	 * overdue (a passed deadline, in red), or open — see `passed.ts`. It is decided
+	 * from the clock on every render, plus the user's own tri-state mark
+	 * (`done.ts`), and never written to the calendar.
+	 */
+	eventState(event: CalendarEvent): EventState;
+	/**
+	 * True when this occurrence is DRAWN crossed out: marked done from Lam (0.6.13),
+	 * or passed with nothing said about it (0.6.17). The mark is Lam's own data —
+	 * see `done.ts` — never a field of the calendar, so it works for a read-only
+	 * calendar too.
 	 */
 	isEventDone(event: CalendarEvent): boolean;
 	/**
@@ -144,7 +159,7 @@ export interface LamHost {
 	 * Lam may write. A server event with an `RRULE` is edited as a whole series.
 	 */
 	editEvent(event: CalendarEvent): void;
-	/** Delete one own event file, or one server resource (a whole series). */
+	/** Delete one own event, or one server resource (a whole series). */
 	deleteEvent(event: CalendarEvent): Promise<void>;
 	/** Every `.ics` file path in the vault — what the calendar lists are built from. */
 	vaultPaths(): string[];
@@ -717,6 +732,12 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
  * An event's calendar colour is written on the calendar's NAME (0.6.9) and there
  * is no dot in front of it (0.6.10), so nothing is reserved before the source and
  * every row is exactly as wide as its text.
+ *
+ * `late` (0.6.17) is the red `N d. late` an OVERDUE deadline carries: it is drawn
+ * at the right of the title's line, BEFORE the calendar's name (`2 d. late ·
+ * School`), in the same `.lam-row-when.is-late` a late task's label uses — the
+ * one alarm in a row, in the one red. It counts towards the width the placement
+ * rule measures, so a long name still drops below.
  */
 function rowSource(
 	row: HTMLElement,
@@ -724,11 +745,17 @@ function rowSource(
 	when: WhenLabel | null,
 	color?: string,
 	target?: DoneTarget,
+	late = "",
 ): void {
 	const label = when?.text ?? "";
-	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(name, label)) === "below");
+	const placed = late === "" ? name : `${late} · ${name}`;
+	row.toggleClass(SOURCE_BELOW_CLASS, sourcePlacement(sourceText(placed, label)) === "below");
 
 	const right = el(row, "span", "lam-row-right");
+	if (late !== "") {
+		el(right, "span", "lam-row-when is-late lam-row-late", late);
+		if (name !== "") el(right, "span", "lam-row-sep", " · ");
+	}
 	if (name !== "") {
 		// An event's calendar name is drawn in that calendar's own colour (0.6.9),
 		// which the month grid's marks already use — no second colour scheme.
@@ -947,14 +974,21 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
  * name is drawn in it, 0.6.9); 0.6.10 removed the small dot that used to lead
  * the source, because on a list row the name in colour already says which
  * calendar it is.
+ *
+ * Since 0.6.17 a row can also be OVERDUE, which is the one state that does NOT
+ * cross out: the event is a deadline that has passed and the user has not marked
+ * it done, so the row keeps its normal text and gains a red `N d. late` label
+ * (`late` on the day itself) at the right, in front of the calendar's name. Both
+ * states come from `host.eventState` — the row decides nothing itself.
  */
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
 	const status = event.status ?? "confirmed";
-	const done = host.isEventDone(event);
+	const state = host.eventState(event);
 	const classes = ["lam-row", "lam-row-event"];
 	if (status === "cancelled") classes.push("is-cancelled");
 	if (status === "tentative") classes.push("is-tentative");
-	if (done) classes.push("is-done");
+	if (state.done) classes.push("is-done");
+	if (state.overdue) classes.push("is-overdue");
 	const row = el(parent, "div", classes.join(" "));
 
 	// A cancelled event has no done mark to flip, so neither of its two controls
@@ -963,7 +997,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 		status === "cancelled"
 			? undefined
 			: {
-					done,
+					done: state.done,
 					toggle: () => {
 						void host.toggleEventDone(event);
 					},
@@ -977,7 +1011,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
-	rowSource(row, event.calendarName, null, event.color, target);
+	rowSource(row, event.calendarName, null, event.color, target, state.late);
 	row.addEventListener("click", () => showEventModal(host, event));
 }
 
@@ -1059,7 +1093,9 @@ export function renderHighPrioritySection(
 	if (!tasksShown(host.settings.calendars)) return new Set();
 	const today = todayYmd();
 	const tasks = highPriorityTasks(host.getTasks(), today, host.settings.deadlineWarningDays).filter((task) =>
-		query ? matchesTask(query, { date: task.placement, task, future: false, overdue: task.placement < today }) : true,
+		query
+			? matchesTask(query, { date: task.placement, task, future: false, overdue: task.placement < today }, today)
+			: true,
 	);
 	if (tasks.length === 0) return new Set();
 
@@ -1098,7 +1134,15 @@ function listSlice(
 	filter?: ListFilter,
 ): DaySlice {
 	const applied = filter ?? defaultFilter(host);
-	return filterSlice(daySlice(day, events, tasks), applied, host.settings.doneEvents);
+	const now = new Date();
+	let slice = daySlice(day, events, tasks);
+	// **Overdue** is not a day at all: an overdue deadline that ended a week ago is
+	// pulled onto today's rows, exactly as `overdueInstances` pulls the late tasks
+	// there (0.6.17). Nothing is moved in the calendar — only in this list.
+	if (applied.when === "overdue" && day === applied.today) {
+		slice = overdueSlice(slice, events, host.settings.calendars, host.settings.doneEvents, now);
+	}
+	return filterSlice(slice, applied, host.settings.doneEvents, host.settings.calendars, now);
 }
 
 /** The filter a list surface uses when it has no header of its own. */
@@ -1548,6 +1592,14 @@ function allDayLabel(event: CalendarEvent): string {
 /* ------------------------------------------------------------------ */
 
 /**
+ * How often an open view asks the clock whether any row's state changed (0.6.17),
+ * in milliseconds. A minute is the resolution of everything a passed event is
+ * decided by: an event's end is a local `YYYY-MM-DDTHH:mm`, and the day rolls
+ * over at midnight.
+ */
+const PASSED_TICK_MS = 60_000;
+
+/**
  * An ItemView that owns nothing but the pane: it measures the container,
  * empties it and hands it to the subclass, and redraws when the data changes.
  * The data itself lives in the plugin — see `LamHost`.
@@ -1555,6 +1607,13 @@ function allDayLabel(event: CalendarEvent): string {
  * It also owns the one filter the header menu cannot save (0.6.16): the "When"
  * choice, which is view-level by design and is back on All every time the view
  * opens.
+ *
+ * And it owns the clock (0.6.17): whether an event has passed is decided on every
+ * render, so an open view has to notice the minute it changes. A one-minute tick
+ * takes a fingerprint of the states on screen — the days on show, and which of
+ * their events read done or overdue — and redraws only when that fingerprint
+ * moved. A quiet minute costs one pass over the events already in memory; a month
+ * of them is nothing, and a redraw is what would cost.
  */
 export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
@@ -1562,6 +1621,8 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	private resizeObserver: ResizeObserver | null = null;
 	/** The "When" choice on screen — never written to settings. */
 	private whenChoice: WhenFilter = "all";
+	/** The states the last render drew — what the minute tick compares against. */
+	private stateFingerprint = "";
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf);
@@ -1610,6 +1671,34 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 			this.resizeObserver?.disconnect();
 			this.resizeObserver = null;
 		});
+		// A passed event has to LOOK passed without anything being touched: the tick
+		// that notices is cheap and only redraws when a row's state really moved.
+		this.registerInterval(window.setInterval(() => this.tickClock(), PASSED_TICK_MS));
+	}
+
+	/**
+	 * The states on screen, as one string: today, and every event drawn done or
+	 * overdue. Two of them changing is the only thing the clock can do to this view
+	 * — an event passes once, and the day ends once — so an equal string means
+	 * there is nothing to redraw.
+	 */
+	private stateSignature(): string {
+		const events = this.host.getEventIndex(this.visibleRange()).all();
+		const marked: string[] = [];
+		for (const event of events) {
+			const state = this.host.eventState(event);
+			if (!state.done && !state.overdue) continue;
+			marked.push(`${event.uid}\u0000${event.start}\u0000${state.overdue ? "o" : "d"}`);
+		}
+		return `${todayYmd()}\u0000${marked.sort().join("\u0001")}`;
+	}
+
+	/** Ask the clock whether anything on screen changed; redraw when it did. */
+	private tickClock(): void {
+		const next = this.stateSignature();
+		if (next === this.stateFingerprint) return;
+		this.stateFingerprint = next;
+		this.redraw();
 	}
 
 	async onClose(): Promise<void> {
@@ -1632,6 +1721,8 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());
 		this.renderView(root);
+		// What was just drawn is what the next minute compares against.
+		this.stateFingerprint = this.stateSignature();
 	}
 
 	/** The days currently on screen, so the plugin can keep its cache covering them. */

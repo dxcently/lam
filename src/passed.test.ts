@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { eventLateLabel, eventState, eventHasPassed, isDeadline } from "./passed";
+import type { CalendarEvent, CalendarSettings } from "./types";
+
+/** A fixed "now": Wednesday 7 January 2026, 12:00 local (the tests run in UTC). */
+const NOW = new Date(Date.UTC(2026, 0, 7, 12, 0, 0));
+const TODAY = "2026-01-07";
+
+function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
+	return {
+		uid: "e1",
+		title: "Event",
+		allDay: false,
+		start: `${TODAY}T09:00`,
+		end: `${TODAY}T10:00`,
+		location: "",
+		description: "",
+		calendarPath: "Calendar/Personal.ics",
+		calendarName: "Personal",
+		color: "#4f7cff",
+		source: "vault",
+		...overrides,
+	};
+}
+
+function calendars(entry: Partial<CalendarSettings> = {}): Record<string, CalendarSettings> {
+	return { "Calendar/Personal.ics": { color: "#4f7cff", show: true, ...entry } };
+}
+
+describe("eventHasPassed — a timed event", () => {
+	it("is decided by its END, not its start", () => {
+		// 09:00–10:00, and it is noon: over.
+		expect(eventHasPassed(event(), NOW)).toBe(true);
+		// Started at 09:00, still running at 12:00.
+		expect(eventHasPassed(event({ start: `${TODAY}T09:00`, end: `${TODAY}T13:00` }), NOW)).toBe(false);
+		expect(eventHasPassed(event({ start: `${TODAY}T08:00`, end: `${TODAY}T11:00` }), NOW)).toBe(true);
+	});
+
+	it("is not passed in the minute before its end, and is at the end", () => {
+		const almost = event({ start: `${TODAY}T11:00`, end: `${TODAY}T12:01` });
+		expect(eventHasPassed(almost, NOW)).toBe(false);
+		const exactly = event({ start: `${TODAY}T11:00`, end: `${TODAY}T12:00` });
+		expect(eventHasPassed(exactly, NOW)).toBe(true);
+	});
+
+	it("is passed when its end is on an earlier day", () => {
+		expect(eventHasPassed(event({ start: "2026-01-06T22:00", end: "2026-01-06T23:00" }), NOW)).toBe(true);
+	});
+
+	it("treats a ZERO-LENGTH event as ending where it starts", () => {
+		const zero = event({ start: `${TODAY}T11:00`, end: `${TODAY}T11:00` });
+		expect(eventHasPassed(zero, NOW)).toBe(true);
+		const later = event({ start: `${TODAY}T13:00`, end: `${TODAY}T13:00` });
+		expect(eventHasPassed(later, NOW)).toBe(false);
+	});
+
+	it("never calls an unreadable time passed", () => {
+		expect(eventHasPassed(event({ start: "", end: "" }), NOW)).toBe(false);
+	});
+});
+
+describe("eventHasPassed — an all-day event", () => {
+	it("passes once its LAST day is before today", () => {
+		expect(eventHasPassed(event({ allDay: true, start: TODAY, end: TODAY }), NOW)).toBe(false);
+		expect(eventHasPassed(event({ allDay: true, start: "2026-01-06", end: "2026-01-07" }), NOW)).toBe(false);
+		expect(eventHasPassed(event({ allDay: true, start: "2026-01-05", end: "2026-01-06" }), NOW)).toBe(true);
+	});
+
+	it("is decided by the day, not the hour", () => {
+		const lateEvening = new Date(Date.UTC(2026, 0, 7, 23, 59, 0));
+		expect(eventHasPassed(event({ allDay: true, start: TODAY, end: TODAY }), lateEvening)).toBe(false);
+	});
+});
+
+describe("isDeadline", () => {
+	it("is a Canvas assignment UID, whatever the calendar says", () => {
+		expect(isDeadline(event({ uid: "event-assignment-42@canvas.example.edu" }), calendars())).toBe(true);
+		expect(isDeadline(event({ uid: "event-assignment-42@canvas.example.edu" }), {})).toBe(true);
+	});
+
+	it("is a calendar whose switch is on, and off by default", () => {
+		expect(isDeadline(event(), calendars())).toBe(false);
+		expect(isDeadline(event(), calendars({ deadline: false }))).toBe(false);
+		expect(isDeadline(event(), calendars({ deadline: true }))).toBe(true);
+		// Another calendar's switch does not reach this event.
+		expect(isDeadline(event(), { "Calendar/Other.ics": { color: "#000", show: true, deadline: true } })).toBe(
+			false,
+		);
+	});
+
+	it("reads a server calendar's switch by its key", () => {
+		const key = "caldav:server-1:/khoa/work/";
+		const event2 = event({ calendarPath: key, source: "caldav" });
+		expect(isDeadline(event2, { [key]: { color: "#000", show: true, deadline: true } })).toBe(true);
+	});
+
+	it("never reads the own calendar's switch — it has none", () => {
+		const own = event({ source: "own", calendarPath: "Lam.ics" });
+		// The switch is not offered for `Lam`, so nothing on it can turn these on.
+		expect(isDeadline(own, { own: { color: "#000", show: true, deadline: true } })).toBe(false);
+		expect(isDeadline(own, { "Lam.ics": { color: "#000", show: true, deadline: true } })).toBe(false);
+	});
+});
+
+describe("the state one occurrence is drawn in", () => {
+	const past = { start: `${TODAY}T09:00`, end: `${TODAY}T10:00` };
+
+	it("is open before it passes", () => {
+		expect(eventState(event({ start: `${TODAY}T13:00`, end: `${TODAY}T14:00` }), {}, {}, NOW)).toEqual({
+			done: false,
+			overdue: false,
+			late: "",
+		});
+	});
+
+	it("is done — automatically, with nothing stored — once it has passed", () => {
+		expect(eventState(event(past), {}, {}, NOW).done).toBe(true);
+	});
+
+	it("is overdue instead when the calendar says its events are deadlines", () => {
+		expect(eventState(event(past), calendars({ deadline: true }), {}, NOW)).toEqual({
+			done: false,
+			overdue: true,
+			late: "late",
+		});
+	});
+
+	it("is done once an overdue deadline is marked done", () => {
+		const done = { [`e1\u0000${past.start}`]: "2026-01-07T12:30:00.000Z" };
+		expect(eventState(event(past), calendars({ deadline: true }), done, NOW)).toEqual({
+			done: true,
+			overdue: false,
+			late: "",
+		});
+	});
+
+	it("stays un-crossed when the user explicitly un-marks a passed plain event", () => {
+		const not = { [`e1\u0000${past.start}`]: "not" };
+		expect(eventState(event(past), {}, not, NOW)).toEqual({ done: false, overdue: false, late: "" });
+	});
+
+	it("counts an explicitly done event as done before it has even passed", () => {
+		const later = { start: `${TODAY}T13:00`, end: `${TODAY}T14:00` };
+		const done = { [`e1\u0000${later.start}`]: "2026-01-07T09:00:00.000Z" };
+		expect(eventState(event(later), {}, done, NOW).done).toBe(true);
+	});
+});
+
+describe("eventLateLabel", () => {
+	it("says `late` on the day it ended, and counts the days after", () => {
+		expect(eventLateLabel(event(), NOW)).toBe("late");
+		expect(
+			eventLateLabel(event({ start: "2026-01-05T09:00", end: "2026-01-05T10:00" }), NOW),
+		).toBe("2 d. late");
+		expect(eventLateLabel(event({ allDay: true, start: "2026-01-04", end: "2026-01-04" }), NOW)).toBe(
+			"3 d. late",
+		);
+	});
+});

@@ -1168,6 +1168,13 @@
 	color: var(--color-red);
 }
 
+/* The same label, on an EVENT row (0.6.17): a deadline that passed and was not
+   marked done says `N d. late` — `late` on the day itself — in that same red, at
+   the right of the title's line and BEFORE the calendar's name (`2 d. late ·
+   School`). The row is otherwise untouched: no cross-out and no fade, because it
+   is the one state that is not done, and its mark in the grids keeps full
+   opacity. Nothing here needs a colour of its own, so the class only names it. */
+
 .lam-row-when.is-due,
 .lam-row-when.is-soon {
 	color: var(--color-orange);

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { EventIndex } from "./model";
-import { filterEvents, filterTasks, isEmptyQuery, matchesEvent, matchesTask, parseQuery, taskTags } from "./search";
+import {
+	filterEvents,
+	filterTasks,
+	isEmptyQuery,
+	matchesEvent,
+	matchesTask,
+	parseQuery,
+	taskTags,
+	type OccurrenceState,
+} from "./search";
 import { normaliseStatuses } from "./statuses";
 import { makeTask } from "./tasks";
 import type { CalendarEvent, TaskInstance } from "./types";
@@ -30,6 +39,9 @@ function instance(text: string, file = "Notes/Errands.md"): TaskInstance {
 
 const query = (text: string) => parseQuery(text);
 
+/** The day the fixture's tasks and events sit on, and "today" for the rules. */
+const TODAY = "2026-01-05";
+
 describe("parseQuery", () => {
 	it("splits on whitespace, lowercases, and drops the empties", () => {
 		expect(parseQuery("  Big   Meeting ").terms).toEqual(["big", "meeting"]);
@@ -57,12 +69,19 @@ describe("matchesEvent", () => {
 		expect(matchesEvent(query("personal"), event())).toBe(true);
 	});
 
-	it("matches the word `done` only for a done occurrence", () => {
+	it("matches the word `done` only for a row that reads done", () => {
 		expect(matchesEvent(query("done"), event())).toBe(false);
-		expect(matchesEvent(query("done"), event(), true)).toBe(true);
+		expect(matchesEvent(query("done"), event(), { done: true, overdue: false })).toBe(true);
 		// …and still needs its other terms.
-		expect(matchesEvent(query("done standup"), event(), true)).toBe(true);
-		expect(matchesEvent(query("done garden"), event(), true)).toBe(false);
+		expect(matchesEvent(query("done standup"), event(), { done: true, overdue: false })).toBe(true);
+		expect(matchesEvent(query("done garden"), event(), { done: true, overdue: false })).toBe(false);
+	});
+
+	it("matches `overdue` only for an overdue deadline (0.6.17)", () => {
+		expect(matchesEvent(query("overdue"), event())).toBe(false);
+		expect(matchesEvent(query("overdue"), event(), { done: false, overdue: true })).toBe(true);
+		// A done row is not overdue, whatever else it says.
+		expect(matchesEvent(query("overdue"), event(), { done: true, overdue: false })).toBe(false);
 	});
 
 	it("requires every term to match", () => {
@@ -101,27 +120,27 @@ describe("taskTags", () => {
 
 describe("matchesTask", () => {
 	it("matches the task text, #tags included as plain text", () => {
-		expect(matchesTask(query("milk"), instance("Buy milk"))).toBe(true);
-		expect(matchesTask(query("#home"), instance("Buy milk #Home"))).toBe(true);
+		expect(matchesTask(query("milk"), instance("Buy milk"), TODAY)).toBe(true);
+		expect(matchesTask(query("#home"), instance("Buy milk #Home"), TODAY)).toBe(true);
 	});
 
 	it("matches the note's file name, with or without its extension", () => {
-		expect(matchesTask(query("errands"), instance("Buy milk"))).toBe(true);
-		expect(matchesTask(query("errands.md"), instance("Buy milk"))).toBe(true);
-		expect(matchesTask(query("groceries"), instance("Buy milk"))).toBe(false);
+		expect(matchesTask(query("errands"), instance("Buy milk"), TODAY)).toBe(true);
+		expect(matchesTask(query("errands.md"), instance("Buy milk"), TODAY)).toBe(true);
+		expect(matchesTask(query("groceries"), instance("Buy milk"), TODAY)).toBe(false);
 	});
 
 	it("matches a #tag by prefix, against tags only", () => {
-		expect(matchesTask(query("#sch"), instance("Homework #school"))).toBe(true);
-		expect(matchesTask(query("#school"), instance("Homework #school"))).toBe(true);
+		expect(matchesTask(query("#sch"), instance("Homework #school"), TODAY)).toBe(true);
+		expect(matchesTask(query("#school"), instance("Homework #school"), TODAY)).toBe(true);
 		// "Homework" holds "home", but not as a tag.
-		expect(matchesTask(query("#home"), instance("Homework #school"))).toBe(false);
+		expect(matchesTask(query("#home"), instance("Homework #school"), TODAY)).toBe(false);
 	});
 
 	it("requires every term — tag and free text together", () => {
-		expect(matchesTask(query("#school homework"), instance("Homework #school"))).toBe(true);
-		expect(matchesTask(query("#school garden"), instance("Homework #school"))).toBe(false);
-		expect(matchesTask(query("#school #home"), instance("Homework #school"))).toBe(false);
+		expect(matchesTask(query("#school homework"), instance("Homework #school"), TODAY)).toBe(true);
+		expect(matchesTask(query("#school garden"), instance("Homework #school"), TODAY)).toBe(false);
+		expect(matchesTask(query("#school #home"), instance("Homework #school"), TODAY)).toBe(false);
 	});
 
 	it("matches the task's state — its type and its own status name", () => {
@@ -132,12 +151,24 @@ describe("matchesTask", () => {
 			],
 		});
 		const waiting = makeTask("Notes/Errands.md", 0, "- [w] Buy milk 📅 2026-01-05", statuses)!;
-		expect(matchesTask(query("waiting"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(true);
-		expect(matchesTask(query("doing"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(true);
-		expect(matchesTask(query("groceries"), { date: waiting.placement, task: waiting, future: false, overdue: false })).toBe(false);
+		expect(matchesTask(query("waiting"), { date: waiting.placement, task: waiting, future: false, overdue: false }, TODAY)).toBe(true);
+		expect(matchesTask(query("doing"), { date: waiting.placement, task: waiting, future: false, overdue: false }, TODAY)).toBe(true);
+		expect(matchesTask(query("groceries"), { date: waiting.placement, task: waiting, future: false, overdue: false }, TODAY)).toBe(false);
 
 		const cancelled = makeTask("Notes/Errands.md", 0, "- [-] Buy milk 📅 2026-01-05")!;
-		expect(matchesTask(query("cancelled"), { date: cancelled.placement, task: cancelled, future: false, overdue: false })).toBe(true);
+		expect(matchesTask(query("cancelled"), { date: cancelled.placement, task: cancelled, future: false, overdue: false }, TODAY)).toBe(true);
+	});
+
+	it("matches `overdue` for a LATE task, and not for one due later (0.6.17)", () => {
+		const late = instance("Pay rent");
+		// The same row read two days later: its 📅 date has passed.
+		expect(matchesTask(query("overdue"), late, "2026-01-07")).toBe(true);
+		expect(matchesTask(query("overdue"), late, TODAY)).toBe(false);
+		// A finished task is never overdue, however late its date was.
+		const finished = makeTask("Notes/Errands.md", 0, "- [x] Pay rent 📅 2026-01-05")!;
+		expect(
+			matchesTask(query("overdue"), { date: finished.placement, task: finished, future: false, overdue: false }, "2026-01-07"),
+		).toBe(false);
 	});
 });
 
@@ -145,7 +176,7 @@ describe("filterEvents / filterTasks", () => {
 	it("returns the same index for an empty query", () => {
 		const index = new EventIndex([event()]);
 		expect(filterEvents(index, query(""))).toBe(index);
-		expect(filterTasks(new Map(), query(""))).toBeTypeOf("object");
+		expect(filterTasks(new Map(), query(""), TODAY)).toBeTypeOf("object");
 	});
 
 	it("keeps only the matching events", () => {
@@ -158,7 +189,8 @@ describe("filterEvents / filterTasks", () => {
 	// mark is Lam's own data, so the searcher is told about it.
 	it("finds a done event by `done`, and an undone one by nothing of the sort", () => {
 		const index = new EventIndex([event(), event({ uid: "f", title: "Garden work" })]);
-		const done = (item: CalendarEvent): boolean => item.uid === "e";
+		const done = (item: CalendarEvent): OccurrenceState =>
+			item.uid === "e" ? { done: true, overdue: false } : { done: false, overdue: false };
 		expect(filterEvents(index, query("done"), done).all().map((item) => item.uid)).toEqual(["e"]);
 		expect(filterEvents(index, query("done")).all()).toEqual([]);
 	});
@@ -168,7 +200,7 @@ describe("filterEvents / filterTasks", () => {
 			["2026-01-05", [instance("Buy milk"), instance("Call the bank")]],
 			["2026-01-06", [instance("Call the bank")]],
 		]);
-		const narrowed = filterTasks(tasks, query("milk"));
+		const narrowed = filterTasks(tasks, query("milk"), TODAY);
 		expect([...narrowed.keys()]).toEqual(["2026-01-05"]);
 		expect(narrowed.get("2026-01-05")?.map((entry) => entry.task.text)).toEqual(["Buy milk"]);
 	});

@@ -123,9 +123,19 @@ export function readSources(rawSources: unknown, calendarFolder: unknown, extraF
  * Every `.ics` file the sources cover right now, in source order: a file source
  * contributes itself (while it still exists), a folder source its own `.ics`
  * files by path. A path covered twice appears once, at its first position.
+ *
+ * `exclude` is what is never one of them. Since 0.6.17 that is Lam's OWN calendar
+ * file: the user may put it inside a source folder, and it must still be Lam's to
+ * write rather than a read-only calendar — one that would otherwise be read twice
+ * and offered as somebody else's file.
  */
-export function calendarPaths(sources: readonly string[], vaultPaths: readonly string[]): string[] {
+export function calendarPaths(
+	sources: readonly string[],
+	vaultPaths: readonly string[],
+	exclude: readonly string[] = [],
+): string[] {
 	const present = new Set(vaultPaths);
+	const skip = new Set(exclude);
 	const seen = new Set<string>();
 	const out: string[] = [];
 	for (const source of sources) {
@@ -135,7 +145,7 @@ export function calendarPaths(sources: readonly string[], vaultPaths: readonly s
 				: []
 			: listIcsFiles(vaultPaths, source);
 		for (const path of files) {
-			if (seen.has(path)) continue;
+			if (seen.has(path) || skip.has(path)) continue;
 			seen.add(path);
 			out.push(path);
 		}
@@ -146,14 +156,17 @@ export function calendarPaths(sources: readonly string[], vaultPaths: readonly s
 /**
  * The calendars on disk right now, each with the settings already stored for it,
  * in source order. A file seen for the first time gets the next palette colour
- * and starts shown; the key order of `stored` never decides anything.
+ * and starts shown; the key order of `stored` never decides anything. `exclude`
+ * is passed straight to `calendarPaths` — Lam's own calendar file, when it lives
+ * inside a source folder.
  */
 export function calendarEntries(
 	vaultPaths: readonly string[],
 	sources: readonly string[],
 	stored: Record<string, CalendarSettings>,
+	exclude: readonly string[] = [],
 ): CalendarEntry[] {
-	return calendarPaths(sources, vaultPaths).map((path, index) => {
+	return calendarPaths(sources, vaultPaths, exclude).map((path, index) => {
 		const known = stored[path];
 		return {
 			path,
@@ -200,7 +213,18 @@ export function reconcileCalendarSettings(
 	alsoKeep: Record<string, CalendarSettings> = {},
 ): Record<string, CalendarSettings> | null {
 	const next: Record<string, CalendarSettings> = { ...alsoKeep };
-	for (const entry of entries) next[entry.path] = { color: entry.color, show: entry.show };
+	for (const entry of entries) {
+		// Colour and show are this function's to decide; every OTHER flag a row
+		// carries is the user's, and is carried over rather than flattened away —
+		// "Events are deadlines" (0.6.17) is one of those, and a poll that rebuilt
+		// the entry without it would switch it off behind the user's back.
+		const known = stored[entry.path];
+		next[entry.path] = {
+			color: entry.color,
+			show: entry.show,
+			...(known?.deadline === true ? { deadline: true } : {}),
+		};
+	}
 
 	const before = Object.keys(stored);
 	if (before.length === Object.keys(next).length) {
@@ -208,7 +232,14 @@ export function reconcileCalendarSettings(
 		for (const path of before) {
 			const a = stored[path];
 			const b = next[path];
-			if (!a || !b || a.color !== b.color || a.show !== b.show || a.name !== b.name) {
+			if (
+				!a ||
+				!b ||
+				a.color !== b.color ||
+				a.show !== b.show ||
+				a.name !== b.name ||
+				(a.deadline === true) !== (b.deadline === true)
+			) {
 				same = false;
 				break;
 			}

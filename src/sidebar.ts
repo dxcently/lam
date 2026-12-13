@@ -132,11 +132,11 @@ export class LamSidebarView extends LamViewBase {
 		const events = filterEvents(
 			this.host.getEventIndex(this.visibleRange()),
 			this.search.query,
-			(event) => this.host.isEventDone(event),
+			(event) => this.host.eventState(event),
 		);
 		const tasks = listTasks(
 			this.host,
-			filterTasks(this.host.getTaskIndex(), this.search.query),
+			filterTasks(this.host.getTaskIndex(), this.search.query, todayYmd()),
 			filter,
 		);
 		// The mini-month keeps every event, done ones included (a grid is not a list);

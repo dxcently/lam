@@ -102,6 +102,23 @@ describe("the calendar sources", () => {
 		expect(calendarPaths([FOLDER, at("Personal.ics")], PATHS)).toHaveLength(3);
 	});
 
+	it("never counts Lam's own calendar file, even inside a source folder (0.6.17)", () => {
+		const own = at("Lam.ics");
+		const withOwn = [...PATHS, own];
+		expect(calendarPaths([FOLDER], withOwn, [own])).toEqual([at("Birthdays.ics"), at("Personal.ics"), at("Work.ICS")]);
+		// A file source naming it is excluded the same way.
+		expect(calendarPaths([own, own], withOwn, [own])).toEqual([]);
+		// …and its row is not built either, so settings and the filter menu never
+		// offer it as somebody's read-only calendar.
+		expect(calendarEntries(withOwn, [FOLDER], {}, [own]).map((entry) => entry.path)).toEqual([
+			at("Birthdays.ics"),
+			at("Personal.ics"),
+			at("Work.ICS"),
+		]);
+		// Without the exclusion it IS just another file — the rule is the path.
+		expect(calendarPaths([FOLDER], withOwn)).toContain(own);
+	});
+
 	it("ignores a subfolder's file when the folder itself is a source", () => {
 		expect(calendarPaths([FOLDER], PATHS)).not.toContain(at("archive/Old.ics"));
 	});

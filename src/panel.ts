@@ -88,7 +88,7 @@ import { paletteColor } from "./icsFiles";
 import { MARK_SLOTS, SMALL_MARK_SLOTS } from "./marks";
 import { EventIndex, daySlice, eventTimeRange, layoutDay, type PlacedSegment } from "./model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "./openFile";
-import { ownFolderFrom, parseOwnEvent } from "./own";
+import { OWN_CALENDAR_NAME, ownFilePath } from "./own";
 import { filterEvents, filterTasks } from "./search";
 import { OWN_KEY, TASKS_KEY, tasksColor } from "./sources";
 import { isDone } from "./tasks";
@@ -353,19 +353,26 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	/**
-	 * Show what one `.ics` file means: a calendar file — or any other `.ics` in the
-	 * vault — as a TEMPORARY filter over this panel, and an own-calendar event file
-	 * as its day and details modal. Nothing here writes a setting.
+	 * Show what one `.ics` file means: Lam's OWN calendar file — or a calendar
+	 * file, or any other `.ics` in the vault — as a TEMPORARY filter over this
+	 * panel. Nothing here writes a setting.
+	 *
+	 * Opening the own file filters the panel to `Lam` (its `own` key), which is the
+	 * same filter the filter menu's `Lam` row writes — the file is one calendar now
+	 * (0.6.17), not one event, so there is no single day or single modal to land on.
 	 */
 	async openIcsFile(path: string): Promise<void> {
 		const target = resolveIcsTarget(
 			path,
 			this.host.settings.sources,
-			ownFolderFrom(this.host.settings.sources, this.host.settings.ownCalendarFolder),
+			ownFilePath(this.host.settings.ownCalendarFile),
 		);
 		if (target.kind === "none") return;
-		if (target.kind === "event") {
-			await this.openOwnEvent(target.path);
+		if (target.kind === "own") {
+			this.session = null;
+			this.filter = { key: OWN_KEY, name: OWN_CALENDAR_NAME };
+			this.filterCache = null;
+			this.redraw();
 			return;
 		}
 
@@ -381,41 +388,6 @@ export class LamPanelView extends LamViewBase {
 		this.filter = { key: target.path, name: target.name };
 		this.filterCache = null;
 		this.redraw();
-	}
-
-	/** One own-calendar event file: its day, and its details modal. No filter. */
-	private async openOwnEvent(path: string): Promise<void> {
-		this.filter = null;
-		this.session = null;
-		this.filterCache = null;
-
-		const source = await this.readText(path);
-		const draft = source === null ? null : parseOwnEvent(source);
-		const day = draft ? draft.start.slice(0, 10) : "";
-		if (draft && isValidYmd(day)) {
-			// Day view is the simpler of the two: one day on screen, which IS the focus.
-			this.mode = "day";
-			this.focus = day;
-		}
-		this.redraw();
-		if (!draft || !isValidYmd(day)) return;
-
-		// The event is in the plugin's index — one refresh covers the case of a file
-		// the scan has not reached yet. Anything else (a hand-written file that is
-		// not really an own event) still opens its day, just without a modal. The
-		// index is asked for directly, not through `eventIndex()`, so an active
-		// header search cannot hide the very event the file was opened for.
-		const found = (): CalendarEvent | undefined =>
-			this.host
-				.getEventIndex({ from: day, to: day })
-				.on(day)
-				.find((candidate) => candidate.uid === draft.uid);
-		let event = found();
-		if (!event) {
-			await this.host.refreshCalendars();
-			event = found();
-		}
-		if (event) showEventModal(this.host, event);
 	}
 
 	/** The calendar's colour as it is already configured, else a default. */
@@ -699,7 +671,7 @@ export class LamPanelView extends LamViewBase {
 				this.filterCache = { base, key: filter.key, index };
 			}
 		}
-		return filterEvents(index, this.search.query, (event) => this.host.isEventDone(event));
+		return filterEvents(index, this.search.query, (event) => this.host.eventState(event));
 	}
 
 	/**
@@ -711,7 +683,7 @@ export class LamPanelView extends LamViewBase {
 	 */
 	private taskIndex(): Map<string, TaskInstance[]> {
 		if (this.filter && this.filter.key !== TASKS_KEY) return EMPTY_TASKS;
-		return filterTasks(this.host.getTaskIndex(), this.search.query);
+		return filterTasks(this.host.getTaskIndex(), this.search.query, todayYmd());
 	}
 
 	/** True when `event` belongs to the calendar a temporary filter names. */

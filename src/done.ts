@@ -24,6 +24,14 @@
  * drops anything whose occurrence is more than 400 days old, on load, so the map
  * cannot grow for a decade.
  *
+ * TRI-STATE since 0.6.17: an occurrence can be marked done, marked NOT done, or
+ * left alone. The third case exists because a PASSED event is drawn crossed out
+ * automatically (`passed.ts`) — so the user needs a way to say "not this one"
+ * that survives the next render, and a stored `NOT_DONE` is exactly that. The
+ * value is the only thing that changed shape: `done` still holds the ISO
+ * timestamp of the tap, `not` is the reserved marker, and a key with any other
+ * value reads as done so an older data.json keeps working.
+ *
  * Pure: no DOM, no Obsidian, no vault — so the key, the toggle, the prune and the
  * show-done filter are directly testable (`done.test.ts`).
  */
@@ -55,7 +63,19 @@ export const DONE_KEY_SEP = "\u0000";
 export const DONE_KEEP_DAYS = 400;
 
 /**
- * The key one occurrence's mark is stored under: its UID and its start, so a
+ * What one occurrence's stored mark says: it was marked done, or marked NOT done
+ * (0.6.17 — the user un-crossed it, and it stays un-crossed).
+ */
+export type DoneMark = "done" | "not";
+
+/**
+ * The value a "not done" mark is stored under. A tap that marks an occurrence
+ * done stores its ISO timestamp instead, so any other string can be read as
+ * "done" without a version field — and `not` can never be mistaken for one.
+ */
+export const NOT_DONE = "not";
+
+/** The key one occurrence's mark is stored under: its UID and its start, so a
  * repeating event marks the copy it was tapped on and no other — and an all-day
  * occurrence keys on the date, a timed one on the local date-time.
  */
@@ -63,21 +83,36 @@ export function eventDoneKey(occurrence: DoneOccurrence): string {
 	return `${occurrence.uid}${DONE_KEY_SEP}${occurrence.start}`;
 }
 
-/** True when this occurrence is marked done. */
+/** The mark on this occurrence: `done`, `not`, or `null` when it carries none. */
+export function eventDoneMark(done: DoneEvents, occurrence: DoneOccurrence): DoneMark | null {
+	const value = done[eventDoneKey(occurrence)];
+	if (typeof value !== "string") return null;
+	return value === NOT_DONE ? "not" : "done";
+}
+
+/** True when this occurrence is explicitly marked done. */
 export function isEventDone(done: DoneEvents, occurrence: DoneOccurrence): boolean {
-	return typeof done[eventDoneKey(occurrence)] === "string";
+	return eventDoneMark(done, occurrence) === "done";
 }
 
 /**
- * The map with this occurrence's mark set (to `at`, an ISO timestamp) or — when it
- * already has one — removed. Returns a NEW map: the caller swaps its `doneEvents`
- * for it, so nothing is mutated behind the settings object's back.
+ * The map with this occurrence's mark set to the OPPOSITE of what the row shows
+ * right now (0.6.17): tapping a row that reads done stores `not`, and tapping one
+ * that reads open stores `at` — the ISO timestamp of the tap. `shownDone` is
+ * passed in rather than read from the map because a row can read done without a
+ * mark at all: a PASSED event is crossed out automatically (`passed.ts`), and it
+ * is the shown state, not the stored one, that a tap has to contradict. Returns a
+ * NEW map: the caller swaps its `doneEvents` for it, so nothing is mutated behind
+ * the settings object's back.
  */
-export function toggleDoneEvent(done: DoneEvents, occurrence: DoneOccurrence, at: string): DoneEvents {
-	const key = eventDoneKey(occurrence);
+export function toggleDoneEvent(
+	done: DoneEvents,
+	occurrence: DoneOccurrence,
+	at: string,
+	shownDone: boolean,
+): DoneEvents {
 	const next: DoneEvents = { ...done };
-	if (typeof next[key] === "string") delete next[key];
-	else next[key] = at;
+	next[eventDoneKey(occurrence)] = shownDone ? NOT_DONE : at;
 	return next;
 }
 

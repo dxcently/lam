@@ -26,6 +26,15 @@ export interface CalendarSettings {
 	 * leaves it unset — those are read-only, always.
 	 */
 	writable?: boolean;
+	/**
+	 * "Events are deadlines" (0.6.17), off by default and offered for vault `.ics`
+	 * files and server calendars — never for `Lam` (the calendar Lam writes) or
+	 * `Tasks`. On, every event of that calendar is a DEADLINE: one that has passed
+	 * and is not marked done reads as OVERDUE (a red `N d. late` label, a
+	 * full-opacity mark in the grids) instead of being crossed out. A Canvas
+	 * assignment entry is a deadline whether this is on or not — see `passed.ts`.
+	 */
+	deadline?: boolean;
 }
 
 /**
@@ -98,10 +107,24 @@ export interface LamData {
 	 */
 	sources: string[];
 	/**
-	 * Vault folder Lam writes its OWN events into; empty means
-	 * `<first source folder>/lam`. One file per event, named after its UID.
+	 * Vault path of Lam's OWN calendar file (0.6.17) — the ONE `.ics` file it writes
+	 * every event into, a normal `VCALENDAR` of `VEVENT`s. Empty (the default) means
+	 * `Lam.ics` in the vault root; the file is created when the first event is
+	 * saved, and any vault path ending in `.ics` will do. See `own.ts`.
+	 */
+	ownCalendarFile: string;
+	/**
+	 * The PRE-0.6.17 own-calendar FOLDER, one `.ics` file per event. Nothing writes
+	 * here any more: it is kept only until the migration has folded its files into
+	 * `ownCalendarFile` (see `ownMigrated`), and cleared then.
 	 */
 	ownCalendarFolder: string;
+	/**
+	 * True once the 0.6.17 migration has run — the old per-event folder was found,
+	 * merged into the one own file, and its files moved to the trash. Until then the
+	 * migration is retried on every load, so a failure part-way loses nothing.
+	 */
+	ownMigrated: boolean;
 	/**
 	 * Per-calendar settings for every calendar Lam lists — vault paths for `.ics`
 	 * files, `caldav:<server id>:<collection path>` for server calendars, the one
