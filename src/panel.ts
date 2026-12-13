@@ -764,8 +764,8 @@ export class LamPanelView extends LamViewBase {
 		const wrap = el(box, "div", weekColumn ? "lam-month lam-has-weeks" : "lam-month");
 		const weekdays = el(wrap, "div", "lam-weekday-row");
 		// With week numbers on, the leading column gets a one-letter heading so the
-		// numbers under it are read as weeks — and no week number in the Year grid,
-		// which is far too dense for a ninth column (0.6.14).
+		// numbers under it are read as weeks. The Year grid takes no column at all:
+		// twelve mini-months are far too dense for one (0.6.14).
 		if (weekColumn) el(weekdays, "div", "lam-weekday lam-week-head", "W");
 		for (const label of weekdayHeaders(weekStart)) {
 			el(weekdays, "div", "lam-weekday", label);

@@ -68,7 +68,7 @@ Google Calendar's secret address, `khal`, or a script of your own.
 
 ### 2. Settings → Lam
 
-Settings is four groups, each one card with a row per setting:
+Settings is five groups, each one card with a row per setting:
 
 - **Sources** — the vault folder, then one row per `.ics` file it holds (name,
   path, colour, show/hide), then the additional calendar files chosen from
@@ -80,6 +80,9 @@ Settings is four groups, each one card with a row per setting:
   [CalDAV servers](#caldav-servers-optional).
 - **Tasks** — how vault tasks are read and placed. Its show/hide and colour are
   the **Tasks** calendar's row above, beside `Lam`.
+- **Display** — how the calendar looks (0.6.14): the marker style, which day a
+  week starts on, and whether week numbers and day numbers are shown. Nothing
+  here changes what is read.
 
 | Setting | What it does |
 | --- | --- |
@@ -93,12 +96,15 @@ Settings is four groups, each one card with a row per setting:
 | Publish to / Calendar | Optional one-way mirror of the own calendar to one CalDAV collection. **None** (the default) means nothing is ever sent. |
 | Include tasks | On by default: the publish also mirrors the vault's dated open tasks, one all-day event each, into that same collection. See [Publishing](#publishing-optional-one-way). |
 | CalDAV servers | Optional; see [CalDAV servers](#caldav-servers-optional) |
-| Week starts on Monday | Off: weeks start on Sunday |
 | Show done items | Off by default (0.6.13 renamed it — the stored key is still `showDone`): finished work is hidden **in the lists**. That is a task in one of Obsidian Tasks' `DONE` statuses, one of its `CANCELLED` ones, or a line carrying `✅`, and an event marked done from Lam. In-progress and waiting tasks always show, and the month dots and the Week/Day grid always keep a done event, faded, so the calendar has no holes. |
 | Overdue tasks on today | On by default: unfinished tasks from past days also appear on today, marked overdue |
 | Upcoming range (days) | **14** by default (1–90): how far ahead the sidebar's **Upcoming** list looks. It lists only the days in that range that hold something, so a longer range finds the first quiet week's item. |
 | Warning days | **3** by default (`0` turns it off). Tasks and days this close to today are highlighted, and a task due inside the window with no `⏳` scheduled date also appears under today as `In N d.`, counting as urgent in the High priority section. |
 | Excluded folders | Tasks in these folders are ignored. One row per folder — its path, with **×** to drop it — and a field under the list that takes an existing folder (typed with the same fuzzy dropdown, or **Browse**); it clears after adding. |
+| Marker style | **Dots** (the default) draws the marks under a day number as 5px round dots for events and 5px round rings for tasks — what 0.6.13 drew; **Squares** draws the same two as squares and square outlines. It covers Month, Year and the sidebar mini-month. A done mark is still faded and an out-of-month day still dimmed, either way. |
+| Week starts on | **Monday** (the default) … **Sunday**: the dropdown replaced the 0.6.13 *Week starts on Monday* toggle, and a stored `true` was migrated to Monday and a `false` to Sunday. Everything shaped like a week follows it — the weekday headers, the month grids (Month, Year, sidebar), the Week view's range and label, the start-of-week step, and the week numbers below. |
+| Show week numbers | Off by default. On: Month and the sidebar mini-month grow a narrow leading column holding each row's week number, the Week view's label ends with "· W50", and the first day heading of each week in a list says it too. The Year mini-months are left alone — another column of tiny numbers would be far too dense. See [Week and day numbers](#week-and-day-numbers-0614). |
+| Show day numbers | Off by default. On: the day headings in the lists and the Day view's own label append the day of the year, "· day 347", faint. The events and tasks under them are unchanged. |
 
 Every path setting above offers the same two ways to answer it — type it, with a
 fuzzy dropdown of the vault matched against the whole path, or press **Browse**
@@ -392,14 +398,15 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
   does not ship that icon) — jumps back to today.
 - A day shows at most three small marks under its number: a round coloured dot
   per event (in its calendar's colour) and a round ring per task, 5px each
-  (round again in 0.6.13; 0.6.10 had squared them). Nothing else is drawn — no
+  (round again in 0.6.13; 0.6.10 had squared them) — or the same two as SQUARES
+  with **Marker style** set to Squares (0.6.14). Nothing else is drawn — no
   fills, no `+N`. The day number is centred over those marks, so a single digit
   sits exactly above them, and a day of the previous or next month is faint
   enough to read as spill-over: `--text-faint` at 45% opacity, marks included.
-- Today is its day number in `--lam-today` — a darker shade of the theme's accent,
-  so it is never the colour of the selection or a heading — and bold. The selected
-  day is a 1px accent outline with a small theme corner (`--radius-s`), never a
-  tinted block.
+- With **Show week numbers** on, a narrow leading column carries each row's week
+  number (0.6.14) — faint, tabular, and not a target.
+- Today is its day number in `--text-accent`, bold. The selected day is a 1px
+  accent outline with a small theme corner (`--radius-s`), never a tinted block.
 - Tapping a day changes **only** the agenda and Upcoming list beneath the grid —
   it never opens or moves the full calendar. The selected day starts as today.
 - Below the grid: that day's **High priority** section (only when the day shown
@@ -420,7 +427,9 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
 - **Year** — all twelve months of the year in one view as small grids (4
   columns wide, 3 on a narrow pane), with a 5px round dot (or a task's ring) on
   every day that has something, under a day number centred in its cell (0.6.10),
-  and the same faint spill-over days each mini-month draws (0.6.13).
+  and the same faint spill-over days each mini-month draws (0.6.13). These
+  mini-months never take the week-number column of 0.6.14: another column of tiny
+  numbers would be far too dense.
   Tapping a day opens **Day** for it; tapping a month's name opens that month.
   `‹ ›` change the year.
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
@@ -429,8 +438,10 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
   down the pane — and a cell shows round dots for events and round rings for
-  tasks under the day number, which is centred so it sits exactly above them. The
-  grid and the selected day's agenda then scroll together under
+  tasks under the day number (or squares, per **Marker style**), which is centred
+  so it sits exactly above them. With **Show week numbers** on, a narrow leading
+  column carries each row's week number (0.6.14). The grid and the selected day's
+  agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by
   the on-screen keyboard (with the search field focused) scrolls instead of
   squeezing one row's day numbers onto the next row's line.
@@ -441,20 +452,21 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   enough), overlapping events side by side with a small gap between them, the
   all-day events and tasks in a strip on top, and a red line at the current time.
   Opening the mode scrolls to the current hour (or to 08:00 when today is not on
-  screen).
+  screen). The hour rows **zoom** (0.6.14) — see
+  [Zooming the time grid](#zooming-the-time-grid-0614).
 - **Week on a narrow pane** is a phone calendar's week: the whole week **fits the
   width** — a fixed ~40px hour gutter and seven equal day columns, nothing
   scrolling sideways. The three rows (day header, all-day strip, hours) share one
   column template, so each weekday label sits exactly over its column. A sticky
-  header shows the weekday and the day number (today's in `--lam-today` bold, the
-  focus day underlined in the accent), and under it a compact strip shows at most
-  three round dots (events, in their calendar's colour) and round rings (tasks)
-  per day.
+  header shows the weekday and the day number (today's in `--text-accent` bold,
+  the focus day underlined in the accent), and under it a compact strip shows at
+  most three round dots (events, in their calendar's colour) and round rings
+  (tasks) per day.
   Tapping a day header or its strip opens that **Day**. Timed events are colour
   blocks — a soft tint of the calendar's colour with a solid bar down the left
   and the title on one line; two overlapping events sit side by side and a
-  third becomes a small `+N`. Hour rows are ~44px and the red now line appears
-  only in today's column. **Day** view on a narrow pane is the same grid with one
+  third becomes a small `+N`. Hour rows are ~44px until you zoom them and the
+  red now line appears only in today's column. **Day** view on a narrow pane is the same grid with one
   column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped. Each item
   is one [list row](#list-rows-068-tightened-in-069-and-0611), and each day heading after
@@ -479,10 +491,11 @@ are all transparent, because they are plain elements rather than `<button>`s (a
 theme's button skin cannot leak onto a calendar cell). What separates things is a
 hairline: the full panel's grids use single `--background-modifier-border`
 lines, the sidebar's mini-month one line under each week. Text uses
-`--text-normal` / `--text-muted` / `--text-faint`, today is the bold day number in
-`--lam-today` (0.6.13 — a darker shade of the theme's accent, `color-mix(… 68%,
-black)`, 58% in a light theme, so today is never the colour the selection and the
-day headings use), the focus day is a 1px accent underline in Week/Day and a 1px
+`--text-normal` / `--text-muted` / `--text-faint`, today is its day number in
+`--text-accent`, bold, and the word "**Today**" beside today's day heading is the
+darker `--lam-today` (narrowed in 0.6.14 to that one word; it is
+`color-mix(… 68%, black)` of the accent, 58% in a light theme), the focus day is
+a 1px accent underline in Week/Day and a 1px
 `--interactive-accent` box with a small corner in Month, and the active view is
 accent text over an accent underline. List rows have no colour bar and no dot of
 their own (0.6.10) — the source name carries the calendar — and answer a hover
@@ -492,13 +505,73 @@ draws is square (0.6.10) — event blocks, all-day chips, the filter chip — an
 since 0.6.13 the day marks are round dots and rings again, the selected day
 takes a `--radius-s` corner, and inputs, buttons, menus and modals keep
 Obsidian's own radius. The only literal colours are the per-calendar colours you
-pick, the red "now" line, and the black `--lam-today` is mixed towards.
+pick, the red "now" line, and the black the "Today" word is mixed towards.
 
 On mobile the views clear Obsidian's floating toolbar at the bottom:
 `--mobile-toolbar-height` (96px when the theme exposes nothing) plus
 `env(safe-area-inset-bottom)`, applied to the pane, the sidebar and the
 Agenda / Week / Day views alike, so the toolbar never covers the last week, the
 last hour or the end of a list.
+
+### Zooming the time grid (0.6.14)
+
+The Week and Day grids zoom, and there is no button for it — the gesture is the
+control:
+
+| Gesture | Where |
+| --- | --- |
+| **Pinch** with two fingers | touch, any device |
+| **Ctrl/⌘ + wheel** | desktop (a trackpad pinch arrives as this) |
+
+Both change the height of an hour row between **24px and 120px** (44px until you
+zoom), and the time under the pinch's centre — or under the mouse pointer — stays
+where it is on screen, so zooming in on 14:00 leaves 14:00 under your fingers
+instead of scrolling away. One value is shared by **Week and Day, wide and
+narrow**: zoom Day on a phone, open Week, and the rows are the same height. It is
+saved in settings (debounced — one write per gesture, not one per frame), with no
+row of its own in Settings.
+
+What does **not** change:
+
+- a one-finger drag and a plain wheel still scroll, and an empty hour slot still
+  opens the new-event form on a single tap;
+- a two-finger gesture is never read as a tap: for half a second after a pinch,
+  taps inside the grid are swallowed, so a pinch that ends over an event block or
+  an empty slot opens nothing;
+- the blocks keep their proportions, because they are placed from the same hour
+  height the gutter uses — an all-day chip, an hour label and an event block on
+  the same line stay on the same line;
+- the text rules hold at every zoom: a block that cannot show a second line shows
+  its title alone, and the time range + location appear exactly when the block is
+  tall enough to show them whole (a 30-minute event is always one centred line).
+
+### Week and day numbers (0.6.14)
+
+Two settings, both **off** by default, add a little quiet reference text —
+everything else about a day is unchanged.
+
+**Show week numbers** — a narrow leading column in **Month** and in the sidebar
+mini-month, holding each row's week number (`--text-faint`, a step smaller,
+tabular figures). It is a label: nothing in the grid treats a tap on it as
+anything. The Week view's header label ends with "· W50", and a **day heading in
+a list** says it too — but only for the **first day of each week the list shows**,
+never on all seven. The **Year** mini-months take no column: another column of
+tiny numbers would be far too dense.
+
+The numbering follows **Week starts on**:
+
+- weeks that start on **Monday** use **ISO-8601** — week 1 is the week holding
+  the year's first Thursday, so a week at either end of the year belongs to the
+  year its Thursday is in (Friday 1 January 2027 is still week 53 of 2026);
+- any **other** start day uses the plain scheme: week 1 is the week containing
+  **1 January**, and weeks begin on the chosen day, so a week that straddles New
+  Year belongs to the year whose 1 January it holds — every week gets exactly one
+  number.
+
+**Show day numbers** — the day of the year (1–366), appended to the same
+headings ("· day 347", faint) and to the **Day** view's own header label. It
+counts on UTC midnight, so a daylight-saving hour can never be counted twice or
+lost. Leap years have a 29 February and a 366th day.
 
 ### The calendar filter (0.6.4)
 
