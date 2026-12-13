@@ -13,10 +13,11 @@
  *  - a server calendar is keyed `caldav:<server id>:<collection path>`;
  *  - the own calendar is the single key `own`.
  *
- * That is why the header's calendar filter (`filterEntries`) can list all three
- * sources as one flat, settings-ordered list, and why ticking a row there writes
- * exactly the `show` flag a settings toggle writes — one source of truth, so the
- * menu and the settings page can never disagree.
+ * That is why the header's calendar filter (`filterSections`) can group all three
+ * sources — the vault files, `Lam`, and one section per server — in settings
+ * order, and why ticking a row there writes exactly the `show` flag a settings
+ * toggle writes — one source of truth, so the menu and the settings page can
+ * never disagree.
  *
  * Pure: no Obsidian, no network, nothing async — so the key format and the
  * cross-source de-duplication are directly testable.
@@ -129,12 +130,54 @@ export interface FilterEntry {
 	show: boolean;
 }
 
+/** The heading over the `.ics` files: the calendar folder plus the additional files. */
+export const VAULT_SECTION_TITLE = "Vault files";
+
+/** The heading over Lam's own calendar. */
+export const OWN_SECTION_TITLE = "Lam";
+
 /**
- * Every calendar the filter menu lists, in the SAME order the settings page
- * draws them: the `.ics` files in the calendar folder (file order), the
- * additional calendar files (the order they were chosen), Lam's own calendar,
- * then each CalDAV server's calendars (servers in the order they were added,
- * each server's calendars by name — `calendarRows` sorts them that way).
+ * One section of the filter list: a heading and the calendars under it. A
+ * section with no calendars is not built at all, so every section drawn is one
+ * that has something to show.
+ */
+export interface FilterSection {
+	/** What the heading says: `Vault files`, `Lam`, or a server's name. */
+	title: string;
+	/** The calendars under it, in the settings page's order. */
+	entries: FilterEntry[];
+}
+
+/**
+ * The heading one CalDAV server's section carries: its name, or — when the name
+ * is empty — the host it points at (`radicale.example.com`), which is the only
+ * thing left that identifies it. A URL that will not parse falls back to the URL
+ * as typed, then to the server id, so the heading is never blank.
+ */
+export function serverSectionTitle(server: CalDavServer): string {
+	const name = server.name.trim();
+	if (name) return name;
+	const url = server.url.trim();
+	if (url) {
+		try {
+			const host = new URL(url).host;
+			if (host) return host;
+		} catch {
+			// Not a URL yet (still being typed): the raw text is the best heading.
+		}
+		return url;
+	}
+	return server.id;
+}
+
+/**
+ * The calendars the filter menu lists, grouped by where they come from and in
+ * the SAME order the settings page draws them: one `Vault files` section (the
+ * `.ics` files in the calendar folder in file order, then the additional
+ * calendar files in the order they were chosen), then `Lam` with the own
+ * calendar, then one section per CalDAV server (servers in the order they were
+ * added, each server's calendars by name — `calendarRows` sorts them that way),
+ * headed by the server's name or its host.
  *
  * Only the server calendars Lam already has a `calendars` entry for are listed:
  * a collection becomes one by being ticked in settings, and the filter menu is
@@ -142,7 +185,7 @@ export interface FilterEntry {
  * is a projection of the same `stored` record the settings toggles edit, which
  * is what keeps the two agreeing.
  */
-export function filterEntries(input: {
+export function filterSections(input: {
 	/** The calendar folder, holding the vault's own `.ics` files. */
 	calendarFolder: string;
 	/** Additional `.ics` files, in the order they were chosen. */
@@ -153,26 +196,38 @@ export function filterEntries(input: {
 	stored: Record<string, CalendarSettings>;
 	/** The configured servers, in the order they were added. */
 	servers: readonly CalDavServer[];
-}): FilterEntry[] {
+}): FilterSection[] {
 	const folderEntries = calendarEntries(input.vaultPaths, input.calendarFolder, input.stored);
 	const extraEntriesList = extraEntries(input.extraFiles, input.stored, folderEntries.length);
-	const out: FilterEntry[] = [];
 
+	// The vault files are one section: the folder's files first, then the
+	// additional ones, exactly as the Sources card draws them.
+	const vaultEntries: FilterEntry[] = [];
 	for (const entry of folderEntries) {
-		out.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
+		vaultEntries.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
 	}
 	for (const entry of extraEntriesList) {
-		out.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
+		vaultEntries.push({ key: entry.path, name: entry.name, color: entry.color, show: entry.show });
+	}
+
+	const sections: FilterSection[] = [];
+	if (vaultEntries.length > 0) {
+		sections.push({ title: VAULT_SECTION_TITLE, entries: vaultEntries });
 	}
 
 	// The own calendar is always listed: it is the one Lam writes, and settings
 	// offers it before it has a single event in it.
 	const own = input.stored[OWN_KEY];
-	out.push({
-		key: OWN_KEY,
-		name: OWN_CALENDAR_NAME,
-		color: own?.color || paletteColor(folderEntries.length + extraEntriesList.length),
-		show: own?.show !== false,
+	sections.push({
+		title: OWN_SECTION_TITLE,
+		entries: [
+			{
+				key: OWN_KEY,
+				name: OWN_CALENDAR_NAME,
+				color: own?.color || paletteColor(folderEntries.length + extraEntriesList.length),
+				show: own?.show !== false,
+			},
+		],
 	});
 
 	for (const server of input.servers) {
@@ -188,10 +243,13 @@ export function filterEntries(input: {
 			});
 		}
 		rows.sort((a, b) => a.name.localeCompare(b.name));
-		out.push(...rows);
+		// A server with no calendar ticked yet has nothing to draw, and an empty
+		// heading is worse than no heading at all.
+		if (rows.length === 0) continue;
+		sections.push({ title: serverSectionTitle(server), entries: rows });
 	}
 
-	return out;
+	return sections;
 }
 
 /**

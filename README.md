@@ -426,7 +426,8 @@ last hour or the end of a list.
 
 Both headers carry a **filter** icon next to the reload button. It opens one
 menu — a popover on desktop, a sheet on mobile — listing **every** calendar Lam
-reads, in the same order Settings draws them: the calendar folder's `.ics` files,
+reads, grouped by source (see [grouped by source](#the-filter-grouped-by-source-066))
+and in the same order Settings draws them: the calendar folder's `.ics` files and
 the additional calendar files, the own **Lam** calendar, then each server's
 calendars. Each row has its calendar's colour as a `●` and a tick for its saved
 show/hide flag; tapping one flips that flag (the very same one the settings
@@ -439,6 +440,21 @@ coloured, so a filter that is on is visible without opening anything. The
 temporary one-calendar filter from [opening an `.ics`
 file](#opening-an-ics-file-061) still wins while it is on: the menu's first line
 then reads `Showing only: <name>` with a **Clear** action.
+
+### The filter grouped by source (0.6.6)
+
+Since **0.6.6** the filter menu is no longer one flat list: it is grouped by
+where each calendar comes from, with a heading over each section, in this order
+— **Vault files** (the calendar folder's `.ics` files, then *Additional calendar
+files*), **Lam** (the own calendar), then one section per CalDAV server, headed
+by the server's name (its host when the name is empty). Headings are plain label
+rows in Obsidian's own style, a section with no calendars is left out entirely,
+and sections are separated by separators. Everything else is unchanged: the same
+checkable rows and colours, the same single saved show/hide state, the accent
+active state on the button, and the `Showing only: <name>` line when a single
+`.ics` file is open. Settings → Sources already drew the calendars in this same
+grouping and order (Sources holds the vault files, *Own calendar* holds Lam, each
+server a card of its own), so it needed no change.
 
 ### Search and go to date (0.6.5)
 
