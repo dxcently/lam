@@ -2310,6 +2310,33 @@ body:not(.is-phone) .lam-modal-buttons {
 	background: none;
 }
 
+/* ---------------- settings: the deadline line, and the control columns ---------------- */
+
+/* Under a heading: one muted sentence, with no row of its own. */
+.lam-settings-note {
+	padding: 0 0 var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+}
+
+/* The three columns a calendar row's controls sit in, named once above them:
+   right-aligned, with the same gap the rows keep between their controls. */
+.lam-settings-cols {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+	padding: 0 0 var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.lam-settings-cols span {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
 /* ---------------- settings: the read-only tag ---------------- */
 
 .lam-readonly-tag {
