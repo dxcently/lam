@@ -193,8 +193,8 @@ subfolder is Lam's own.
 - The form is **Calendar** (the own calendar, or a writable server calendar),
   **Title** (required), **All day**, **Start** and **End** (the end follows the
   start until you set it yourself), **Location**, **Notes** (written as the
-  event's `DESCRIPTION`) and **Linked notes**. The last calendar you created an
-  event on is remembered and preselected.
+  event's `DESCRIPTION`) and **Linked notes**. A new event starts on Lam's
+  own calendar; pick another calendar in the form to put it there instead.
 - Tapping an own event gives **Edit** and **Delete** (Delete asks for
   confirmation) in its details. A read-only event keeps the plain *Read-only*
   line.

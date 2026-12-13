@@ -57,7 +57,6 @@ export const DEFAULT_SETTINGS: LamData = {
 	publishServer: "",
 	publishPath: "",
 	published: {},
-	lastEventCalendar: "",
 	weekStartsMonday: true,
 	showDone: false,
 	overdueOnToday: true,

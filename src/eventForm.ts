@@ -51,10 +51,6 @@ export interface OwnCalendarHost {
 	app: App;
 	/** The own calendar first, then every server calendar Lam may write. */
 	eventCalendars(): CalendarChoice[];
-	/** The calendar the last event was created on, so the form starts there. */
-	lastCalendarKey(): string;
-	/** Remember the calendar an event was created on. */
-	rememberCalendar(key: string): Promise<void>;
 	/**
 	 * Write one draft to the vault: a new file named after the UID, or
 	 * `existing` rewritten in place with its unknown properties kept.
@@ -132,7 +128,7 @@ export class EventFormModal extends Modal {
 		this.draft = { ...draft, notes: [...draft.notes] };
 		this.target = target;
 		this.choices = host.eventCalendars();
-		this.calendarKey = resolveCalendar(this.choices, target, selectedKey || host.lastCalendarKey());
+		this.calendarKey = resolveCalendar(this.choices, target, selectedKey);
 	}
 
 	onOpen(): void {
@@ -416,7 +412,6 @@ export class EventFormModal extends Modal {
 		const draft = { ...this.draft, notes: [...this.draft.notes] };
 		try {
 			if (this.target === null) {
-				await this.host.rememberCalendar(this.calendarKey);
 				if (this.calendarKey === OWN_KEY) {
 					await this.host.saveOwnEvent(draft, null);
 				} else if ((await this.host.saveServerEvent(draft, this.calendarKey, null)) === "failed") {
@@ -436,8 +431,8 @@ export class EventFormModal extends Modal {
 
 /**
  * The calendar the form starts on: the target's own when editing, else the one
- * asked for (the last event's, usually), else the own calendar. A remembered key
- * whose server is gone falls back to the own calendar rather than to nothing.
+ * the caller asked for, else the own calendar — so a new event lands in Lam's
+ * calendar unless another one is picked for it.
  */
 function resolveCalendar(
 	choices: readonly CalendarChoice[],

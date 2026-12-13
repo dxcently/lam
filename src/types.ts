@@ -108,11 +108,6 @@ export interface LamData {
 	 * ever allowed to delete from — anything else in the collection is not ours.
 	 */
 	published: Record<string, string>;
-	/**
-	 * The calendar the event form starts on — the last one an event was created
-	 * on, `own` (the vault) or a `caldav:` key. Empty means the own calendar.
-	 */
-	lastEventCalendar: string;
 	weekStartsMonday: boolean;
 	showDone: boolean;
 	overdueOnToday: boolean;

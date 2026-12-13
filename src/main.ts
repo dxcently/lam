@@ -398,8 +398,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			publishServer: typeof stored.publishServer === "string" ? stored.publishServer.trim() : "",
 			publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
 			published: readPublished(stored.published),
-			lastEventCalendar:
-				typeof stored.lastEventCalendar === "string" ? stored.lastEventCalendar.trim() : "",
 			weekStartsMonday: stored.weekStartsMonday !== false,
 			showDone: stored.showDone === true,
 			overdueOnToday: stored.overdueOnToday !== false,
@@ -863,18 +861,6 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		}
 		server.sort((a, b) => a.name.localeCompare(b.name));
 		return [...choices, ...server];
-	}
-
-	/** The calendar the last event was created on; "" before the first one. */
-	lastCalendarKey(): string {
-		return this.settings.lastEventCalendar;
-	}
-
-	/** Remember the calendar an event was created on, so the next form starts there. */
-	async rememberCalendar(key: string): Promise<void> {
-		if (key === "" || key === this.settings.lastEventCalendar) return;
-		this.settings.lastEventCalendar = key;
-		await this.saveData(this.settings);
 	}
 
 	/** The `caldav:` key of the publish-target collection, or "" when unset. */
