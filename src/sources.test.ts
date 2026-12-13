@@ -30,7 +30,7 @@ function event(overrides: Partial<CalendarEvent>): CalendarEvent {
 		end: "2026-01-05T10:00",
 		location: "",
 		description: "",
-		calendarPath: "02 ◇ BALTHASAR/Calendar/Personal.ics",
+		calendarPath: "Calendars/Personal.ics",
 		calendarName: "Personal",
 		color: "#4f7cff",
 		source: "vault",
@@ -46,7 +46,7 @@ describe("calendar keys", () => {
 	it("keeps a vault path readable and prefixes a server calendar", () => {
 		expect(caldavKey("server-1", "/khoa/personal/")).toBe("caldav:server-1:/khoa/personal/");
 		expect(caldavKey("server-1", "khoa/personal/")).toBe("caldav:server-1:/khoa/personal/");
-		expect(isCalDavKey("02 ◇ BALTHASAR/Calendar/Personal.ics")).toBe(false);
+		expect(isCalDavKey("Calendars/Personal.ics")).toBe(false);
 		expect(isCalDavKey("caldav:server-1:/khoa/personal/")).toBe(true);
 	});
 
@@ -55,7 +55,7 @@ describe("calendar keys", () => {
 			serverId: "server-2",
 			path: "/khoa/work/",
 		});
-		expect(caldavKeyParts("02 ◇ BALTHASAR/Calendar/Personal.ics")).toBeNull();
+		expect(caldavKeyParts("Calendars/Personal.ics")).toBeNull();
 		expect(caldavKeyParts("caldav:noseparator")).toBeNull();
 	});
 

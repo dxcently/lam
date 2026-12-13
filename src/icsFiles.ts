@@ -2,9 +2,6 @@
 
 import type { CalendarSettings } from "./types";
 
-/** Where the exporter's files are looked for until the user says otherwise. */
-export const DEFAULT_CALENDAR_FOLDER = "02 ◇ BALTHASAR/Calendar";
-
 /** How often the mtimes are polled, in milliseconds. */
 export const CALENDAR_POLL_MS = 60_000;
 
@@ -72,15 +69,13 @@ function cleanSource(value: unknown): string | null {
 	return isSourceFile(trimmed) ? trimmed : normalizeFolder(trimmed);
 }
 
+/** The sources to read: what is stored, or the legacy folder plus files. Empty by default. */
 export function readSources(rawSources: unknown, calendarFolder: unknown, extraFiles: unknown): string[] {
+	const legacyFolder =
+		typeof calendarFolder === "string" && calendarFolder.trim() !== "" ? [calendarFolder] : [];
 	const listed: unknown[] = Array.isArray(rawSources)
 		? rawSources
-		: [
-				typeof calendarFolder === "string" && calendarFolder.trim() !== ""
-					? calendarFolder
-					: DEFAULT_CALENDAR_FOLDER,
-				...(Array.isArray(extraFiles) ? extraFiles : []),
-			];
+		: [...legacyFolder, ...(Array.isArray(extraFiles) ? extraFiles : [])];
 
 	const out: string[] = [];
 	for (const value of listed) {
@@ -88,7 +83,7 @@ export function readSources(rawSources: unknown, calendarFolder: unknown, extraF
 		if (source === null || out.includes(source)) continue;
 		out.push(source);
 	}
-	return out.length > 0 ? out : [DEFAULT_CALENDAR_FOLDER];
+	return out;
 }
 
 export function calendarPaths(

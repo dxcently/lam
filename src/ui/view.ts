@@ -1,10 +1,8 @@
 /** The two views' shared base: the view class, the list rows and ```lam``` blocks. */
 
 import {
-	Component,
 	getIconIds,
 	ItemView,
-	MarkdownRenderer,
 	Menu,
 	Modal,
 	Setting,
@@ -34,7 +32,7 @@ import {
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
-import { descriptionMarkdown } from "../description";
+import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import { MARK_SLOTS, MARKERS_SQUARES_CLASS, dayMarkPlan, markerColor, squareMarkers } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, type DaySlice } from "../model";
 import { eventDueRow, type EventState } from "../passed";
@@ -962,13 +960,37 @@ export function renderDayMarks(
 /* Event details (a Modal)                                             */
 /* ------------------------------------------------------------------ */
 
+/** Render a parsed description inline: text nodes, `createEl` and nothing else. */
+function renderInline(parent: HTMLElement, nodes: readonly InlineNode[], openNote: (note: string) => void): void {
+	for (const node of nodes) {
+		if (node.kind === "text") {
+			parent.appendText(node.text);
+		} else if (node.kind === "break") {
+			el(parent, "br");
+		} else if (node.kind === "code") {
+			el(parent, "code", "", node.text);
+		} else if (node.kind === "bold" || node.kind === "italic") {
+			renderInline(el(parent, node.kind === "bold" ? "strong" : "em"), node.children, openNote);
+		} else if (node.kind === "link") {
+			const link = el(parent, "a");
+			link.setAttribute("href", node.url);
+			link.setAttribute("target", "_blank");
+			link.setAttribute("rel", "noopener noreferrer");
+			renderInline(link, node.label, openNote);
+		} else {
+			const link = clickable(parent, "span", "lam-modal-link internal-link", () => openNote(node.target));
+			link.title = `Open ${node.target}`;
+			renderInline(link, node.label, openNote);
+		}
+	}
+}
+
 class EventModal extends Modal {
 	private readonly host: LamHost;
 	private readonly event: CalendarEvent;
 	private expanded = false;
 	/** The description block "Show more" un-clamps; null when there is none. */
 	private descEl: HTMLElement | null = null;
-	private markdown: Component | null = null;
 
 	constructor(host: LamHost, event: CalendarEvent) {
 		super(host.app);
@@ -980,8 +1002,6 @@ class EventModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("lam-modal");
 		lamModalShell(this);
-		this.markdown = new Component();
-		this.markdown.load();
 		this.setTitle(this.event.title);
 		this.renderTitleBar();
 		this.renderStatus();
@@ -1030,8 +1050,6 @@ class EventModal extends Modal {
 	}
 
 	onClose(): void {
-		this.markdown?.unload();
-		this.markdown = null;
 		this.contentEl.empty();
 	}
 
@@ -1061,39 +1079,28 @@ class EventModal extends Modal {
 	}
 
 	private renderDescription(parent: HTMLElement): void {
-		const text = descriptionMarkdown(this.event.description);
-		if (text === "") return;
+		const doc = descriptionDoc(this.event.description);
+		if (doc.blocks.length === 0) return;
 		const desc = el(parent, "div", "lam-modal-desc");
 		this.descEl = desc;
-		const component = this.markdown;
-		if (component === null) return;
-
-		desc.addEventListener(
-			"click",
-			(evt) => {
-				const target = evt.target;
-				const link = target instanceof HTMLElement ? target.closest("a.internal-link") : null;
-				if (link === null) return;
-				evt.preventDefault();
-				evt.stopPropagation();
-				const note = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
-				this.close();
-				void this.app.workspace.openLinkText(note, this.descriptionSourcePath(), false);
-			},
-			true,
-		);
-
-		void MarkdownRenderer.render(this.app, text, desc, this.descriptionSourcePath(), component).then(() => {
-			// Nothing remote survives, whatever way it got in.
-			const remote = desc.querySelectorAll("img, iframe, audio, video, .internal-embed, .external-embed");
-			for (const node of Array.from(remote)) node.remove();
-		});
+		for (const block of doc.blocks) this.renderBlock(desc, block);
 	}
 
-	/** What a relative link in the description resolves against: the event's note, or "". */
-	private descriptionSourcePath(): string {
-		return this.event.notes?.[0] ?? "";
+	/** A description is untrusted text, so it is built from text nodes only. */
+	private renderBlock(parent: HTMLElement, block: BlockNode): void {
+		if (block.kind === "paragraph") {
+			renderInline(el(parent, "p"), block.children, this.openDescriptionNote);
+			return;
+		}
+		const list = el(parent, block.ordered ? "ol" : "ul");
+		for (const item of block.items) renderInline(el(list, "li"), item, this.openDescriptionNote);
 	}
+
+	/** A `[[note]]` in a description opens it and closes the popup. */
+	private openDescriptionNote = (note: string): void => {
+		this.close();
+		void this.app.workspace.openLinkText(note, "", false);
+	};
 
 	private renderToggle(parent: HTMLElement): void {
 		const toggle = el(parent, "button", "lam-modal-toggle", "Show more");

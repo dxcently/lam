@@ -13,7 +13,6 @@ import {
 import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "../caldav";
 import {
 	calendarEntries,
-	DEFAULT_CALENDAR_FOLDER,
 	isSourceFile,
 	normalizeFolder,
 	PALETTE,
@@ -49,8 +48,8 @@ function readWeekStartValue(value: string): number {
 }
 
 export const DEFAULT_SETTINGS: LamData = {
-	/** One folder to begin with; "Calendar sources" takes any number of them. */
-	sources: [DEFAULT_CALENDAR_FOLDER],
+	/** No folder is read until the user adds one to "Calendar sources". */
+	sources: [],
 	ownCalendarFile: "",
 	ownCalendarFolder: "",
 	ownMigrated: false,

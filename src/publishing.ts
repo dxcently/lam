@@ -40,7 +40,14 @@ export function schedulePublish(plugin: LamPlugin): void {
 
 async function localPublishSet(plugin: LamPlugin): Promise<{ uid: string; hash: string; body: string }[]> {
 	const out: { uid: string; hash: string; body: string }[] = [];
-	const source = await ownSync.readOwnSource(plugin);
+	let source = "";
+	try {
+		source = await ownSync.readOwnSource(plugin);
+	} catch (error) {
+		// An unreadable own file publishes nothing, and is left alone.
+		console.error("Lam: the own calendar could not be read for publishing", error);
+		return out;
+	}
 	if (source !== "") {
 		for (const entry of parseOwnCalendar(source).entries) {
 			// An event Lam cannot read is not one Lam publishes: a half-understood

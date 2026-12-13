@@ -14,7 +14,6 @@ import {
 	newUid,
 	parseOwnEvent,
 	renameNoteInIcs,
-	renameNoteInOwnCalendar,
 	updateEventInCalendar,
 	type OwnEventDraft,
 } from "./own";
@@ -178,18 +177,8 @@ async function markReadOnly(plugin: LamPlugin, key: string): Promise<void> {
 }
 
 export async function updateLinkedNotes(plugin: LamPlugin, oldPath: string, newPath: string): Promise<void> {
-	let changed = false;
 	// The own calendar is ONE file, so one rewrite covers every event in it.
-	const source = await ownSync.readOwnSource(plugin);
-	const next = source === "" ? null : renameNoteInOwnCalendar(source, oldPath, newPath, ownSync.vaultName(plugin));
-	if (next !== null) {
-		try {
-			await ownSync.writeOwnBody(plugin, next);
-			changed = true;
-		} catch (error) {
-			console.error("Lam: could not follow a moved note", error);
-		}
-	}
+	const changed = await ownSync.renameOwnNote(plugin, oldPath, newPath);
 	if (changed) {
 		await plugin.syncCalendars(true);
 		plugin.schedulePublish();

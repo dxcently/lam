@@ -420,6 +420,14 @@ function isLamRoot(root: ICAL.Component): boolean {
 	return prodid.toUpperCase() === OWN_PRODID.toUpperCase();
 }
 
+/** The own file exists but cannot be read as a calendar: Lam must not write over it. */
+export class OwnFileUnreadable extends Error {
+	constructor(reason: string) {
+		super(reason);
+		this.name = "OwnFileUnreadable";
+	}
+}
+
 /** Parse a body once; `null` when it is not iCalendar. */
 function parseRoot(source: string): ICAL.Component | null {
 	if (source.trim() === "") return null;
@@ -428,6 +436,26 @@ function parseRoot(source: string): ICAL.Component | null {
 	} catch {
 		return null;
 	}
+}
+
+/** The root an own-file body is edited in: an empty body is a new calendar. */
+function rootToEdit(source: string): ICAL.Component {
+	if (source.trim() === "") return newCalendar();
+	const root = parseRoot(source);
+	if (root === null) throw new OwnFileUnreadable("it is not an iCalendar file");
+	return root;
+}
+
+/** The chain every own-file read-modify-write joins, so two writes cannot interleave. */
+let ownWriteChain: Promise<unknown> = Promise.resolve();
+
+export function queueOwnWrite<T>(work: () => Promise<T>): Promise<T> {
+	const next = ownWriteChain.then(work, work);
+	ownWriteChain = next.then(
+		() => undefined,
+		() => undefined,
+	);
+	return next;
 }
 
 export function parseOwnCalendar(source: string): OwnCalendar {
@@ -441,6 +469,13 @@ export function parseOwnCalendar(source: string): OwnCalendar {
 		modified: modifiedOf(component),
 	}));
 	return { root, entries, lam: isLamRoot(root) };
+}
+
+/** One own event's draft, found by UID in the one own file (never by a path). */
+export function ownDraftFor(source: string, uid: string): OwnEventDraft | null {
+	if (source.trim() === "") return null;
+	const entry = parseOwnCalendar(source).entries.find((candidate) => candidate.uid === uid);
+	return entry?.draft ?? null;
 }
 
 /** True when a body is a calendar Lam wrote (`PRODID:-//lam//EN`). */
@@ -476,7 +511,7 @@ function eventsWithUid(root: ICAL.Component, uid: string): ICAL.Component[] {
 }
 
 export function upsertOwnEvent(source: string, draft: OwnEventDraft, vaultName: string): string {
-	const root = parseRoot(source) ?? newCalendar();
+	const root = rootToEdit(source);
 	if (!root.getFirstPropertyValue("prodid")) root.updatePropertyWithValue("prodid", OWN_PRODID);
 	if (!root.getFirstPropertyValue("version")) root.updatePropertyWithValue("version", "2.0");
 
@@ -492,8 +527,7 @@ export function upsertOwnEvent(source: string, draft: OwnEventDraft, vaultName: 
 }
 
 export function removeOwnEvent(source: string, uid: string): string | null {
-	const root = parseRoot(source);
-	if (!root) return null;
+	const root = rootToEdit(source);
 	const events = eventsWithUid(root, uid);
 	if (events.length === 0) return null;
 	for (const component of events) root.removeSubcomponent(component);
@@ -506,8 +540,7 @@ export function renameNoteInOwnCalendar(
 	newPath: string,
 	vaultName: string,
 ): string | null {
-	const root = parseRoot(source);
-	if (!root) return null;
+	const root = rootToEdit(source);
 	let changed = false;
 	for (const component of root.getAllSubcomponents("vevent") ?? []) {
 		if (renameNotesInComponent(component, oldPath, newPath, vaultName)) changed = true;
@@ -561,7 +594,7 @@ interface OwnMerge {
 }
 
 export function mergeOwnCalendars(base: string, incoming: readonly string[]): OwnMerge {
-	const root = parseRoot(base) ?? newCalendar();
+	const root = rootToEdit(base);
 	let added = 0;
 	let updated = 0;
 	let merged = 0;

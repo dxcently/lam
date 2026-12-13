@@ -321,8 +321,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		return ownSync.ownCalendarPath(this);
 	}
 
-	async readOwnDraft(uid: string): Promise<OwnEventDraft | null> {
-		return ownSync.readOwnDraft(this, uid);
+	async readOwnDraft(event: CalendarEvent): Promise<OwnEventDraft | null> {
+		return ownSync.readOwnDraft(this, event);
 	}
 
 	async rebuildTasksNow(): Promise<void> {
@@ -371,12 +371,16 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 	editEvent(event: CalendarEvent): void {
 		if (event.source === "own") {
-			void this.readOwnDraft(event.calendarPath).then((draft) => {
+			// The own calendar is ONE file, so the draft is found by UID, not by path.
+			void this.readOwnDraft(event).then((draft) => {
 				if (!draft) {
 					new Notice("Lam: could not read that event's file.");
 					return;
 				}
 				new EventFormModal(this, draft, { kind: "own", path: event.calendarPath }, "", event).open();
+			}, (error: unknown) => {
+				const reason = error instanceof Error ? error.message : String(error);
+				new Notice(`Lam: could not read ${this.ownCalendarPath()} — ${reason}`);
 			});
 			return;
 		}

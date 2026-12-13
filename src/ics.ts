@@ -25,6 +25,139 @@ export interface IcsOccurrence {
 /** Safety valve: never walk more than this many instances of one event. */
 const MAX_OCCURRENCES = 5000;
 
+/** How long one event's expansion may take before it gives up, in milliseconds. */
+const EXPANSION_BUDGET_MS = 50;
+
+/** Days in each month, February at its leap-year longest: a day 29 is possible. */
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** UIDs already warned about, so a hostile rule logs once and not every render. */
+const warnedRules = new Set<string>();
+
+/** The RRULE's `NAME=value` parts, upper-cased. */
+function ruleParts(rule: string): Map<string, string> {
+	const parts = new Map<string, string>();
+	for (const piece of rule.toUpperCase().split(";")) {
+		const at = piece.indexOf("=");
+		if (at > 0) parts.set(piece.slice(0, at).trim(), piece.slice(at + 1).trim());
+	}
+	return parts;
+}
+
+/** The integers an RRULE part lists; `null` when one of them is not an integer. */
+function numbersOf(value: string | undefined): number[] | null {
+	if (value === undefined || value === "") return [];
+	const out: number[] = [];
+	for (const part of value.split(",")) {
+		const number = Number(part.trim());
+		if (!Number.isInteger(number)) return null;
+		out.push(number);
+	}
+	return out;
+}
+
+/** True when every listed number is inside `1..max`, or its negative is. */
+function withinRange(values: readonly number[] | null, max: number, negative = true): boolean {
+	if (values === null) return false;
+	return values.every((n) => (n > 0 ? n <= max : negative && n < 0 && -n <= max));
+}
+
+/** Why an RRULE can never expand — ical.js would loop on it — or `null`. */
+export function rruleProblem(rule: string): string | null {
+	const parts = ruleParts(rule);
+	const freq = parts.get("FREQ") ?? "";
+	if (freq === "SECONDLY" || freq === "MINUTELY") return `${freq} is too frequent to expand`;
+	const interval = numbersOf(parts.get("INTERVAL"));
+	if (interval === null || interval.some((n) => n < 1)) return "INTERVAL must be at least 1";
+
+	const months = numbersOf(parts.get("BYMONTH"));
+	const monthDays = numbersOf(parts.get("BYMONTHDAY"));
+	if (months === null || !withinRange(months, 12, false)) return "BYMONTH out of range";
+	if (monthDays === null || !withinRange(monthDays, 31)) return "BYMONTHDAY out of range";
+	if (months.length > 0 && monthDays.length > 0) {
+		// A negative day always exists; a positive one only in a month that long.
+		const possible = months.some((month) =>
+			monthDays.some((day) => day < 0 || day <= (DAYS_IN_MONTH[month - 1] ?? 0)),
+		);
+		if (!possible) return "no such month and day";
+	}
+	if (!withinRange(numbersOf(parts.get("BYYEARDAY")), 366)) return "BYYEARDAY out of range";
+	if (!withinRange(numbersOf(parts.get("BYWEEKNO")), 53)) return "BYWEEKNO out of range";
+	const setPos = numbersOf(parts.get("BYSETPOS"));
+	if (setPos === null || !withinRange(setPos, 366)) return "BYSETPOS out of range";
+	return null;
+}
+
+/** The first problem any of an event's RRULEs has, or `null` when they look expandable. */
+function ruleProblemOf(event: ICAL.Event): string | null {
+	let rules: ICAL.Property[] = [];
+	try {
+		rules = event.component.getAllProperties("rrule") ?? [];
+	} catch {
+		return null;
+	}
+	for (const property of rules) {
+		const value = property.getFirstValue();
+		const rule = value == null ? "" : String(value.toString() ?? "");
+		if (rule.trim() === "") continue;
+		const problem = rruleProblem(rule);
+		if (problem !== null) return problem;
+	}
+	return null;
+}
+
+/** The rule parts that are anchored at DTSTART, so a later start would change results. */
+const ANCHORED_PARTS = new Set([
+	"BYMONTH",
+	"BYMONTHDAY",
+	"BYYEARDAY",
+	"BYWEEKNO",
+	"BYDAY",
+	"BYHOUR",
+	"BYMINUTE",
+	"BYSECOND",
+	"BYSETPOS",
+	"COUNT",
+]);
+
+/**
+ * A later member of a bare interval rule to seed the iterator with, or `null`.
+ * Only DAILY and WEEKLY are day arithmetic; a BY* part or COUNT is counted from
+ * DTSTART, and MONTHLY/YEARLY do not land on the same days, so both stay as is.
+ */
+function fastForwardStart(master: ICAL.Event, earliestMs: number, durationMs: number): ICAL.Time | null {
+	try {
+		if (master.component.hasProperty("rdate")) return null;
+		const properties = master.component.getAllProperties("rrule") ?? [];
+		if (properties.length !== 1) return null;
+		const value = properties[0].getFirstValue();
+		const parts = ruleParts(value == null ? "" : String(value.toString() ?? ""));
+		if ([...parts.keys()].some((key) => ANCHORED_PARTS.has(key))) return null;
+		const freq = parts.get("FREQ") ?? "";
+		const perPeriod = freq === "DAILY" ? 1 : freq === "WEEKLY" ? 7 : 0;
+		if (perPeriod === 0) return null;
+		const interval = parts.has("INTERVAL") ? Number(parts.get("INTERVAL")) : 1;
+		if (!Number.isInteger(interval) || interval < 1) return null;
+
+		const startMs = master.startDate.toJSDate().getTime();
+		const periods = Math.floor((earliestMs - durationMs - startMs) / (perPeriod * 86400000));
+		if (periods < interval) return null;
+		const days = Math.floor(periods / interval) * interval * perPeriod;
+		const start = master.startDate.clone();
+		start.addDuration(ICAL.Duration.fromString(`P${days}D`));
+		return start;
+	} catch {
+		return null;
+	}
+}
+
+function warnOnce(uid: string, problem: string): void {
+	if (warnedRules.has(uid)) return;
+	if (warnedRules.size > 1000) warnedRules.clear();
+	warnedRules.add(uid);
+	console.warn(`Lam: not expanding the repeat of ${uid} (${problem}); showing its first occurrence only.`);
+}
+
 function pad(n: number): string {
 	return pad2(n);
 }
@@ -171,6 +304,37 @@ function instanceKey(time: ICAL.Time | null | undefined): string | null {
 interface Group {
 	master?: ICAL.Event;
 	exceptions: ICAL.Event[];
+	/** Why the event's repeat will not be expanded, from the rule as the FILE wrote it. */
+	ruleProblem?: string;
+}
+
+/** The RRULE values keyed by UID, as written: ical.js normalises some of them away. */
+function rawRules(source: string): Map<string, string[]> {
+	const out = new Map<string, string[]>();
+	let inside = false;
+	let uid = "";
+	let found: string[] = [];
+	for (const line of source.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
+		const upper = line.toUpperCase();
+		if (upper.startsWith("BEGIN:VEVENT")) {
+			inside = true;
+			uid = "";
+			found = [];
+			continue;
+		}
+		if (upper.startsWith("END:VEVENT")) {
+			if (inside && uid !== "" && found.length > 0) out.set(uid, [...(out.get(uid) ?? []), ...found]);
+			inside = false;
+			continue;
+		}
+		if (!inside) continue;
+		const at = line.indexOf(":");
+		if (at < 0) continue;
+		const name = upper.slice(0, at).split(";")[0];
+		if (name === "UID") uid = line.slice(at + 1).trim();
+		else if (name === "RRULE") found.push(line.slice(at + 1).trim());
+	}
+	return out;
 }
 
 /** One `.ics` file, parsed once and expanded for whatever window is asked for. */
@@ -195,6 +359,7 @@ export class IcsCalendar {
 			return null;
 		}
 
+		const written = rawRules(source);
 		const groups = new Map<string, Group>();
 		for (const component of components) {
 			let event: ICAL.Event;
@@ -214,6 +379,15 @@ export class IcsCalendar {
 			}
 			if (event.isRecurrenceException()) group.exceptions.push(event);
 			else group.master = event;
+			if (group.ruleProblem === undefined) {
+				for (const rule of written.get(uid) ?? []) {
+					const problem = rruleProblem(rule);
+					if (problem !== null) {
+						group.ruleProblem = problem;
+						break;
+					}
+				}
+			}
 		}
 
 		return groups.size === 0 ? null : new IcsCalendar(groups);
@@ -252,16 +426,19 @@ export class IcsCalendar {
 				recurring = false;
 			}
 
-			if (!recurring) {
+			// A rule that can never be satisfied would loop inside ical.js forever,
+			// so it is refused here and the event shows only its DTSTART instance.
+			const problem = recurring ? (group.ruleProblem ?? ruleProblemOf(master)) : null;
+			if (problem !== null) {
+				warnOnce(uid, problem);
 				const occurrence = makeOccurrence(master, uid, false, from, to);
 				if (occurrence) out.push(occurrence);
 				continue;
 			}
 
-			let iterator: ReturnType<ICAL.Event["iterator"]>;
-			try {
-				iterator = master.iterator();
-			} catch {
+			if (!recurring) {
+				const occurrence = makeOccurrence(master, uid, false, from, to);
+				if (occurrence) out.push(occurrence);
 				continue;
 			}
 
@@ -269,7 +446,21 @@ export class IcsCalendar {
 			// Instances that began before the window can still overlap it.
 			const earliest = windowStart.getTime() - duration.ms - 86400000;
 
-			for (let i = 0; i < MAX_OCCURRENCES; i++) {
+			let iterator: ReturnType<ICAL.Event["iterator"]>;
+			try {
+				iterator = master.iterator(fastForwardStart(master, earliest, duration.ms) ?? undefined);
+			} catch {
+				continue;
+			}
+			// The iterator stays anchored at DTSTART (passing a later start would
+			// change the rule's results), so an old series is skipped ahead instead
+			// and the skipped instances do not use up the cap. The deadline is the
+			// second line of defence, checked every 64 steps.
+			const deadline = Date.now() + EXPANSION_BUDGET_MS;
+			let emitted = 0;
+
+			for (let step = 0; emitted < MAX_OCCURRENCES; step++) {
+				if ((step & 63) === 0 && Date.now() > deadline) break;
 				let occurrenceTime: ICAL.Time | null;
 				try {
 					occurrenceTime = iterator.next();
@@ -286,7 +477,9 @@ export class IcsCalendar {
 				if (key !== null && overriddenStarts.has(key)) continue;
 
 				const occurrence = makeOccurrence(master, uid, true, from, to, occurrenceTime, duration);
-				if (occurrence) out.push(occurrence);
+				if (!occurrence) continue;
+				out.push(occurrence);
+				emitted++;
 			}
 		}
 

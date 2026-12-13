@@ -247,3 +247,105 @@ END:VCALENDAR`;
 		});
 	});
 });
+
+describe("a repeat rule that can never occur", () => {
+	function series(uid: string, lines: string): string {
+		return `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:${uid}
+SUMMARY:Hostile
+${lines}
+END:VEVENT
+END:VCALENDAR`;
+	}
+
+	it("shows only the DTSTART instance for FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2", () => {
+		const source = series(
+			"feb31@example.com",
+			"DTSTART:20260105T090000Z\nDTEND:20260105T100000Z\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31",
+		);
+		const started = Date.now();
+		const result = parseCalendarData(source, "2026-01-01", "2026-03-31");
+		expect(Date.now() - started).toBeLessThan(1000);
+		expect(result.map((item) => item.start)).toEqual(["2026-01-05T09:00"]);
+		expect(result[0].recurring).toBe(false);
+	});
+
+	it("does the same for BYMONTHDAY=30 with BYMONTH=2, and keeps a real 29 possible", () => {
+		const feb30 = series(
+			"feb30@example.com",
+			"DTSTART:20260105T090000Z\nDTEND:20260105T100000Z\nRRULE:FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30",
+		);
+		expect(parseCalendarData(feb30, "2026-01-01", "2026-03-31")).toHaveLength(1);
+
+		const feb29 = series(
+			"feb29@example.com",
+			"DTSTART:20240105T090000Z\nDTEND:20240105T100000Z\nRRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29",
+		);
+		const leap = parseCalendarData(feb29, "2028-01-01", "2028-12-31");
+		expect(leap.length).toBeGreaterThan(0);
+		expect(leap.every((item) => item.start.startsWith("2028-02-29"))).toBe(true);
+	});
+
+	it("refuses FREQ=SECONDLY and FREQ=MINUTELY", () => {
+		for (const freq of ["SECONDLY", "MINUTELY"]) {
+			const source = series(
+				`${freq}@example.com`,
+				`DTSTART:20260105T090000Z\nDTEND:20260105T100000Z\nRRULE:FREQ=${freq};COUNT=100000`,
+			);
+			const result = parseCalendarData(source, "2026-01-01", "2026-01-31");
+			expect(result.map((item) => item.start)).toEqual(["2026-01-05T09:00"]);
+		}
+	});
+
+	it("refuses an INTERVAL of 0, which ical.js would otherwise treat as 1", () => {
+		const source = series(
+			"interval@example.com",
+			"DTSTART:20260105T090000Z\nDTEND:20260105T100000Z\nRRULE:FREQ=DAILY;INTERVAL=0",
+		);
+		expect(parseCalendarData(source, "2026-01-01", "2026-01-31").map((item) => item.start)).toEqual([
+			"2026-01-05T09:00",
+		]);
+	});
+
+	it("never expands a value outside its RFC 5545 range", () => {
+		// ical.js refuses the whole file at parse time for most of these; the point
+		// is that nothing hangs and nothing expands.
+		for (const rule of [
+			"FREQ=YEARLY;BYYEARDAY=400",
+			"FREQ=YEARLY;BYWEEKNO=60",
+			"FREQ=MONTHLY;BYDAY=MO;BYSETPOS=400",
+			"FREQ=MONTHLY;BYMONTHDAY=32",
+		]) {
+			const source = series("bad@example.com", `DTSTART:20260105T090000Z\nDTEND:20260105T100000Z\nRRULE:${rule}`);
+			expect([rule, parseCalendarData(source, "2026-01-01", "2026-01-31").length]).toEqual([rule, 0]);
+		}
+	});
+
+	it("still expands a normal weekly rule with an EXDATE and a RECURRENCE-ID", () => {
+		const standups = parseCalendarData(FILE, "2026-01-01", "2026-02-28").filter(
+			(item) => item.uid === "standup@example.com",
+		);
+		expect(standups.map((item) => item.start)).toEqual([
+			"2026-01-05T08:00",
+			"2026-01-12T13:00",
+			"2026-01-26T08:00",
+			"2026-02-02T08:00",
+			"2026-02-09T08:00",
+		]);
+	});
+
+	it("still reaches this month for a daily series that started 20 years ago", () => {
+		const source = series(
+			"old@example.com",
+			"DTSTART:20060105T090000Z\nDTEND:20060105T100000Z\nRRULE:FREQ=DAILY",
+		);
+		const today = new Date();
+		const from = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-01`;
+		const to = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-28`;
+		const result = parseCalendarData(source, from, to);
+		expect(result.length).toBe(28);
+		expect(result[0].start.startsWith(from)).toBe(true);
+	});
+});
