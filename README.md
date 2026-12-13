@@ -195,6 +195,10 @@ subfolder is Lam's own.
   start until you set it yourself), **Location**, **Notes** (written as the
   event's `DESCRIPTION`) and **Linked notes**. A new event starts on Lam's
   own calendar; pick another calendar in the form to put it there instead.
+  Every control sits full width under its own label, on the same left and right
+  edges: the date and time pickers share one box (date growing, time ~40% of the
+  row) and **Notes** is a full-width textarea about five lines tall that you can
+  drag taller.
 - Tapping an own event gives **Edit** and **Delete** (Delete asks for
   confirmation) in its details. A read-only event keeps the plain *Read-only*
   line.
@@ -351,8 +355,19 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   hour lines, events placed and sized from their start and end, overlapping
   events side by side, the all-day events and tasks in a strip on top, and a red
   line at the current time. Opening the mode scrolls to the current hour (or to
-  08:00 when today is not on screen). On a narrow pane the seven day columns
-  keep a usable width and scroll sideways under a sticky hour gutter.
+  08:00 when today is not on screen).
+- **Week on a narrow pane** is a phone calendar's week: the whole week **fits the
+  width** — a fixed ~40px hour gutter and seven equal day columns, nothing
+  scrolling sideways. The three rows (day header, all-day strip, hours) share one
+  column template, so each weekday label sits exactly over its column. A sticky
+  header shows the weekday and the day number (today's in accent bold, the
+  selected day in a 1px accent box), and under it a compact strip shows at most
+  three dots (events, in their calendar's colour) and rings (tasks) per day.
+  Tapping a day header or its strip opens that **Day**. Timed events are a
+  calendar-colour bar and a title; two overlapping events sit side by side and a
+  third becomes a small `+N`. Hour rows are ~44px and the red now line appears
+  only in today's column. **Day** view on a narrow pane is the same grid with one
+  column, keeping the full strip — chips, and tasks with their tick boxes.
 - **Agenda** — the next 30 days, grouped by day, empty days skipped.
 - `‹ ›` steps by the unit you are in (a year, a month, a week, a day, or 30
   days), the calendar icon returns to today, and the reload button re-reads the
