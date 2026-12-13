@@ -46,6 +46,17 @@ export class EventIndex {
 		return this.byDay.get(day) ?? [];
 	}
 
+	/**
+	 * Every event in the index, once — an event spanning several days sits in
+	 * several buckets, so this de-duplicates by identity. Used by the panel's
+	 * one-calendar filter, which rebuilds an index from a subset of these.
+	 */
+	all(): CalendarEvent[] {
+		const seen = new Set<CalendarEvent>();
+		for (const bucket of this.byDay.values()) for (const event of bucket) seen.add(event);
+		return [...seen];
+	}
+
 	get size(): number {
 		let total = 0;
 		for (const bucket of this.byDay.values()) total += bucket.length;
