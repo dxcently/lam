@@ -26,7 +26,7 @@ import {
 	dayHeadingSeparator,
 	highPriorityTasks,
 	isWithinWarningWindow,
-	priorityLetter,
+	priorityMark,
 	taskLateLabel,
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
@@ -657,11 +657,12 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	});
 
 	const main = el(run, "span", MAIN_CLASS);
-	const letter = priorityLetter(task.priority);
-	if (letter) {
-		const prio = el(main, "span", "lam-row-prio", letter);
-		// `[A]` -> `A`, which is all the CSS needs to pick a colour.
-		prio.dataset.prio = letter.charAt(1);
+	const mark = priorityMark(task.priority);
+	if (mark) {
+		const prio = el(main, "span", `lam-row-prio is-${mark.tone}`);
+		setIcon(prio, mark.icon);
+		prio.setAttribute("aria-label", mark.label);
+		prio.title = mark.label;
 	}
 
 	const title = el(main, "span", "lam-row-title", task.text);

@@ -5,7 +5,7 @@ import {
 	highPriorityTasks,
 	isHighPriority,
 	isWithinWarningWindow,
-	priorityLetter,
+	priorityMark,
 	taskLateLabel,
 } from "./agenda";
 import { buildTaskIndex } from "./model";
@@ -23,17 +23,35 @@ function late(line: string, today = TODAY, future = false) {
 	return taskLateLabel({ task: task(line), future }, today);
 }
 
-describe("priorityLetter", () => {
-	it("collapses the five emoji to Org's three letters", () => {
-		expect(priorityLetter("highest")).toBe("[A]");
-		expect(priorityLetter("high")).toBe("[A]");
-		expect(priorityLetter("medium")).toBe("[B]");
-		expect(priorityLetter("low")).toBe("[C]");
-		expect(priorityLetter("lowest")).toBe("[C]");
+describe("priorityMark", () => {
+	it("draws both top priorities as arrows pointing up, in colour", () => {
+		expect(priorityMark("highest")).toEqual({
+			icon: "chevrons-up",
+			tone: "late",
+			label: "Highest priority",
+		});
+		expect(priorityMark("high")).toEqual({ icon: "chevron-up", tone: "warn", label: "High priority" });
 	});
 
-	it("is empty with no priority", () => {
-		expect(priorityLetter(undefined)).toBeNull();
+	it("points down, muted, for the two lowest", () => {
+		expect(priorityMark("low")).toEqual({ icon: "chevron-down", tone: "muted", label: "Low priority" });
+		expect(priorityMark("lowest")).toEqual({
+			icon: "chevrons-down",
+			tone: "muted",
+			label: "Lowest priority",
+		});
+	});
+
+	it("is a single muted chevron for medium — below it, one more", () => {
+		expect(priorityMark("medium")).toEqual({
+			icon: "chevron-up",
+			tone: "muted",
+			label: "Medium priority",
+		});
+	});
+
+	it("is nothing at all with no priority", () => {
+		expect(priorityMark(undefined)).toBeNull();
 	});
 });
 

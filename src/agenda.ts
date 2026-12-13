@@ -4,16 +4,29 @@ import { addDays, diffDays } from "./dates";
 import { isDone } from "./tasks";
 import type { Priority, VaultTask } from "./types";
 
-export function priorityLetter(priority?: Priority): string | null {
+/** A priority as the row draws it: one Lucide arrow, and the colour it takes. */
+export interface PriorityMark {
+	/** A Lucide icon name, for `setIcon`. */
+	icon: string;
+	/** How it is coloured: the late red, the warning orange, or neither. */
+	tone: "late" | "warn" | "muted";
+	/** Its name, for the arrow's tooltip and label. */
+	label: string;
+}
+
+/** Highest and high point up in colour; medium and below are a muted pointer. */
+export function priorityMark(priority?: Priority): PriorityMark | null {
 	switch (priority) {
 		case "highest":
+			return { icon: "chevrons-up", tone: "late", label: "Highest priority" };
 		case "high":
-			return "[A]";
+			return { icon: "chevron-up", tone: "warn", label: "High priority" };
 		case "medium":
-			return "[B]";
+			return { icon: "chevron-up", tone: "muted", label: "Medium priority" };
 		case "low":
+			return { icon: "chevron-down", tone: "muted", label: "Low priority" };
 		case "lowest":
-			return "[C]";
+			return { icon: "chevrons-down", tone: "muted", label: "Lowest priority" };
 		default:
 			return null;
 	}

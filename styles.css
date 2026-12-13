@@ -823,31 +823,34 @@
 	background: var(--background-modifier-hover);
 }
 
+/* A priority is a small arrow in front of a task's title: the top two point up
+   in colour, the rest are a muted pointer, and an unfixed task has none. */
 .lam-row-prio {
+	display: flex;
 	flex: 0 0 auto;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
-}
-
-.lam-row-prio[data-prio="A"] {
-	color: var(--color-red);
-}
-
-.lam-row-prio[data-prio="B"] {
-	color: var(--color-orange);
-}
-
-.lam-row-prio[data-prio="C"] {
+	align-items: center;
 	color: var(--text-faint);
 }
 
-/* The title cell: the priority letter (a task), then the title. It is the grid's
+.lam-row-prio svg {
+	width: 14px;
+	height: 14px;
+}
+
+.lam-row-prio.is-warn {
+	color: var(--color-orange);
+}
+
+.lam-row-prio.is-late {
+	color: var(--color-red);
+}
+
+/* The title cell: the priority arrow (a task), then the title. It is the grid's
    `minmax(0, 1fr)`, so it is the column that gives way when a row is tight. */
 .lam-row-main {
 	display: flex;
-	align-items: baseline;
-	gap: var(--size-4-1);
+	align-items: center;
+	gap: var(--size-2-2);
 	min-width: 0;
 	overflow: hidden;
 }
