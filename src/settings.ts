@@ -180,6 +180,10 @@ export class LamSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
+		// Lam's own settings container, so the one layout rule this tab needs
+		// (`lam-inline-row`, below and in styles.css) can be scoped to it and never
+		// reach a core setting.
+		this.containerEl.addClass("lam-settings");
 		this.containerEl.empty();
 		this.renderSources();
 		this.renderOwn();
@@ -314,6 +318,11 @@ export class LamSettingTab extends PluginSettingTab {
 	 * "×" to stop reading it. A path the vault no longer has keeps its row — the
 	 * user's to correct — with a faint "(missing)" note and no events.
 	 *
+	 * The path row carries `lam-inline-row` (0.6.18): a phone stacks a Setting's
+	 * control under its name, which put that "×" on a line of its own, and this
+	 * class keeps label and buttons on one line (styles.css). The label ellipsises,
+	 * so the row's `title` carries the whole path.
+	 *
 	 * The add row is the shared `pathPicker` in its `.ics` mode, which offers the
 	 * vault's FOLDERS and its `.ics` FILES alike: picking a folder adds the folder
 	 * itself (not its files one by one), so later files in it are picked up
@@ -328,7 +337,10 @@ export class LamSettingTab extends PluginSettingTab {
 		for (const source of sources) {
 			const missing = isSourceFile(source) ? !vaultPaths.includes(source) : !folders.has(normalizeFolder(source));
 			group.addSetting((setting) => {
+				// Label + one small "×": it stays on ONE line on a phone (0.6.18).
+				setting.setClass("lam-inline-row");
 				setting.setName(this.sourceLabel(source, missing));
+				setting.nameEl.setAttribute("title", source);
 				setting.addExtraButton((button) =>
 					button
 						.setIcon("x")
@@ -360,9 +372,10 @@ export class LamSettingTab extends PluginSettingTab {
 		}
 
 		// The Tasks calendar's colour, and only its colour (0.6.16): whether the
-		// tasks are shown at all is the filter menu's "Show → Tasks".
+		// tasks are shown at all is the filter menu's "Show → Tasks". One more
+		// `lam-inline-row` (0.6.18): a label and a small swatch, on one line.
 		group.addSetting((setting) =>
-			setting.setName("Tasks colour").addColorPicker((picker) =>
+			setting.setClass("lam-inline-row").setName("Tasks colour").addColorPicker((picker) =>
 				picker.setValue(tasksColor(this.plugin.settings.calendars)).onChange(async (value) => {
 					this.tasksCalendar().color = value;
 					await this.plugin.saveSettings();
@@ -420,9 +433,17 @@ export class LamSettingTab extends PluginSettingTab {
 		return created;
 	}
 
-	/** One vault .ics file: its colour and its show/hide toggle on one row. */
+	/**
+	 * One vault .ics file: its colour and its show/hide toggle on one row.
+	 *
+	 * `lam-inline-row` (0.6.18) keeps the name, the colour and the switches on one
+	 * line on a phone too, instead of stacking them under the label; the path in the
+	 * description ellipsises and its whole value is the element's `title`.
+	 */
 	private calendarRow(setting: Setting, entry: CalendarEntry): void {
+		setting.setClass("lam-inline-row");
 		setting.setName(entry.name).setDesc(entry.path);
+		setting.descEl.setAttribute("title", entry.path);
 		this.calendarControls(setting, entry);
 	}
 
@@ -840,11 +861,10 @@ export class LamSettingTab extends PluginSettingTab {
 			const known = this.plugin.settings.calendars[key];
 
 			group.addSetting((setting) => {
-				setting
-					.setName(row.name)
-					.setDesc(
-						`${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`,
-					);
+				// The path, and a discovered collection's components with it: the row's
+				// description, and its `title` once the row may ellipsise it.
+				const detail = `${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`;
+				setting.setName(row.name).setDesc(detail);
 
 				// The collection's privilege set decides whether Lam may edit its
 				// events; a missing one is read as read-only, so the tag is honest.
@@ -863,6 +883,13 @@ export class LamSettingTab extends PluginSettingTab {
 					);
 					return;
 				}
+
+				// A source row: the name, its colour and its switches — a
+				// `lam-inline-row` (0.6.18), so a phone keeps them on one line instead
+				// of stacking them under the name. The path (with its components)
+				// ellipsises in the description, and its whole value is the `title`.
+				setting.setClass("lam-inline-row");
+				setting.descEl.setAttribute("title", detail);
 
 				if (known) {
 					setting.addColorPicker((picker) =>
@@ -1045,6 +1072,10 @@ export class LamSettingTab extends PluginSettingTab {
 	 * The stored value is still a plain array of vault paths
 	 * (`settings.excludedFolders`), so data.json does not change shape and a list
 	 * written by an earlier version keeps working.
+	 *
+	 * Each path row is a `lam-inline-row` (0.6.18), so its "×" stays beside the path
+	 * on a phone rather than dropping under it; the add row below keeps the full
+	 * field stacked, as a wide control should.
 	 */
 	private renderExcludedFolders(group: SettingGroup): void {
 		const excluded = this.plugin.settings.excludedFolders;
@@ -1052,14 +1083,18 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) => setting.setName("Excluded folders"));
 
 		for (const folder of excluded) {
-			group.addSetting((setting) =>
-				setting.setName(folder).addExtraButton((button) =>
+			group.addSetting((setting) => {
+				// Path + "×" on one line, phone included (0.6.18).
+				setting.setClass("lam-inline-row");
+				setting.setName(folder);
+				setting.nameEl.setAttribute("title", folder);
+				setting.addExtraButton((button) =>
 					button
 						.setIcon("x")
 						.setTooltip("Stop excluding this folder")
 						.onClick(() => void this.removeExcluded(folder)),
-				),
-			);
+				);
+			});
 		}
 
 		group.addSetting((setting) => {
