@@ -1,9 +1,9 @@
 /**
- * CalDAV client for Làm — the OPTIONAL second source.
+ * CalDAV client for Lam — the OPTIONAL second source.
  *
  * This module is only ever reached when the user has added a server in
  * Settings → Sources. With no server configured there is no client, no timer
- * and no request: the vault `.ics` folder stays the default source and Làm is
+ * and no request: the vault `.ics` folder stays the default source and Lam is
  * exactly the offline viewer it was.
  *
  * Two requests are enough for a read-only viewer:

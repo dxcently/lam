@@ -1,4 +1,4 @@
-/** Shared types for Làm. */
+/** Shared types for Lam. */
 
 import type { IcsOccurrence } from "./ics";
 
@@ -26,7 +26,7 @@ export type CalendarSource = "vault" | "caldav";
 /**
  * One CalDAV server the user added. The password is deliberately absent: it
  * lives in Obsidian's secret storage and `secretId` is only its name. An empty
- * `servers` list means Làm never touches the network.
+ * `servers` list means Lam never touches the network.
  */
 export interface CalDavServer {
 	/** Stable id, also the middle segment of its calendars' keys. */

@@ -1,7 +1,7 @@
 /**
  * The one calendar list, and the rules that keep it honest across sources.
  *
- * Làm reads events from two places: `.ics` files in a vault folder (the default
+ * Lam reads events from two places: `.ics` files in a vault folder (the default
  * source, and the only one until the user adds a server) and — optionally —
  * CalDAV collections. Both are keyed the same way in `data.json`, so the
  * settings list, the colours and the show/hide toggles never care which source

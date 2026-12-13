@@ -11,7 +11,7 @@ import {
 import { parseCalendarData } from "./ics";
 
 /*
- * These are Làm's CalDAV parsing tests, restored from 0.2.0 and adapted: they
+ * These are Lam's CalDAV parsing tests, restored from 0.2.0 and adapted: they
  * exercise the half of the client that has no Obsidian import (`caldavXml.ts`),
  * so they run under plain Node. `caldav.ts` only wraps these in `requestUrl`.
  */

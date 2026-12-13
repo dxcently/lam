@@ -1,4 +1,4 @@
-/* Làm — a read-only calendar that looks like part of Obsidian.
+/* Lam — a read-only calendar that looks like part of Obsidian.
    Visual pass only: the views bring almost no chrome of their own. The pane's
    background is inherited (never painted here) and NOTHING is filled: day cells,
    chips, agenda rows and Upcoming headings are transparent, and what separates

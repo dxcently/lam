@@ -1,5 +1,5 @@
 /**
- * The pure half of Làm's CalDAV support: paths, dates, and reading a
+ * The pure half of Lam's CalDAV support: paths, dates, and reading a
  * `207 Multistatus` reply.
  *
  * Nothing here touches Obsidian or the network — `caldav.ts` is the thin client

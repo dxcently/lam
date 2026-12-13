@@ -157,7 +157,7 @@ export class LamSettingTab extends PluginSettingTab {
 						}
 						await this.plugin.saveSettings();
 						this.plugin.renderViews();
-						new Notice(`Làm: ${fresh.length} calendar(s) recoloured from the palette.`);
+						new Notice(`Lam: ${fresh.length} calendar(s) recoloured from the palette.`);
 						this.display();
 					}),
 				),
@@ -197,7 +197,7 @@ export class LamSettingTab extends PluginSettingTab {
 	/**
 	 * The optional second source. The section heading carries the description;
 	 * each server is a group of its own, and "Add server" closes the section.
-	 * With no server configured Làm makes no network requests at all.
+	 * With no server configured Lam makes no network requests at all.
 	 */
 	private renderServers(): void {
 		const servers = this.plugin.settings.servers;
@@ -206,7 +206,7 @@ export class LamSettingTab extends PluginSettingTab {
 			this.headingWithDesc(
 				"CalDAV servers",
 				servers.length === 0
-					? "Optional. No server added, so Làm makes no network requests."
+					? "Optional. No server added, so Lam makes no network requests."
 					: "Optional. Read calendars from a CalDAV server as well as the vault folder.",
 			),
 		);
@@ -365,7 +365,7 @@ export class LamSettingTab extends PluginSettingTab {
 				if (!this.warnedNoSecretStorage) {
 					this.warnedNoSecretStorage = true;
 					new Notice(
-						"Làm: Obsidian's secret storage is unavailable here, so no CalDAV password can be saved. " +
+						"Lam: Obsidian's secret storage is unavailable here, so no CalDAV password can be saved. " +
 							"Obsidian 1.11.4 or newer is required.",
 					);
 				}
@@ -381,7 +381,7 @@ export class LamSettingTab extends PluginSettingTab {
 				component.onChange(async (value) => {
 					const id = value ?? "";
 					if (id !== "" && !looksLikeSecretId(id)) {
-						new Notice("Làm: that is not a secret reference, so nothing was saved.");
+						new Notice("Lam: that is not a secret reference, so nothing was saved.");
 						return;
 					}
 					if (id === server.secretId) return;
@@ -424,12 +424,12 @@ export class LamSettingTab extends PluginSettingTab {
 								this.discovered.set(server.id, calendars);
 								new Notice(
 									calendars.length === 0
-										? "Làm: no calendars found under that principal."
-										: `Làm: found ${calendars.length} calendar(s).`,
+										? "Lam: no calendars found under that principal."
+										: `Lam: found ${calendars.length} calendar(s).`,
 								);
 							} catch (error) {
 								this.discovered.delete(server.id);
-								new Notice(`Làm: discovery failed — ${errorMessage(error)}`);
+								new Notice(`Lam: discovery failed — ${errorMessage(error)}`);
 							} finally {
 								button.setDisabled(false);
 								button.setButtonText("Discover calendars");
