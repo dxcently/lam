@@ -624,15 +624,37 @@
 }
 
 /* A day's marks: 5px round DOTS for events, 5px round RINGS for tasks, small and
-   close together, at most three of them (see MAX_DAY_MARKS). Round again since
-   0.6.13 (0.6.10 had made them squares), and a task's ring is 5px overall, its
-   1px border included. */
+   close together, ONE row of them — up to six in a compact cell, three in the
+   Year grid and the narrow Week strip (see `marks.ts`, `MARK_SLOTS` /
+   `SMALL_MARK_SLOTS`). Round again since 0.6.13 (0.6.10 had made them squares),
+   and a task's ring is 5px overall, its 1px border included.
+
+   The row never wraps (0.6.15): a second line would make one cell taller than
+   its neighbours. A day holding more than the cell's slots draws five marks and
+   the faint `+` below instead. */
 .lam-dots {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
+	align-items: center;
 	align-content: flex-start;
 	gap: 2px;
 	min-height: 5px;
+}
+
+/* Six 5px marks and the 2px between them need 40px. A compact cell whose content
+   box is 40px or less — the sidebar on a small pane — keeps the row by tightening
+   the gap to 1px (35px) rather than dropping a mark or wrapping; the marks
+   themselves are never shrunk. The two numbers are `markRowWidth()`'s: 40px at
+   `MARK_GAP`, 35px at `MARK_GAP_TIGHT`. */
+.lam-cell {
+	container-type: inline-size;
+	container-name: lam-day;
+}
+
+@container lam-day (max-width: 40px) {
+	.lam-dots {
+		gap: 1px;
+	}
 }
 
 .lam-dot {
@@ -641,6 +663,21 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
+}
+
+/* The last place in a full row, when the day holds more than the cell drew
+   (0.6.15): a small, faint `+`. Not a mark — no calendar's colour — so it reads
+   as "there is more", not as one more item. Its BOX is one mark's 5px, so a day
+   with a `+` is exactly as tall as a day without one and the grid's rows stay
+   even; the glyph is drawn at 9px and simply overhangs its line box. */
+.lam-mark-more {
+	flex: 0 0 auto;
+	width: 5px;
+	height: 5px;
+	color: var(--text-faint);
+	font-size: 9px;
+	line-height: 5px;
+	text-align: center;
 }
 
 /* A done event's dot stays in the grid but steps back (0.6.13): whatever "Show
@@ -833,24 +870,35 @@
 }
 
 /*
- * The leading cell: an event's time, or a task's checkbox. ONE column for both,
- * so a row never opens with a gap, and its `min-width` is the widest time string
- * a day can print (`12:05–14:59`) — no wider, so an event's time is never
- * floating away from the edge and a task's box is never pushed in from it.
+ * The leading cell: an event's time, or a task's checkbox (0.6.15 took the
+ * checkbox off the event row; 0.6.13 had both kinds carrying one). ONE column for
+ * both kinds and for every row of a list, and one WIDTH: the wider of the two
+ * things either kind puts there — the longest time a day can print
+ * (`12:05–14:59`, ~11ch in tabular figures) and the theme's checkbox. Every row of
+ * every list is its own grid, so a `min-width` alone would still let a long time
+ * widen ONE row's column and shift its title against the row above; a fixed
+ * `width` is what makes the titles of both kinds line up to the pixel. A time a
+ * theme renders wider than 11ch bleeds into the row's `column-gap` instead of
+ * pushing its own title in.
+ *
+ * It is `flex-start` and the time is the first thing in it, so an event row opens
+ * on its time at the list's left edge, exactly where a task row opens on its box.
  */
 .lam-row-lead {
 	display: flex;
+	flex: 0 0 auto;
 	align-items: center;
 	justify-content: flex-start;
 	gap: var(--size-4-1);
-	min-width: 11ch;
+	width: max(11ch, var(--checkbox-size, 16px));
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 }
 
-/* The marker: the real checkbox, sized to the box itself so it sits flush at the
-   leading cell's left edge rather than centred in a column of its own. */
+/* The marker: the real checkbox of a TASK row (0.6.15 — an event row has none),
+   sized to the box itself so it sits flush at the leading cell's left edge rather
+   than centred in a column of its own. */
 .lam-row-marker {
 	position: relative;
 	display: flex;
@@ -936,7 +984,44 @@
    and is never padded out to the column either — the cell's `min-width` does
    the aligning. */
 .lam-row-time {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
 	white-space: nowrap;
+}
+
+.lam-row-time-text {
+	white-space: nowrap;
+}
+
+/*
+ * The two places an EVENT row toggles its done mark (0.6.15): the time and the
+ * calendar's name at the right. The title, and the rest of the row, still open the
+ * details modal, so these two have to READ as something different — the theme's
+ * pointer, its small corner and a hover tint, with no box of their own until they
+ * are under the pointer. The class is on a `role="button"` element rather than a
+ * `<button>`, so no theme button skin can land on a list row (see `clickable`).
+ */
+.lam-row-toggle {
+	cursor: pointer;
+	border-radius: var(--radius-s);
+}
+
+.lam-row-toggle:hover {
+	background: var(--background-modifier-hover);
+}
+
+/* The done mark on an event row (0.6.15): a small `✓` in the theme's green,
+   immediately before the time and OUT of the flow — absolutely placed at the
+   time's left edge, in the row's own padding — so a done row's time is not
+   pushed right and every title in the list still starts at one offset. It is not
+   a box: 0.6.13's checkbox is gone. */
+.lam-row-tick {
+	position: absolute;
+	right: 100%;
+	margin-right: var(--size-2-1);
+	color: var(--color-green);
+	line-height: 1;
 }
 
 /* The priority letter, tasks only: Org's `[A]`/`[B]`/`[C]`, in front of the
@@ -1002,7 +1087,7 @@
 	text-decoration: line-through;
 }
 
-.lam-row-event.is-done .lam-row-time,
+.lam-row-event.is-done .lam-row-time-text,
 .lam-row-event.is-done .lam-row-right {
 	opacity: 0.6;
 }
@@ -2158,51 +2243,80 @@
 
 /* Centred, with Obsidian's own close ×, Esc and tap-outside close: the modal
    chrome is Obsidian's, only the content is ours. No fills — the modal's own
-   surface is the only background, and the body scrolls when it has to. */
+   surface is the only background, and the body scrolls when it has to. The
+   PADDING is Obsidian's too (0.6.15): this class never adds one, so the content
+   sits exactly where a native modal's content sits and never touches an edge. */
 .lam-modal {
 	max-height: 70vh;
 	overflow-y: auto;
 	user-select: text;
 }
 
-.lam-modal-head {
+/* The title bar (0.6.15): the calendar's colour dot and the event's title go in
+   Obsidian's own `Modal.titleEl`, on the same line as the close ✕ and NOT in the
+   body, so the body starts with When / Where / Calendar. Room is left at the end
+   for the ✕, which the theme pins to the modal's corner. */
+.lam-modal-titlebar {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2);
-	margin-bottom: var(--size-4-1);
+	padding-inline-end: var(--size-4-6, 28px);
 }
 
 /* The calendar's dot, aligned with the first line of the title. */
-.lam-modal-head .lam-dot {
+.lam-modal-titlebar .lam-dot {
+	flex: 0 0 auto;
 	width: 8px;
 	height: 8px;
 	margin-top: 0.5em;
 }
 
+/* Two lines at most, with an ellipsis (0.6.15): an event's title can be a
+   sentence, and a modal should not open on a paragraph of one. */
 .lam-modal-title {
+	display: -webkit-box;
 	flex: 1 1 auto;
 	min-width: 0;
+	overflow: hidden;
 	color: var(--text-normal);
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-semibold);
 	white-space: normal;
 	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 
+/* A cancelled or tentative event says so beside its title, faintly — the body's
+   old title block used to carry the word. */
+.lam-modal-flag {
+	flex: 0 0 auto;
+	margin-top: 0.15em;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+
+/* One row of the When / Where / Calendar (and Notes) grid (0.6.15): the label in
+   a fixed column, `--text-muted`, and the value aligned beside it — two columns,
+   one width, so every value in the modal starts at the same x. The gap between
+   rows is `--size-4-2`. */
 .lam-modal-row {
-	display: flex;
-	gap: var(--size-4-1);
-	padding: 1px 0;
+	display: grid;
+	grid-template-columns: var(--lam-modal-label-w, 56px) minmax(0, 1fr);
+	column-gap: var(--size-4-2);
+	align-items: baseline;
 	font-size: var(--font-ui-small);
 }
 
+.lam-modal-row + .lam-modal-row,
+.lam-modal-desc + .lam-modal-row {
+	margin-top: var(--size-4-2);
+}
+
 .lam-modal-label {
-	flex: 0 0 56px;
 	color: var(--text-muted);
 }
 
 .lam-modal-value {
-	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -2228,26 +2342,40 @@
 	-webkit-line-clamp: unset;
 }
 
-/* "Show more" / "Show less" is a link, not a button: accent text, no box. */
+/* "Show more" / "Show less" is a text LINK, not a bar (0.6.15): underlined
+   `--text-muted` text, no box of its own, left-aligned under the description it
+   belongs to. */
 .lam-modal-toggle {
+	display: block;
+	width: fit-content;
 	height: auto;
 	margin-top: var(--size-4-1);
 	padding: 0;
 	border: 0;
+	border-radius: 0;
 	background: none;
 	box-shadow: none;
-	color: var(--text-accent);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	text-align: left;
+	text-decoration: underline;
+	text-underline-offset: 2px;
 	cursor: pointer;
 }
 
-.lam-modal-toggle:hover {
+.lam-modal-toggle:hover,
+.lam-modal-toggle:focus {
 	background: none;
+	color: var(--text-normal);
 	text-decoration: underline;
+	box-shadow: none;
 }
 
+/* Where a change goes (or why there is nothing to change): a faint note in the
+   footer, above the buttons, one `--size-4-3` above them (0.6.15). */
 .lam-modal-hint {
-	margin-top: var(--size-4-3);
+	margin-top: var(--size-4-4);
+	margin-bottom: var(--size-4-3);
 	padding-top: var(--size-4-1);
 	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-faint);
@@ -2464,31 +2592,12 @@ textarea.lam-input {
 	border-bottom-color: var(--interactive-accent);
 }
 
-.lam-modal-actions {
-	display: flex;
-	gap: var(--size-4-2);
-	margin-top: var(--size-4-2);
-}
-
-.lam-modal-action {
-	height: auto;
-	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px solid var(--background-modifier-border);
-	background: none;
-	box-shadow: none;
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	cursor: pointer;
-}
-
-.lam-modal-action:hover {
-	border-color: var(--interactive-accent);
-	background: none;
-}
-
-.lam-modal-danger:hover {
-	border-color: var(--text-error);
-	color: var(--text-error);
+/* The modal's buttons are Obsidian's own `modal-button-container` — a
+   right-aligned row, the theme's gaps and padding, wrapping when the modal is
+   narrow — and its own `.mod-cta` / `.mod-warning` styles (0.6.15). Nothing of
+   ours may paint them: no pill, no border, no height of our own. */
+.lam-modal-buttons {
+	margin-top: 0;
 }
 
 .lam-modal-notes {

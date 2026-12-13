@@ -10,7 +10,8 @@
  * ourselves (`‹ month ›` plus icons, never a native `nav-header` — Obsidian
  * moves those into the mobile navbar), cells and rows with NO fills (hairlines
  * only, a selected day is an accent hairline box), and the only mark on a day is
- * its number plus at most three small dots.
+ * its number plus one row of up to six small marks — five and a faint `+` when
+ * the day holds more (0.6.15; three was the cap before).
  *
  * Events and tasks come from the plugin's single data layer (`LamHost`), so
  * this view and the panel show the same thing for the same day. Since 0.6.4 the
@@ -26,9 +27,9 @@
  * Since 0.6.8 both lists under the grid are drawn as Org-agenda-like rows with
  * task checkboxes (`view.ts`'s one shared row renderer), not as compact chips,
  * and a day agenda that starts at today opens with a **High priority** section.
- * The month grid itself is unchanged: no bars, no dots beyond the three marks —
- * but it grows a narrow leading column of week numbers when "Show week numbers"
- * is on (0.6.14).
+ * The month grid itself is unchanged: no bars, no dots beyond its one row of
+ * six marks — but it grows a narrow leading column of week numbers when "Show
+ * week numbers" is on (0.6.14).
  */
 
 import type { WorkspaceLeaf } from "obsidian";
@@ -43,6 +44,7 @@ import {
 	weekdayHeaders,
 } from "./dates";
 import { calendarFilterButton } from "./filterMenu";
+import { MARK_SLOTS } from "./marks";
 import { daySlice, upcomingDays, type EventIndex } from "./model";
 import { filterEvents, filterTasks } from "./search";
 import { tasksColor } from "./sources";
@@ -299,13 +301,15 @@ export class LamSidebarView extends LamViewBase {
 			const slice = daySlice(day, events, tasks);
 			// Events are round dots in their calendar's colour, tasks are round rings in
 			// the Tasks calendar's (0.6.12, round again since 0.6.13): the two kinds
-			// read as two calendars.
+			// read as two calendars. The mini-month's cells have room for a row of six
+			// marks (0.6.15), and a day with more items shows five and a `+`.
 			renderDayMarks(
 				cell,
 				[...slice.allDay, ...slice.timed],
 				slice.tasks,
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
+				MARK_SLOTS,
 			);
 
 			// Tapping a day ONLY changes the agenda below it.

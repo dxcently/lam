@@ -247,9 +247,10 @@ clickable in other calendar apps.
 
 - The form's **Add note** picks a Markdown file with Obsidian's own
   `FuzzySuggestModal`; **Remove** drops it from the list.
-- **New note for this event** creates `<title> <YYYY-MM-DD>.md` in your default
-  new-note location, with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter,
-  links it and opens it.
+- **New note** (0.6.15 — it read "New note for this event", which the row it sits
+  on already says) creates `<title> <YYYY-MM-DD>.md` in your default new-note
+  location, with `event: <uid>` and `date: <YYYY-MM-DD>` frontmatter, links it and
+  opens it. Its `aria-label` is "Create a new note linked to this event".
 - The details modal lists linked notes as internal links; tapping one opens the
   note.
 - Rename or move a linked note — or a folder holding one — and every event Lam
@@ -396,13 +397,20 @@ the left, with the Today, reload, [calendar filter](#the-calendar-filter-064) an
 - `‹ ›` step one month at a time; the **Today** icon — lucide's `calendar-1`, a
   calendar with a `1` on it (0.6.10; plain `calendar` if the running Obsidian
   does not ship that icon) — jumps back to today.
-- A day shows at most three small marks under its number: a round coloured dot
-  per event (in its calendar's colour) and a round ring per task, 5px each
-  (round again in 0.6.13; 0.6.10 had squared them) — or the same two as SQUARES
-  with **Marker style** set to Squares (0.6.14). Nothing else is drawn — no
-  fills, no `+N`. The day number is centred over those marks, so a single digit
-  sits exactly above them, and a day of the previous or next month is faint
-  enough to read as spill-over: `--text-faint` at 45% opacity, marks included.
+- A day shows up to **six** small marks in ONE row under its number (0.6.15; three
+  was the cap before): a round coloured dot per event (in its calendar's colour)
+  and a round ring per task, 5px each (round again in 0.6.13; 0.6.10 had squared
+  them) — or the same two as SQUARES with **Marker style** set to Squares
+  (0.6.14). Events come first, in the order the day lists them, then the task
+  rings; nothing else is drawn — no fills, no `+N`. A day holding more than six
+  draws **five marks and a small faint `+`** in the sixth place, because a second
+  row would make that cell taller than its neighbours. The six marks and the 2px
+  between them need 40px: a cell narrower than that inside its own padding (the
+  sidebar on a small pane) tightens the gap to 1px (35px) rather than dropping a
+  mark, so the row is always one row. The day number is centred over those marks,
+  so a single digit sits exactly above them, and a day of the previous or next
+  month is faint enough to read as spill-over: `--text-faint` at 45% opacity,
+  marks included.
 - With **Show week numbers** on, a narrow leading column carries each row's week
   number (0.6.14) — faint, tabular, and not a target.
 - Today is its day number in `--text-accent`, bold. The selected day is a 1px
@@ -427,9 +435,11 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
 - **Year** — all twelve months of the year in one view as small grids (4
   columns wide, 3 on a narrow pane), with a 5px round dot (or a task's ring) on
   every day that has something, under a day number centred in its cell (0.6.10),
-  and the same faint spill-over days each mini-month draws (0.6.13). These
-  mini-months never take the week-number column of 0.6.14: another column of tiny
-  numbers would be far too dense.
+  and the same faint spill-over days each mini-month draws (0.6.13). A year cell
+  keeps **three** marks and no `+`: twelve mini-months in one pane have no room
+  for more, which is why 0.6.15's six-mark row is Month and the sidebar only.
+  These mini-months never take the week-number column of 0.6.14: another column
+  of tiny numbers would be far too dense.
   Tapping a day opens **Day** for it; tapping a month's name opens that month.
   `‹ ›` change the year.
 - **Month** — **one month at a time**. `‹ ›` or a horizontal swipe change it.
@@ -438,9 +448,10 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   narrow pane (a phone) the cells turn **square** — each one as tall as it is
   wide, so the six-week grid is about six cell-widths tall instead of stretched
   down the pane — and a cell shows round dots for events and round rings for
-  tasks under the day number (or squares, per **Marker style**), which is centred
-  so it sits exactly above them. With **Show week numbers** on, a narrow leading
-  column carries each row's week number (0.6.14). The grid and the selected day's
+  tasks under the day number (or squares, per **Marker style**) — up to six in
+  one row, with five and a faint `+` when the day holds more (0.6.15) — which is
+  centred so it sits exactly above them. With **Show week numbers** on, a narrow
+  leading column carries each row's week number (0.6.14). The grid and the selected day's
   agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by
   the on-screen keyboard (with the search field focused) scrolls instead of
@@ -628,7 +639,7 @@ server a card of its own), so it needed no change.
   open a small *Go to date* modal: pick a day, press **Go**, and the panel keeps
   its view and moves its focus date there.
 
-### List rows (0.6.8, tightened in 0.6.9 and 0.6.11)
+### List rows (0.6.8, tightened in 0.6.9, 0.6.11 and 0.6.15)
 
 The three **list** surfaces — the sidebar's day agenda, its **Upcoming** list and
 the full panel's **Agenda** view (and every ```lam``` block, which reuses the same
@@ -636,23 +647,25 @@ renderer) — draw each item as one plain line built from three columns, like an
 Org agenda entry. Week/Day grids, Month and Year are unchanged.
 
 ```
-[ ] 09:00–10:00   Stand-up                Personal
-[✓]               [A] Call the plumber    Notes · Due today
-[ ]               [-] Old idea            Todo · 3 d. late
-[ ]               [B] Draft the deck      Work · Sched. 2 d. ago
+   09:00–10:00   Stand-up                Personal
+[ ]             [A] Call the plumber    Notes · Due today
+[ ]             [-] Old idea            Todo · 3 d. late
+[ ]             [B] Draft the deck      Work · Sched. 2 d. ago
 ```
 
 Three columns, and the first visible thing in a row starts at the same left edge
-as the day heading above it: a **leading cell** that holds a task's **checkbox**,
-or an event's **checkbox and its time** (since 0.6.13 — the box first, so both
-kinds of row start at one edge; never an empty column in front of either), the
+as the day heading above it: a **leading cell** that holds an event's **time**, or
+a task's **checkbox** (0.6.15 took the checkbox off the event row — a task's box
+is a task's status, and a meeting is not ticked off in a list of meetings), the
 **title** with a task's **priority** letter in front of it, then the **source** —
 a task's note basename, or an event's calendar name, written in that calendar's
 own colour.
-The leading cell is `max-content` with a `min-width` of the widest time
-(`12:05–14:59`, ~11ch in tabular figures), so every title in a list starts at the
-same offset. Rows are separated by hairlines and hover with
-`--background-modifier-hover`.
+The leading cell has ONE fixed width, the wider of the two things either kind
+puts there — the longest time a day can print (`12:05–14:59`, ~11ch in tabular
+figures) and the theme's checkbox — so an event's time sits at the list's left
+edge, a task's box sits at it too, and the titles of both kinds line up to the
+pixel (every row is its own grid, so only a fixed width can promise that). Rows
+are separated by hairlines and hover with `--background-modifier-hover`.
 
 Since **0.6.11** the source earns the title's line only when it is a **stamp** on
 it, and the title always has priority for the first line:
@@ -663,7 +676,7 @@ it, and the title always has priority for the first line:
   title cannot be squeezed further). Short and one-word: `Personal`, `Notes`.
 - Anything longer gets a **second line of its own**, under the title, starting at
   the title's left edge (the same column the title starts in, not under the time
-  or the checkbox), in `--font-ui-smaller`. There it is shown **in full** and may
+  or the task's box), in `--font-ui-smaller`. There it is shown **in full** and may
   wrap — never ellipsised — so `Work Calendar`, `Personal and Family` or
   `Notes · Due today` all read completely. Calendar names keep their calendar
   colour, a note's name stays `--text-faint`, and a task's status-coloured label
@@ -807,14 +820,21 @@ group — the own-events calendar `Lam` is followed by **Tasks**.
 - Nothing else changes: **tasks still live only in notes**, ticking still goes
   through the Obsidian Tasks plugin, and Lam writes nothing new for them.
 
-### Marking events done (0.6.13)
+### Marking events done (0.6.13, re-homed in 0.6.15)
 
 Every **event** row in a list — the sidebar's day agenda and Upcoming, the
-panel's day list and Agenda view, and every ```lam``` block — opens with a
-checkbox, the same control and size a task's is. Ticking it marks **that
+panel's day list and Agenda view, and every ```lam``` block — marks **that
 occurrence** done (a weekly meeting can be done on the 6th and still due on the
-13th) and ticking it again clears the mark; a done event shows the theme's green
-tick, its title muted and struck through, and its time and calendar name faded.
+13th). Since **0.6.15** there is no checkbox on the row (0.6.13 put one there, the
+same control a task's is): tapping the row's **time** (`18:35–21:39`, `all day`)
+or its **calendar name** at the right flips the mark, and tapping the **title**
+— or anywhere else on the row — still opens the details modal. Those two carry
+`role="button"`, an `aria-label` of **Mark done** / **Mark not done**, a pointer
+cursor and a `--background-modifier-hover` hover on a `--radius-s` corner, and
+each stops its own click, so one tap never does both. A done event shows a small
+green **✓** immediately before the time (no box), its title muted and struck
+through, and its time and calendar name faded; a cancelled event has no such
+control at all, because there is nothing left to do.
 In the grids a done event is never hidden — a calendar should not have holes —
 so its dot is drawn at 35% opacity and its Week/Day block keeps its place at a
 10% tint with the title struck through.
@@ -827,7 +847,8 @@ occurrence's start, so one event is one mark however it arrived). Publishing is
 unaffected: what goes to the server is the event as it stands. Marks whose
 occurrence is more than 400 days old are pruned on load. The event details modal
 carries **Mark done** / **Mark not done** for every event, read-only ones
-included, and a cancelled event (`STATUS:CANCELLED`) gets no checkbox at all.
+included, and a cancelled event (`STATUS:CANCELLED`) has no way to be marked done
+at all.
 
 ### Opening an `.ics` file (0.6.1)
 
@@ -863,17 +884,25 @@ themes like the rest of the header.
 ### Event details
 
 Tapping an event anywhere — a month chip, an agenda row, a Week/Day block, the
-all-day strip — opens an Obsidian **modal**: the calendar's colour square and the
-title,
-**When**, **Where** (when there is one), the calendar, then the description as
-plain text clamped to six lines with a **Show more** / **Show less** toggle. It
-closes with Obsidian's own `×`, with Esc, with a tap outside it, or with the
-system back button.
+all-day strip — opens an Obsidian **modal**. Since **0.6.15** the calendar's
+colour dot and the event's **title** are in the modal's own title bar, on the line
+the close `×` sits on, wrapping to at most two lines with an ellipsis, and the body
+starts with what the modal is for: **When**, **Where** (when there is one) and the
+**Calendar**, as a two-column grid — labels in `--text-muted` at a fixed width,
+values aligned beside them, one `--size-4-2` gap between rows — then the
+description as plain text clamped to six lines, with **Show more** / **Show less**
+as an underlined `--text-muted` text link under it (a link, not a bar) that only
+appears when there really is more. It closes with Obsidian's own `×`, with Esc,
+with a tap outside it, or with the system back button, and it keeps Obsidian's own
+modal padding, so nothing touches its edges.
 
 An event Lam can change — one on the **own calendar**, or on a **server calendar
-that granted write** — also lists its linked notes as links and carries **Edit**
-and **Delete** buttons (or **Edit series** / **Delete series** for a recurring
-server event). Everything else ends with a faint line saying it is read-only.
+that granted write** — also lists its linked notes as links and, under a faint
+line saying where a change goes, ends with Obsidian's standard
+`modal-button-container`: **Edit** as the call to action (the `mod-cta`) and
+**Delete** in the warning style (`mod-warning`), right-aligned, wrapping on a
+narrow modal. A recurring server event says **Edit series** / **Delete series**
+instead. Everything else ends with a faint line saying it is read-only.
 
 Since **0.6.13** every event that is not cancelled also offers **Mark done** /
 **Mark not done**, beside Edit and Delete where those exist and on its own for a
