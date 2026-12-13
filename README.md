@@ -450,8 +450,8 @@ one being created. Commands: **Open full calendar** (and the sidebar button).
   down the pane — and a cell shows round dots for events and round rings for
   tasks under the day number (or squares, per **Marker style**) — up to six in
   one row, with five and a faint `+` when the day holds more (0.6.15) — which is
-  centred so it sits exactly above them. With **Show week numbers** on, a narrow leading
-  column carries each row's week number (0.6.14). The grid and the selected day's
+  centred so it sits exactly above them. With **Show week numbers** on, a narrow
+  leading column carries each row's week number (0.6.14). The grid and the selected day's
   agenda then scroll together under
   the header, and neither is sized from the pane's height, so a pane shortened by
   the on-screen keyboard (with the search field focused) scrolls instead of
@@ -664,8 +664,8 @@ The leading cell has ONE fixed width, the wider of the two things either kind
 puts there — the longest time a day can print (`12:05–14:59`, ~11ch in tabular
 figures) and the theme's checkbox — so an event's time sits at the list's left
 edge, a task's box sits at it too, and the titles of both kinds line up to the
-pixel (every row is its own grid, so only a fixed width can promise that). Rows are
-separated by hairlines and hover with `--background-modifier-hover`.
+pixel (every row is its own grid, so only a fixed width can promise that). Rows
+are separated by hairlines and hover with `--background-modifier-hover`.
 
 Since **0.6.11** the source earns the title's line only when it is a **stamp** on
 it, and the title always has priority for the first line:
