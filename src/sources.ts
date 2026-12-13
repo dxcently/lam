@@ -108,6 +108,36 @@ export function nonVaultSettings(stored: Record<string, CalendarSettings>): Reco
 }
 
 /* ------------------------------------------------------------------ */
+/* What Lam may write to                                               */
+/* ------------------------------------------------------------------ */
+
+/** The `caldav:` keys a note rename may be followed on: a collection that granted
+ *  write, and never Lam's one-way publish target — that mirror is not edited. */
+export function renameableCalendars(
+	stored: Record<string, CalendarSettings>,
+	publishKey: string,
+): string[] {
+	const out: string[] = [];
+	for (const [key, settings] of Object.entries(stored)) {
+		if (!isCalDavKey(key) || settings.writable !== true || key === publishKey) continue;
+		out.push(key);
+	}
+	return out;
+}
+
+/** Why a server collection may not be written here, in words; "" when it may. */
+export function serverWriteRefusal(
+	stored: Record<string, CalendarSettings>,
+	key: string,
+	publishKey: string,
+): string {
+	if (!isCalDavKey(key)) return "that is not a server calendar.";
+	if (key === publishKey) return "that collection is Lam's own mirror — edit the event in the vault calendar instead.";
+	if (stored[key]?.writable !== true) return "that calendar is read-only — the server did not grant write access.";
+	return "";
+}
+
+/* ------------------------------------------------------------------ */
 /* The header's filter list                                            */
 /* ------------------------------------------------------------------ */
 

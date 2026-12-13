@@ -97,6 +97,12 @@ export function noteUri(vaultName: string, path: string): string {
 	return `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(path)}`;
 }
 
+/** True when a value holds a control character — a line break, a NUL, an ESC.
+ *  Such a value would end a property's line and start another one. */
+export function hasControlCharacters(value: string): boolean {
+	return /[\u0000-\u001f\u007f]/.test(value);
+}
+
 /** True when an `ATTACH` value is one of Lam's own note links. */
 function isNoteUri(value: string): boolean {
 	return value.startsWith("obsidian://open?");
@@ -188,7 +194,7 @@ export function parseOwnEvent(source: string): OwnEventDraft | null {
 	return component ? draftOf(component) : null;
 }
 
-/** A `DTSTART`/`DTEND` value for one end of a draft. */
+/** A `DTSTART`/`DTEND` value for one end of a draft, as a date or a UTC time. */
 function timeValue(value: string, allDay: boolean): ICAL.Time | null {
 	if (allDay) {
 		const day = value.slice(0, 10);
@@ -200,6 +206,96 @@ function timeValue(value: string, allDay: boolean): ICAL.Time | null {
 	return local ? ICAL.Time.fromJSDate(local, true) : null;
 }
 
+/** A `TZID` parameter's value on a property; "" when it carries none. */
+function tzidOf(component: ICAL.Component, name: string): string {
+	const value = component.getFirstProperty(name)?.getParameter("tzid");
+	return value == null ? "" : String(value);
+}
+
+/** The `VTIMEZONE` a TZID names, from the file's own definition; `null` if absent. */
+function zoneOf(component: ICAL.Component, tzid: string): ICAL.Timezone | null {
+	try {
+		return component.getTimeZoneByID(tzid) ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/** A time as a zone's own wall clock, still floating (no `Z`), plus the TZID to write.
+ *  An unresolvable TZID falls back to UTC with no TZID: the two never mix. */
+function zonedValue(
+	component: ICAL.Component,
+	value: string,
+	tzid: string,
+): { time: ICAL.Time; tzid: string } | null {
+	const utc = timeValue(value, false);
+	if (!utc) return null;
+	if (tzid === "") return { time: utc, tzid: "" };
+	const zone = zoneOf(component, tzid);
+	return zone ? { time: utc.convertToZone(zone), tzid } : { time: utc, tzid: "" };
+}
+
+/** Write one date-time property, keeping its other parameters and its TZID policy. */
+function writeTimeProperty(component: ICAL.Component, name: string, time: ICAL.Time, tzid: string): void {
+	const property = component.getFirstProperty(name) ?? component.addPropertyWithValue(name, time);
+	property.setValue(time);
+	if (time.isDate || tzid === "") property.removeParameter("tzid");
+	else property.setParameter("tzid", tzid);
+}
+
+/** The times a draft holds, as they compare: unchanged means untouched. */
+function timeKey(allDay: boolean, start: string, end: string): string {
+	if (!allDay) return `T:${start.slice(0, 16)}:${end.slice(0, 16)}`;
+	const from = start.slice(0, 10);
+	const to = end.slice(0, 10) < from ? from : end.slice(0, 10);
+	return `D:${from}:${to}`;
+}
+
+/** `DTSTART`/`DTEND`: left exactly as loaded when the form did not move them. */
+function applyTimes(component: ICAL.Component, draft: OwnEventDraft): void {
+	const loaded = draftOf(component);
+	// A title-only edit must not touch the times: rewriting them is what turned a
+	// TZID value into an invalid `Z` one and shifted a series across a DST change.
+	if (
+		loaded !== null &&
+		loaded.allDay === draft.allDay &&
+		timeKey(loaded.allDay, loaded.start, loaded.end) === timeKey(draft.allDay, draft.start, draft.end)
+	) {
+		return;
+	}
+
+	if (draft.allDay) {
+		const from = draft.start.slice(0, 10);
+		const to = draft.end.slice(0, 10) < from ? from : draft.end.slice(0, 10);
+		// A file's all-day `DTEND` is EXCLUSIVE; Lam's draft end is inclusive.
+		const start = timeValue(from, true);
+		const end = timeValue(addDays(to, 1), true);
+		if (start) writeTimeProperty(component, "dtstart", start, "");
+		if (start && end) {
+			component.removeAllProperties("duration");
+			writeTimeProperty(component, "dtend", end, "");
+		} else if (start) component.removeAllProperties("dtend");
+		return;
+	}
+
+	// A new `DTEND` has no TZID of its own: it follows `DTSTART`'s, so start and
+	// end stay in one zone rather than half of the event being UTC.
+	const endTzid = component.getFirstProperty("dtend") ? tzidOf(component, "dtend") : tzidOf(component, "dtstart");
+	const start = zonedValue(component, draft.start, tzidOf(component, "dtstart"));
+	if (!start) return;
+	writeTimeProperty(component, "dtstart", start.time, start.tzid);
+
+	const end = zonedValue(component, draft.end, endTzid);
+	if (!end) {
+		component.removeAllProperties("dtend");
+		return;
+	}
+	// `DTEND` and `DURATION` are mutually exclusive: a resource written by another
+	// app may carry only a `DURATION`, and setting both is invalid.
+	component.removeAllProperties("duration");
+	writeTimeProperty(component, "dtend", end.time, end.tzid);
+}
+
 function setOrRemove(component: ICAL.Component, name: string, value: string): void {
 	if (value.trim() === "") component.removeAllProperties(name);
 	else component.updatePropertyWithValue(name, value);
@@ -209,18 +305,7 @@ function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: 
 	component.updatePropertyWithValue("uid", draft.uid);
 	component.updatePropertyWithValue("summary", draft.title.trim() === "" ? "(no title)" : draft.title);
 
-	const start = timeValue(draft.start, draft.allDay);
-	// A file's all-day `DTEND` is EXCLUSIVE; Lam's draft end is inclusive, like
-	// every other all-day end in the plugin.
-	const allDayEnd = draft.end.slice(0, 10) < draft.start.slice(0, 10) ? draft.start : draft.end;
-	const end = timeValue(draft.allDay ? addDays(allDayEnd.slice(0, 10), 1) : draft.end, draft.allDay);
-	if (start) component.updatePropertyWithValue("dtstart", start);
-	if (start && end) {
-		// `DTEND` and `DURATION` are mutually exclusive: a resource written by
-		// another app may carry only a `DURATION`, and setting both is invalid.
-		component.removeAllProperties("duration");
-		component.updatePropertyWithValue("dtend", end);
-	} else if (start) component.removeAllProperties("dtend");
+	applyTimes(component, draft);
 
 	setOrRemove(component, "location", draft.location);
 	setOrRemove(component, "description", draft.description);
@@ -232,7 +317,9 @@ function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: 
 		if (isNoteUri(String(property.getFirstValue() ?? ""))) component.removeProperty(property);
 	}
 	for (const note of draft.notes) {
-		if (note.trim() === "") continue;
+		// A note path is written as a property VALUE: a line break in it would inject
+		// properties of its own, so a value Lam cannot keep on one line is dropped.
+		if (note.trim() === "" || hasControlCharacters(note)) continue;
 		component.addPropertyWithValue(NOTE_PROPERTY, note);
 		component.addPropertyWithValue("attach", noteUri(vaultName, note));
 	}

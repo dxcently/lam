@@ -11,7 +11,9 @@ import {
 	occursWithin,
 	ownSettings,
 	OWN_KEY,
+	renameableCalendars,
 	setAllCalendarsShown,
+	serverWriteRefusal,
 	setCalendarShown,
 	TASKS_KEY,
 	tasksColor,
@@ -453,5 +455,34 @@ describe("setAllCalendarsShown", () => {
 		expect(next["Calendar/B.ics"].color).toBe("#e0533d");
 		// The own calendar was not in the stored record, so it gets a palette colour.
 		expect(next[OWN_KEY].show).toBe(true);
+	});
+});
+
+describe("what Lam may write to", () => {
+	const writable = caldavKey("server-1", "/personal/");
+	const readOnly = caldavKey("server-1", "/holidays/");
+	const mirror = caldavKey("server-2", "/lam/");
+	const calendars: Record<string, CalendarSettings> = {
+		[writable]: { color: "#111111", show: true, name: "Personal", writable: true },
+		[readOnly]: { color: "#222222", show: true, name: "Holidays", writable: false },
+		[mirror]: { color: "#333333", show: true, name: "Lam", writable: true },
+		[OWN_KEY]: { color: "#444444", show: true },
+	};
+
+	it("follows a note rename onto a calendar that granted write, and nowhere else", () => {
+		// A note rename is a WRITE: read-only collections and Lam's own one-way
+		// mirror are left alone, and so is anything that is not a server calendar.
+		expect(renameableCalendars(calendars, mirror)).toEqual([writable]);
+		expect(renameableCalendars(calendars, "")).toEqual([writable, mirror]);
+		expect(renameableCalendars({}, "")).toEqual([]);
+	});
+
+	it("says why a server write is refused, in the words the notice uses", () => {
+		expect(serverWriteRefusal(calendars, writable, mirror)).toBe("");
+		expect(serverWriteRefusal(calendars, readOnly, mirror)).toContain("read-only");
+		expect(serverWriteRefusal(calendars, mirror, mirror)).toContain("own mirror");
+		// A calendar nobody ticked is not writable yet, and a vault key never is.
+		expect(serverWriteRefusal(calendars, caldavKey("server-9", "/x/"), mirror)).toContain("read-only");
+		expect(serverWriteRefusal(calendars, OWN_KEY, mirror)).toBe("that is not a server calendar.");
 	});
 });

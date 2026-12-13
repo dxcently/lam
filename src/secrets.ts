@@ -1,5 +1,8 @@
 /** Where a CalDAV password lives: Obsidian's secret storage, never data.json. */
 
+import { Notice } from "obsidian";
+import { serverSectionTitle } from "./sources";
+import { serverAddress } from "./serverUrl";
 import type { SecretStorage } from "obsidian";
 import type { CalDavServer } from "./types";
 import type LamPlugin from "./main";
@@ -18,4 +21,15 @@ export function serverPassword(plugin: LamPlugin, server: CalDavServer): string 
 	} catch {
 		return null;
 	}
+}
+
+/** True when Lam must send this server nothing at all; the reason is said once. */
+export function serverRefused(plugin: LamPlugin, server: CalDavServer): boolean {
+	const refusal = serverAddress(server.url).refusal;
+	if (refusal === "") return false;
+	if (!plugin.urlRefusals.has(server.id)) {
+		plugin.urlRefusals.add(server.id);
+		new Notice(`Lam: ${serverSectionTitle(server)} — ${refusal}.`);
+	}
+	return true;
 }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import ICAL from "ical.js";
 import {
 	OwnFileUnreadable,
 	queueOwnWrite,
@@ -23,10 +24,12 @@ import {
 	renameNoteInIcs,
 	renameNoteInOwnCalendar,
 	serializeOwnCalendar,
+	updateEventInCalendar,
 	upsertOwnEvent,
 	OWN_FILE_NAME,
 	type OwnEventDraft,
 } from "./own";
+import { formatLocalDateTime } from "./dates";
 
 const VAULT = "My Vault";
 
@@ -253,6 +256,22 @@ describe("linked notes", () => {
 		expect(props["X-LAM-NOTE"]).toEqual(["Notes/Three.md"]);
 		expect(props.ATTACH).toEqual(["https://example.com/file.pdf", noteUri(VAULT, "Notes/Three.md")]);
 		expect(parseOwnEvent(edited)?.notes).toEqual(["Notes/Three.md"]);
+	});
+
+	it("drops a note path that would break its property onto a second line", () => {
+		// A note path is a property VALUE: a line break in it writes properties of
+		// its own, so it is refused rather than escaped.
+		const notes = ["Notes/One.md", "bad\nX-LAM-NOTE:Injected.md", "bad\rX-LAM-NOTE:Injected.md", "bad\u0000.md"];
+		const created = properties(createEventIcs(draft({ notes }), VAULT));
+		expect(created["X-LAM-NOTE"]).toEqual(["Notes/One.md"]);
+		expect(created.ATTACH).toEqual([noteUri(VAULT, "Notes/One.md")]);
+		expect(Object.keys(created).filter((key) => key.startsWith("bad"))).toEqual([]);
+
+		// The same on an edit, over a body that already links a note.
+		const existing = createEventIcs(draft({ notes: ["Notes/One.md"] }), VAULT);
+		const edited = properties(upsertOwnEvent(existing, draft({ notes }), VAULT));
+		expect(edited["X-LAM-NOTE"]).toEqual(["Notes/One.md"]);
+		expect(parseOwnEvent(upsertOwnEvent(existing, draft({ notes }), VAULT))?.notes).toEqual(["Notes/One.md"]);
 	});
 
 	it("follows a note that was renamed or moved", () => {
@@ -675,5 +694,236 @@ describe("an own file that exists but cannot be read", () => {
 			done = "second";
 		});
 		expect(done).toBe("second");
+	});
+});
+
+/* ------------------------------------------------------------------ */
+/* A time another app wrote in its own zone                            */
+/* ------------------------------------------------------------------ */
+
+/** A real Europe/Berlin definition: the DST rules matter to these cases. */
+const BERLIN_ZONE = [
+	"BEGIN:VTIMEZONE",
+	"TZID:Europe/Berlin",
+	"BEGIN:STANDARD",
+	"DTSTART:19701025T030000",
+	"TZOFFSETFROM:+0200",
+	"TZOFFSETTO:+0100",
+	"RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+	"TZNAME:CET",
+	"END:STANDARD",
+	"BEGIN:DAYLIGHT",
+	"DTSTART:19700329T020000",
+	"TZOFFSETFROM:+0100",
+	"TZOFFSETTO:+0200",
+	"RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+	"TZNAME:CEST",
+	"END:DAYLIGHT",
+	"END:VTIMEZONE",
+];
+
+/** A weekly series at 14:00 Berlin, as another app's server hands it over. */
+const ZONED_SERIES = [
+	"BEGIN:VCALENDAR",
+	"VERSION:2.0",
+	"PRODID:-//DAVx5//EN",
+	...BERLIN_ZONE,
+	"BEGIN:VEVENT",
+	"UID:series@example.com",
+	"DTSTAMP:20260101T000000Z",
+	"DTSTART;TZID=Europe/Berlin:20260105T140000",
+	"DTEND;TZID=Europe/Berlin:20260105T150000",
+	"RRULE:FREQ=WEEKLY",
+	"SUMMARY:Standup",
+	"SEQUENCE:2",
+	"END:VEVENT",
+	"END:VCALENDAR",
+].join("\r\n") + "\r\n";
+
+/** `source`'s first VEVENT as ical.js sees it, with the file's own zone. */
+function veventOf(source: string): { event: ICAL.Component; zone: ICAL.Timezone } {
+	const root = new ICAL.Component(ICAL.parse(source));
+	const event = root.getAllSubcomponents("vevent")[0];
+	const zone = root.getTimeZoneByID("Europe/Berlin");
+	return { event, zone };
+}
+
+/** A draft value one hour later than `value`, as a local wall clock. */
+function anHourAfter(value: string): string {
+	const parsed = new Date(`${value.length === 16 ? value : `${value}T00:00`}:00`);
+	return formatLocalDateTime(new Date(parsed.getTime() + 3600_000)).slice(0, 16);
+}
+
+describe("editing an event another app wrote in a time zone", () => {
+	it("leaves DTSTART and DTEND byte-for-byte when only the title changed", () => {
+		const loaded = parseOwnEvent(ZONED_SERIES);
+		expect(loaded).not.toBeNull();
+		const renamed: OwnEventDraft = { ...(loaded as OwnEventDraft), title: "Standup (renamed)" };
+		const edited = updateEventInCalendar(ZONED_SERIES, renamed, VAULT);
+		expect(edited).not.toBeNull();
+
+		const before = properties(ZONED_SERIES);
+		const after = properties(edited ?? "");
+		// The property line, its TZID parameter and its value all survive untouched:
+		// a rewrite here is what wrote `TZID=…:…Z` and shifted the series at DST.
+		expect(after["DTSTART;TZID=Europe/Berlin"]).toEqual(before["DTSTART;TZID=Europe/Berlin"]);
+		expect(after["DTEND;TZID=Europe/Berlin"]).toEqual(before["DTEND;TZID=Europe/Berlin"]);
+		expect(after["DTSTART;TZID=Europe/Berlin"]).toEqual(["20260105T140000"]);
+		expect(after.SUMMARY).toEqual(["Standup (renamed)"]);
+		expect(after.SEQUENCE).toEqual(["3"]);
+	});
+
+	it("moves a TZID event by its own wall clock, never as TZID plus Z", () => {
+		const loaded = parseOwnEvent(ZONED_SERIES) as OwnEventDraft;
+		const moved: OwnEventDraft = {
+			...loaded,
+			start: anHourAfter(loaded.start),
+			end: anHourAfter(loaded.end),
+		};
+		const edited = updateEventInCalendar(ZONED_SERIES, moved, VAULT);
+		expect(edited).not.toBeNull();
+		const source = edited ?? "";
+
+		// A valid TZID value is floating: the instant is the zone's job, not a `Z`'s.
+		expect(properties(source)["DTSTART;TZID=Europe/Berlin"]).toEqual(["20260105T150000"]);
+		expect(properties(source)["DTEND;TZID=Europe/Berlin"]).toEqual(["20260105T160000"]);
+		expect(source).not.toMatch(/TZID=[^:\r\n]+:[^:\r\n]*Z/);
+
+		// …and the form reads it back as the same local time it asked for.
+		expect(parseOwnEvent(source)?.start).toBe(moved.start);
+		expect(parseOwnEvent(source)?.end).toBe(moved.end);
+	});
+
+	it("keeps every instance of the series at that wall clock across a DST change", () => {
+		const loaded = parseOwnEvent(ZONED_SERIES) as OwnEventDraft;
+		const edited = updateEventInCalendar(ZONED_SERIES, { ...loaded, title: "Standup" }, VAULT);
+		const { event, zone } = veventOf(edited ?? "");
+		const series = new ICAL.Event(event);
+		const iterator = series.iterator();
+
+		const hours: number[] = [];
+		const offsets: number[] = [];
+		for (let i = 0; i < 40; i++) {
+			const next = iterator.next();
+			if (!next) break;
+			hours.push(next.convertToZone(zone).hour);
+			offsets.push(next.convertToZone(ICAL.Timezone.utcTimezone).hour);
+		}
+		// 40 weekly instances reach July, so both sides of the March change are in.
+		expect(hours).toHaveLength(40);
+		expect(new Set(hours)).toEqual(new Set([14]));
+		// The instant moves with the offset; the wall clock does not.
+		expect(new Set(offsets)).toEqual(new Set([13, 12]));
+	});
+
+	it("writes UTC and drops a TZID it cannot resolve", () => {
+		const unknown = [
+			"BEGIN:VCALENDAR",
+			"VERSION:2.0",
+			"PRODID:-//DAVx5//EN",
+			"BEGIN:VEVENT",
+			"UID:odd@example.com",
+			"DTSTART;TZID=Mars/Olympus:20260105T140000",
+			"DTEND;TZID=Mars/Olympus:20260105T150000",
+			"SUMMARY:Odd zone",
+			"END:VEVENT",
+			"END:VCALENDAR",
+		].join("\r\n");
+		const loaded = parseOwnEvent(unknown) as OwnEventDraft;
+		const edited = updateEventInCalendar(
+			unknown,
+			{ ...loaded, start: anHourAfter(loaded.start), end: anHourAfter(loaded.end) },
+			VAULT,
+		);
+		const props = properties(edited ?? "");
+		// A TZID and a `Z` value must never stand together, so the TZID goes.
+		expect(Object.keys(props).filter((key) => key.startsWith("DTSTART"))).toEqual(["DTSTART"]);
+		expect(props.DTSTART?.[0]).toMatch(/^\d{8}T\d{6}Z$/);
+	});
+
+	it("keeps a UTC event UTC and a floating one floating", () => {
+		const utc = [
+			"BEGIN:VCALENDAR",
+			"VERSION:2.0",
+			"PRODID:-//other//EN",
+			"BEGIN:VEVENT",
+			"UID:utc@example.com",
+			"DTSTART:20260105T140000Z",
+			"DTEND:20260105T150000Z",
+			"SUMMARY:UTC",
+			"END:VEVENT",
+			"END:VCALENDAR",
+		].join("\r\n");
+		const utcDraft = parseOwnEvent(utc) as OwnEventDraft;
+		const utcEdited = updateEventInCalendar(utc, { ...utcDraft, title: "UTC (renamed)" }, VAULT);
+		// An unchanged UTC value is not rewritten at all.
+		expect(properties(utcEdited ?? "").DTSTART).toEqual(["20260105T140000Z"]);
+
+		const utcMoved = updateEventInCalendar(
+			utc,
+			{ ...utcDraft, start: anHourAfter(utcDraft.start), end: anHourAfter(utcDraft.end) },
+			VAULT,
+		);
+		expect(properties(utcMoved ?? "").DTSTART).toEqual(["20260105T150000Z"]);
+		expect(Object.keys(properties(utcMoved ?? ""))).not.toContain("DTSTART;TZID=");
+
+		const floating = utc.replace("T140000Z", "T140000").replace("T150000Z", "T150000");
+		const floatingDraft = parseOwnEvent(floating) as OwnEventDraft;
+		const floatingMoved = updateEventInCalendar(
+			floating,
+			{ ...floatingDraft, start: anHourAfter(floatingDraft.start), end: anHourAfter(floatingDraft.end) },
+			VAULT,
+		);
+		// Lam writes a floating value as UTC, and reads it back at the same hour.
+		expect(parseOwnEvent(floatingMoved ?? "")?.start).toBe(anHourAfter(floatingDraft.start));
+	});
+
+	it("keeps an all-day event all-day, VALUE=DATE included", () => {
+		const allDay = calendarOf([draft({ uid: "lam-a", allDay: true, start: "2026-01-08", end: "2026-01-09" })]);
+		const loaded = parseOwnEvent(allDay) as OwnEventDraft;
+		expect(loaded.allDay).toBe(true);
+
+		const renamed = updateEventInCalendar(allDay, { ...loaded, title: "Off" }, VAULT);
+		expect(properties(renamed ?? "")["DTSTART;VALUE=DATE"]).toEqual(["20260108"]);
+		expect(properties(renamed ?? "")["DTEND;VALUE=DATE"]).toEqual(["20260110"]);
+
+		const moved = updateEventInCalendar(allDay, { ...loaded, start: "2026-01-09", end: "2026-01-09" }, VAULT);
+		expect(properties(moved ?? "")["DTSTART;VALUE=DATE"]).toEqual(["20260109"]);
+		expect(properties(moved ?? "")["DTEND;VALUE=DATE"]).toEqual(["20260110"]);
+		expect(parseOwnEvent(moved ?? "")).toMatchObject({ allDay: true, start: "2026-01-09", end: "2026-01-09" });
+	});
+});
+
+describe("editing a zoned event from a device that is not on UTC", () => {
+	// The conversion reads local time, so it is checked in a zone that is not UTC.
+	beforeAll(() => {
+		vi.stubEnv("TZ", "America/New_York");
+	});
+	afterAll(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("reads and writes the same wall clock from another zone", () => {
+		// 14:00 Berlin in January is 13:00 UTC, which is 08:00 in New York.
+		const loaded = parseOwnEvent(ZONED_SERIES) as OwnEventDraft;
+		expect(loaded.start).toBe("2026-01-05T08:00");
+		expect(loaded.end).toBe("2026-01-05T09:00");
+
+		const moved: OwnEventDraft = {
+			...loaded,
+			start: anHourAfter(loaded.start),
+			end: anHourAfter(loaded.end),
+		};
+		const edited = updateEventInCalendar(ZONED_SERIES, moved, VAULT);
+		// The intended instant survives a device in another zone…
+		expect(properties(edited ?? "")["DTSTART;TZID=Europe/Berlin"]).toEqual(["20260105T150000"]);
+		// …and so does the local time the form reads back.
+		expect(parseOwnEvent(edited ?? "")?.start).toBe("2026-01-05T09:00");
+	});
+
+	it("still leaves an untouched zoned value alone", () => {
+		const loaded = parseOwnEvent(ZONED_SERIES) as OwnEventDraft;
+		const edited = updateEventInCalendar(ZONED_SERIES, { ...loaded, title: "Standup (renamed)" }, VAULT);
+		expect(properties(edited ?? "")["DTSTART;TZID=Europe/Berlin"]).toEqual(["20260105T140000"]);
 	});
 });

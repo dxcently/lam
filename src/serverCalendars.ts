@@ -7,6 +7,7 @@ import {
 	type CalendarResource,
 	type DiscoveredCalendar,
 } from "./caldav";
+import { storedHref } from "./caldavWrite";
 import { addDays, diffDays, pad2 } from "./dates";
 import { IcsCalendar } from "./ics";
 import { OWN_CALENDAR_NAME, parseOwnEvent } from "./own";
@@ -30,6 +31,7 @@ const MAX_FETCH_DAYS = 366;
 const RETRY_QUIET_MS = 60_000;
 
 export interface ServerResource {
+	/** Decoded path under the server base — what `caldavWrite.resourceUrl` rebuilds. */
 	href: string;
 	etag: string;
 	data: string;
@@ -157,6 +159,8 @@ export async function refreshServers(
 		for (const server of plugin.settings.servers) {
 			const keys = serverCalendarKeys(plugin, server);
 			if (keys.length === 0) continue;
+			// A server Lam may not send a password to is not asked anything at all.
+			if (secrets.serverRefused(plugin, server)) continue;
 			plugin.serverAttempts.set(server.id, Date.now());
 			const password = secrets.serverPassword(plugin, server);
 
@@ -244,7 +248,7 @@ async function loadCalendar(plugin: LamPlugin,
 		const calendar = IcsCalendar.parse(ics);
 		const events = calendar ? calendar.occurrences(window.from, window.to) : [];
 		const changed = rememberFetch(plugin, key, window, events);
-		indexResources(plugin, key, resources);
+		indexResources(plugin, key, server.url, resources);
 		await readPrivileges(plugin, key);
 		return { ok: true, changed, error: "" };
 	} catch (error) {
@@ -254,14 +258,21 @@ async function loadCalendar(plugin: LamPlugin,
 }
 
 /** Replace one calendar's resource index from a fetched reply. */
-function indexResources(plugin: LamPlugin, key: string, resources: readonly CalendarResource[]): void {
+function indexResources(
+	plugin: LamPlugin,
+	key: string,
+	serverUrl: string,
+	resources: readonly CalendarResource[],
+): void {
 	const map = new Map<string, ServerResource>();
 	for (const resource of resources) {
 		const draft = parseOwnEvent(resource.data);
 		const uid = draft?.uid ?? "";
 		if (uid === "") continue;
 		map.set(uid, {
-			href: resource.href,
+			// A server under a path prefix, or one that escapes its hrefs, must not
+			// come back as `<base>/<base>/<escaped>`: store the path it means.
+			href: storedHref(resource.href, serverUrl),
 			etag: resource.etag,
 			data: resource.data,
 			notes: draft?.notes ?? [],
@@ -309,6 +320,7 @@ export function serverFor(
 	if (!parts) return null;
 	const server = plugin.settings.servers.find((item) => item.id === parts.serverId);
 	if (!server) return null;
+	if (secrets.serverRefused(plugin, server)) return null;
 	const password = secrets.serverPassword(plugin, server);
 	return password === null ? null : { server, path: parts.path, password };
 }

@@ -1,6 +1,6 @@
 /** The three CalDAV write requests, and what an HTTP status means for a write. */
 
-import { authHeaders, calendarUrl } from "./caldavXml";
+import { authHeaders, calendarUrl, hrefToPath } from "./caldavXml";
 
 /** One HTTP request, in the shape `requestUrl` takes. */
 export interface HttpRequest {
@@ -22,6 +22,12 @@ function encodeSegment(segment: string): string {
 	return encodeURIComponent(segment).replace(/%40|%3A|%24|%26|%2B|%2C|%3B|%3D/gi, (escape) =>
 		decodeURIComponent(escape),
 	);
+}
+
+/** The href to store for a fetched resource: a decoded path under the server base,
+ *  whatever form the REPORT's `<href>` came back in — `resourceUrl` rebuilds it. */
+export function storedHref(href: string, serverUrl: string): string {
+	return hrefToPath(href, serverUrl);
 }
 
 export function resourceUrl(serverUrl: string, href: string): string {

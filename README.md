@@ -59,6 +59,14 @@ The password never enters the plugin's data: it lives in **Obsidian's secret
 storage**, and Lam keeps only the name of that secret. Without secret storage Lam
 refuses to store a password rather than fall back to a file.
 
+The base URL is saved when you **leave the field**, not on every keystroke, and a
+password belongs to the origin it was given for: move a server to another host,
+port or scheme and Lam detaches the password (the secret itself stays in storage)
+and asks for it again, while a change of path only keeps it. Plain `http://` is
+refused for every host but this machine (`localhost`, `127.0.0.1`, `[::1]`): the
+warning under the field says so, and nothing is sent to that server until its
+address is `https://`.
+
 ### The own calendar
 
 Lam can create, edit and delete events in **one calendar of its own**, kept in
