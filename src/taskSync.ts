@@ -468,38 +468,37 @@ async function removeFinishedDay(
 }
 
 /** Re-open a DONE repeating line and throw away the next occurrence completing it
- *  wrote, in one write: undoing a completion must not leave two open repeats. */
-async function reopenCompletedRepeat(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<void> {
+ *  wrote, in one write: undoing a completion must not leave two open repeats.
+ *  False when the line in the note is no longer a finished repeating one, so the
+ *  ordinary tick still gets its turn. */
+async function reopenCompletedRepeat(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<boolean> {
 	const file = taskFile(plugin, task);
-	if (!file) return;
-	let failure: string | null = null;
+	if (!file) return false;
+	let missed = false;
 
 	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
 		const index = locateTaskLine(lines, task.line, task.raw);
-		if (index < 0) {
-			failure = "Lam: that task line has changed — re-open the task from the note.";
-			return data;
-		}
-		const reopened = undoCompletedRepeat({
-			lines,
-			index,
-			symbol,
-			statuses: plugin.statuses,
-			format: defaultTaskFormat(plugin),
-		});
+		const reopened =
+			index < 0
+				? null
+				: undoCompletedRepeat({
+						lines,
+						index,
+						symbol,
+						statuses: plugin.statuses,
+						format: defaultTaskFormat(plugin),
+					});
 		if (reopened === null) {
-			failure = "Lam: that line is no longer a repeating task.";
+			missed = true;
 			return data;
 		}
 		return reopened.join("\n");
 	});
 
-	if (failure) {
-		new Notice(failure);
-		return;
-	}
+	if (missed) return false;
 	await afterTaskWrite(plugin, file, text);
+	return true;
 }
 
 /** Set the status of one day of a task. A projected occurrence of a repeating
@@ -538,8 +537,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 
 	// Re-opening a done repeating line takes back the occurrence completing it wrote.
 	if (task.recurrence && isDone(task) && isOpenType(statusOf(plugin.statuses, symbol).type)) {
-		await reopenCompletedRepeat(plugin, task, symbol);
-		return;
+		if (await reopenCompletedRepeat(plugin, task, symbol)) return;
 	}
 
 	// A finished copy of a repeating day is undone by removing it, not by opening it.
@@ -629,8 +627,8 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 
 	// Unticking a done repeating line re-opens it and takes its next line with it.
 	if (task.recurrence && isDone(task)) {
-		await reopenCompletedRepeat(plugin, task, nextSymbol(plugin.statuses, statusChar(task.raw) ?? " "));
-		return;
+		const open = nextSymbol(plugin.statuses, statusChar(task.raw) ?? " ");
+		if (await reopenCompletedRepeat(plugin, task, open)) return;
 	}
 
 	// A finished copy of a repeating day is a day's mark, not a task of its own:
