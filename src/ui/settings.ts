@@ -407,7 +407,7 @@ export class LamSettingTab extends PluginSettingTab {
 		const current = options.saved ?? this.plugin.settings.calendars[key];
 		setting.setClass("lam-inline-row");
 		setting.setClass("lam-deadline-row");
-		setting.setName("Treat calendar events as deadlines");
+		setting.setName("Events are deadlines");
 		setting.addToggle((toggle) => {
 			toggle.setValue(current?.deadline === true).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[key];
@@ -416,7 +416,7 @@ export class LamSettingTab extends PluginSettingTab {
 				await this.plugin.saveSettings();
 				this.plugin.renderViews();
 			});
-			toggle.toggleEl.setAttribute("aria-label", "Treat calendar events as deadlines");
+			toggle.toggleEl.setAttribute("aria-label", "Events are deadlines");
 			toggle.setDisabled(!options.show);
 			if (options.block) options.block.toggle = toggle;
 		});
