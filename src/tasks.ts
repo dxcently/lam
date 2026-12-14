@@ -1,6 +1,6 @@
 /** Parsing and rewriting one Obsidian Tasks line. */
 
-import type { Priority, TaskTime, VaultTask } from "./types";
+import type { Priority, TaskFormat, TaskTime, VaultTask } from "./types";
 import { isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
@@ -61,9 +61,9 @@ interface ParsedTaskLine {
 	statusName: string;
 	completed: boolean;
 	cancelled: boolean;
-	/** Description with the emoji fields gone, a leading time still on it. */
+	/** Description with the fields gone, a leading time still on it. */
 	description: string;
-	/** Description with the emoji fields, the priority emoji and a leading time out. */
+	/** Description with the fields and a leading time out. */
 	text: string;
 	/** The time of day the description started with, when it started with one. */
 	time?: TaskTime;
@@ -76,24 +76,76 @@ interface ParsedTaskLine {
 	/** `⏳` when present, else `📅`; `undefined` when the task has neither. */
 	placement?: string;
 	priority?: Priority;
+	/** The notation the line's fields are written in, or `null` when it has none. */
+	format: TaskFormat | null;
+	createdDate?: string;
+	id?: string;
+	dependsOn?: string;
+	onCompletion?: string;
 }
 
-/** One emoji field marker found on a line, as offsets into the line's body. */
+/** A field name Lam reads, whichever notation writes it. */
+type FieldName =
+	| "due"
+	| "scheduled"
+	| "start"
+	| "created"
+	| "completion"
+	| "cancelled"
+	| "repeat"
+	| "priority"
+	| "id"
+	| "dependsOn"
+	| "onCompletion";
+
+/** One field found on a line, in either notation, as offsets into the body. */
 interface FieldMark {
-	emoji: string;
-	/** Offset of the emoji itself. */
+	field: FieldName;
+	notation: TaskFormat;
+	/** Offset of the field's opening: the emoji, or the `[`/`(`. */
 	start: number;
-	end: number;
-	/** Where removing this field from the text stops — see `stripEnds`. */
+	/** Where removing this field from the text stops. */
 	stripEnd: number;
 	/** The value, trimmed: `2026-12-15`, or `every month on the 15th`. */
 	value: string;
 }
 
-const TEXT_FIELDS = new Set(["🔁", "🆔"]);
+/** The emoji fields, and the name each stands for. */
+const EMOJI_FIELDS: Record<string, FieldName> = {
+	"📅": "due",
+	"⏳": "scheduled",
+	"🛫": "start",
+	"➕": "created",
+	"✅": "completion",
+	"❌": "cancelled",
+	"🔁": "repeat",
+	"🆔": "id",
+	"⛔": "dependsOn",
+};
 
-/** The five priority emoji, which stand alone and hold no value. */
-const PRIORITY_EMOJI = new Set(PRIORITIES.map((entry) => entry.emoji));
+/** The Dataview field names Tasks reads and writes, exactly as it spells them. */
+const DATAVIEW_FIELDS: Record<string, FieldName> = {
+	due: "due",
+	scheduled: "scheduled",
+	start: "start",
+	created: "created",
+	completion: "completion",
+	cancelled: "cancelled",
+	repeat: "repeat",
+	priority: "priority",
+	id: "id",
+	dependsOn: "dependsOn",
+	onCompletion: "onCompletion",
+};
+
+/** Fields whose value is free text: removing one takes its whole value with it. */
+const TEXT_FIELDS = new Set<FieldName>(["repeat", "id", "dependsOn", "onCompletion"]);
+
+/** A `[key:: value]` field. The key is exact: an unknown one stays in the title. */
+const DATAVIEW_SQUARE = /\[([A-Za-z][\w-]*)::\s*([^\]]*)\]/g;
+
+/** A `(key:: value)` field — the other notation Tasks reads. */
+const DATAVIEW_ROUND = /\(([A-Za-z][\w-]*)::\s*([^)]*)\)/g;
 
 function valueEnd(body: string, from: number, limit: number): number {
 	let end = limit;
@@ -106,73 +158,122 @@ function valueEnd(body: string, from: number, limit: number): number {
 	}
 }
 
-function fieldMarks(body: string): FieldMark[] {
+/** Every `[key:: value]` and `(key:: value)` field whose key Tasks knows. */
+function dataviewMarks(body: string): FieldMark[] {
 	const marks: FieldMark[] = [];
-	for (const emoji of FIELD_EMOJI) {
-		let at = body.indexOf(emoji);
-		while (at !== -1) {
-			marks.push({ emoji, start: at, end: at + emoji.length, stripEnd: at + emoji.length, value: "" });
-			at = body.indexOf(emoji, at + emoji.length);
-		}
-	}
-	if (marks.length === 0) return marks;
-	marks.sort((a, b) => a.start - b.start);
-
-	for (let index = 0; index < marks.length; index++) {
-		const mark = marks[index];
-		const next = marks[index + 1];
-		// A priority emoji takes no value; it only ends the previous field's.
-		if (PRIORITY_EMOJI.has(mark.emoji)) continue;
-		const limit = next ? next.start : body.length;
-		const valueFrom = mark.start + mark.emoji.length;
-		mark.end = valueEnd(body, valueFrom, limit);
-		mark.value = body.slice(valueFrom, mark.end).trim();
-
-		if (TEXT_FIELDS.has(mark.emoji)) {
-			mark.stripEnd = mark.end;
-		} else {
-			// A date field owns its date and nothing else, so "about the deck" after
-			// it stays in the description.
-			const date = /^\s*(\d{4}-\d{2}-\d{2})/.exec(body.slice(valueFrom, mark.end));
-			mark.stripEnd = date ? valueFrom + date[0].length : valueFrom;
+	for (const pattern of [DATAVIEW_SQUARE, DATAVIEW_ROUND]) {
+		pattern.lastIndex = 0;
+		let match = pattern.exec(body);
+		while (match !== null) {
+			const field = DATAVIEW_FIELDS[match[1]];
+			// `[[a:: b]]` and `![[embed]]` are links, not fields.
+			const before = match.index > 0 ? body[match.index - 1] : "";
+			if (field !== undefined && before !== "[" && before !== "!") {
+				marks.push({
+					field,
+					notation: "dataview",
+					start: match.index,
+					stripEnd: match.index + match[0].length,
+					value: match[2].trim(),
+				});
+			}
+			match = pattern.exec(body);
 		}
 	}
 	return marks;
 }
 
-/** The value of one emoji field, bounded by the next field and any trailing tag. */
-function fieldValue(body: string, emoji: string): string | undefined {
-	const mark = fieldMarks(body).find((candidate) => candidate.emoji === emoji);
+/** Every emoji field, its value bounded by the next field whichever notation that is. */
+function emojiMarks(body: string, others: readonly FieldMark[]): FieldMark[] {
+	const found: { emoji: string; start: number }[] = [];
+	for (const emoji of FIELD_EMOJI) {
+		let at = body.indexOf(emoji);
+		while (at !== -1) {
+			found.push({ emoji, start: at });
+			at = body.indexOf(emoji, at + emoji.length);
+		}
+	}
+	if (found.length === 0) return [];
+	found.sort((a, b) => a.start - b.start);
+
+	const starts = [...found.map((entry) => entry.start), ...others.map((mark) => mark.start)].sort((a, b) => a - b);
+	const marks: FieldMark[] = [];
+	for (const { emoji, start } of found) {
+		const field = EMOJI_FIELDS[emoji];
+		const end = start + emoji.length;
+		if (field === undefined) {
+			// A priority emoji is a field of its own: it takes no value.
+			marks.push({ field: "priority", notation: "emoji", start, stripEnd: end, value: emoji });
+			continue;
+		}
+		const limit = starts.find((position) => position > start) ?? body.length;
+		const value = valueEnd(body, end, limit);
+		const stripEnd = TEXT_FIELDS.has(field) ? value : leadingDateEnd(body, end, value);
+		marks.push({ field, notation: "emoji", start, stripEnd, value: body.slice(end, value).trim() });
+	}
+	return marks;
+}
+
+/** Where a date field's removal stops: after its `YYYY-MM-DD`, so the words
+ *  that follow it stay in the description. */
+function leadingDateEnd(body: string, from: number, limit: number): number {
+	const date = /^\s*(\d{4}-\d{2}-\d{2})/.exec(body.slice(from, limit));
+	return date ? from + date[0].length : from;
+}
+
+/** Both notations' fields, in the order they appear on the line. */
+function fieldMarks(body: string): FieldMark[] {
+	const dataview = dataviewMarks(body);
+	return [...emojiMarks(body, dataview), ...dataview].sort((a, b) => a.start - b.start);
+}
+
+/** The first occurrence of one field on the line — either notation, first wins. */
+function fieldValue(marks: readonly FieldMark[], field: FieldName): string | undefined {
+	const mark = marks.find((candidate) => candidate.field === field);
 	if (!mark || mark.value === "") return undefined;
 	return mark.value;
 }
 
 /** A field holding one `YYYY-MM-DD` date, or `undefined` when it holds none. */
-function dateField(body: string, emoji: string): string | undefined {
-	const value = fieldValue(body, emoji);
+function dateField(marks: readonly FieldMark[], field: FieldName): string | undefined {
+	const value = fieldValue(marks, field);
 	if (value === undefined) return undefined;
 	const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
 	if (!match) return undefined;
 	return isValidYmd(match[1]) ? match[1] : undefined;
 }
 
-function recurrenceField(body: string): string | undefined {
-	return fieldValue(body, "🔁");
-}
-
-/** The strongest priority emoji on the line — Tasks' own rule. */
-function priorityField(text: string): Priority | undefined {
-	for (const { emoji, priority } of PRIORITIES) {
-		if (text.includes(emoji)) return priority;
-	}
+/** One of Tasks' five words, or `undefined` for anything else. */
+function readPriority(value: string): Priority | undefined {
+	const word = value.trim().toLowerCase();
+	const found = PRIORITIES.find((entry) => entry.priority === word);
+	if (found) return found.priority;
+	// Tasks also reads `none`, which is the absence of a priority.
 	return undefined;
 }
 
-/** Removes every recognised emoji field (and its value) from the description. */
-function stripFields(text: string): string {
+/** The strongest priority emoji on the line — Tasks' own rule — unless a
+ *  Dataview field comes first, which then wins as every field does. */
+function priorityField(marks: readonly FieldMark[]): Priority | undefined {
+	const candidates = marks.filter((mark) => mark.field === "priority");
+	const first = candidates[0];
+	if (!first) return undefined;
+	if (first.notation === "dataview") return readPriority(first.value);
+	let strongest: Priority | undefined;
+	for (const { emoji, priority } of PRIORITIES) {
+		if (candidates.some((mark) => mark.value === emoji)) {
+			strongest = priority;
+			break;
+		}
+	}
+	return strongest;
+}
+
+/** Removes every recognised field (and its value) from the description. */
+function stripFields(text: string, marks = fieldMarks(text)): string {
 	let out = "";
 	let cursor = 0;
-	for (const mark of fieldMarks(text)) {
+	for (const mark of marks) {
 		out += text.slice(cursor, mark.start);
 		cursor = mark.stripEnd;
 	}
@@ -190,16 +291,22 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 	const status = statusOf(statuses, symbol);
 	if (status.type === "NON_TASK") return null;
 
-	const startDate = dateField(body, "🛫");
-	const scheduled = dateField(body, "⏳");
-	const due = dateField(body, "📅");
-	const doneDate = dateField(body, "✅");
-	const cancelledDate = dateField(body, "❌");
-	const recurrence = recurrenceField(body);
+	const marks = fieldMarks(body);
+	const startDate = dateField(marks, "start");
+	const scheduled = dateField(marks, "scheduled");
+	const due = dateField(marks, "due");
+	const doneDate = dateField(marks, "completion");
+	const cancelledDate = dateField(marks, "cancelled");
+	const recurrence = fieldValue(marks, "repeat");
 	// The time is read from the start of what is left once the fields are gone,
 	// so a `📅` before the text cannot be read as part of the title either.
-	const description = stripFields(body);
+	const description = stripFields(body, marks);
 	const timed = leadingTaskTime(description);
+	const format = marks.some((mark) => mark.notation === "dataview")
+		? "dataview"
+		: marks.length > 0
+			? "emoji"
+			: null;
 
 	return {
 		indent: m[1],
@@ -219,7 +326,12 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 		cancelledDate,
 		recurrence,
 		placement: scheduled ?? due,
-		priority: priorityField(body),
+		priority: priorityField(marks),
+		format,
+		createdDate: dateField(marks, "created"),
+		id: fieldValue(marks, "id"),
+		dependsOn: fieldValue(marks, "dependsOn"),
+		onCompletion: fieldValue(marks, "onCompletion"),
 	};
 }
 
@@ -250,6 +362,7 @@ export function makeTask(
 		statusType: parsed.statusType,
 		statusName: parsed.statusName,
 		priority: parsed.priority,
+		format: parsed.format,
 	};
 }
 
@@ -261,7 +374,7 @@ export interface TaskLineParts {
 	marker: string;
 	/** The checkbox character. */
 	symbol: string;
-	/** The description, with a leading time of day kept and no emoji fields. */
+	/** The description, with a leading time of day kept and no fields on it. */
 	description: string;
 	priority?: Priority;
 	startDate?: string;
@@ -270,6 +383,12 @@ export interface TaskLineParts {
 	doneDate?: string;
 	cancelledDate?: string;
 	recurrence?: string;
+	createdDate?: string;
+	id?: string;
+	dependsOn?: string;
+	onCompletion?: string;
+	/** The notation to write in; emoji unless the line says Dataview. */
+	format?: TaskFormat | null;
 }
 
 function priorityEmoji(priority: Priority | undefined): string {
@@ -278,22 +397,55 @@ function priorityEmoji(priority: Priority | undefined): string {
 	return found ? found.emoji : "";
 }
 
-/** One task line, written in the order `parseTaskLine` reads it back: the
- *  description, the priority, the 🔁 rule, then the dates. */
-export function serialiseTaskLine(parts: TaskLineParts): string {
-	const symbol = parts.symbol === "" ? " " : parts.symbol[0];
-	const out = `${parts.indent}${parts.marker} [${symbol}]`;
+/** The emoji notation: the priority, the 🔁 rule, then the dates. */
+function emojiFields(parts: TaskLineParts): string[] {
 	const fields: string[] = [];
-	if (parts.description !== "") fields.push(parts.description);
 	const priority = priorityEmoji(parts.priority);
 	if (priority !== "") fields.push(priority);
 	if (parts.recurrence) fields.push(`🔁 ${parts.recurrence}`);
+	if (parts.createdDate) fields.push(`➕ ${parts.createdDate}`);
 	if (parts.startDate) fields.push(`🛫 ${parts.startDate}`);
 	if (parts.scheduled) fields.push(`⏳ ${parts.scheduled}`);
 	if (parts.due) fields.push(`📅 ${parts.due}`);
 	if (parts.doneDate) fields.push(`✅ ${parts.doneDate}`);
 	if (parts.cancelledDate) fields.push(`❌ ${parts.cancelledDate}`);
-	return fields.length === 0 ? out : `${out} ${fields.join(" ")}`;
+	if (parts.id) fields.push(`🆔 ${parts.id}`);
+	if (parts.dependsOn) fields.push(`⛔ ${parts.dependsOn}`);
+	return fields;
+}
+
+/** The Dataview notation, in the order Tasks' own writer uses. */
+function dataviewFields(parts: TaskLineParts): string[] {
+	const pair = (key: string, value: string | undefined): string | undefined =>
+		value === undefined ? undefined : `[${key}:: ${value}]`;
+	return [
+		pair("priority", parts.priority),
+		pair("repeat", parts.recurrence),
+		pair("onCompletion", parts.onCompletion),
+		pair("created", parts.createdDate),
+		pair("start", parts.startDate),
+		pair("scheduled", parts.scheduled),
+		pair("due", parts.due),
+		pair("cancelled", parts.cancelledDate),
+		pair("completion", parts.doneDate),
+		pair("id", parts.id),
+		pair("dependsOn", parts.dependsOn),
+	].filter((field): field is string => field !== undefined);
+}
+
+/** One task line, written so `parseTaskLine` reads it back the same way. */
+export function serialiseTaskLine(parts: TaskLineParts): string {
+	const symbol = parts.symbol === "" ? " " : parts.symbol[0];
+	const out = `${parts.indent}${parts.marker} [${symbol}]`;
+	const prefix = parts.description === "" ? "" : ` ${parts.description}`;
+	if (parts.format !== "dataview") {
+		const fields = emojiFields(parts);
+		return fields.length === 0 ? `${out}${prefix}` : `${out}${prefix} ${fields.join(" ")}`;
+	}
+	// Tasks writes two spaces between the text and its first Dataview field.
+	const fields = dataviewFields(parts);
+	if (fields.length === 0) return `${out}${prefix}`;
+	return `${out}${prefix}${prefix === "" ? " " : "  "}${fields.join(" ")}`;
 }
 
 /** `true` when the task's line renders as finished (DONE, CANCELLED or ✅). */

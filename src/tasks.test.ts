@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { normaliseStatuses } from "./statuses";
-import { isDone, isOpen, leadingTaskTime, makeTask, parseTaskLine, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import {
+	isDone,
+	isOpen,
+	leadingTaskTime,
+	makeTask,
+	parseTaskLine,
+	serialiseTaskLine,
+	setStatusChar,
+	statusChar,
+	toggleTaskLine,
+} from "./tasks";
+import type { TaskFormat } from "./types";
 import { expandOccurrences } from "./recur";
 
 /** A table with a custom "Waiting" status, as a user would configure in Tasks. */
@@ -371,5 +382,160 @@ describe("a timed task's line", () => {
 		const task = makeTask("todo.md", 0, "- [ ] Call at 14:00 📅 2026-12-14");
 		expect(task?.time).toBeUndefined();
 		expect(task?.text).toBe("Call at 14:00");
+	});
+});
+
+/** A line written back from what parsing it read, in its own notation. */
+function roundTrip(line: string, fallback?: TaskFormat): string {
+	const parsed = parseTaskLine(line)!;
+	return serialiseTaskLine({
+		indent: parsed.indent,
+		marker: parsed.marker,
+		symbol: parsed.status,
+		description: parsed.description,
+		priority: parsed.priority,
+		startDate: parsed.startDate,
+		scheduled: parsed.scheduled,
+		due: parsed.due,
+		doneDate: parsed.doneDate,
+		cancelledDate: parsed.cancelledDate,
+		recurrence: parsed.recurrence,
+		createdDate: parsed.createdDate,
+		id: parsed.id,
+		dependsOn: parsed.dependsOn,
+		onCompletion: parsed.onCompletion,
+		format: parsed.format ?? fallback,
+	});
+}
+
+describe("parseTaskLine, Dataview notation (0.6.31)", () => {
+	it("reads each Dataview field on its own", () => {
+		expect(parseTaskLine("- [ ] a [due:: 2026-12-16]")).toMatchObject({
+			due: "2026-12-16",
+			placement: "2026-12-16",
+			text: "a",
+			format: "dataview",
+		});
+		expect(parseTaskLine("- [ ] a [scheduled:: 2026-12-15]")).toMatchObject({
+			scheduled: "2026-12-15",
+			placement: "2026-12-15",
+			text: "a",
+		});
+		expect(parseTaskLine("- [ ] a [start:: 2026-12-14]")).toMatchObject({ startDate: "2026-12-14", text: "a" });
+		expect(parseTaskLine("- [ ] a [created:: 2026-12-01]")).toMatchObject({ createdDate: "2026-12-01", text: "a" });
+		expect(parseTaskLine("- [x] a [completion:: 2026-12-13]")).toMatchObject({ doneDate: "2026-12-13", text: "a" });
+		expect(parseTaskLine("- [-] a [cancelled:: 2026-12-13]")).toMatchObject({
+			cancelledDate: "2026-12-13",
+			text: "a",
+		});
+		expect(parseTaskLine("- [ ] a [repeat:: every week]")).toMatchObject({ recurrence: "every week", text: "a" });
+		expect(parseTaskLine("- [ ] a [id:: abc123]")).toMatchObject({ id: "abc123", text: "a" });
+		expect(parseTaskLine("- [ ] a [dependsOn:: abc,def]")).toMatchObject({ dependsOn: "abc,def", text: "a" });
+		expect(parseTaskLine("- [ ] a [onCompletion:: delete]")).toMatchObject({ onCompletion: "delete", text: "a" });
+	});
+
+	it("reads the parentheses form too", () => {
+		const parsed = parseTaskLine("- [ ] Call bank (due:: 2026-12-16) (repeat:: every week)");
+		expect(parsed).toMatchObject({
+			due: "2026-12-16",
+			recurrence: "every week",
+			text: "Call bank",
+			format: "dataview",
+		});
+	});
+
+	it("reads a field anywhere on the line", () => {
+		expect(parseTaskLine("- [ ] Call bank [due:: 2026-12-16] about the deck")?.text).toBe("Call bank about the deck");
+		expect(parseTaskLine("- [ ] [due:: 2026-12-16] Call bank")?.text).toBe("Call bank");
+	});
+
+	it("mixes notations on one line, and the first field of a name wins", () => {
+		const mixed = parseTaskLine("- [ ] Pay rent 📅 2026-12-15 [due:: 2026-12-20] 🔁 every month");
+		expect(mixed?.due).toBe("2026-12-15");
+		expect(mixed?.recurrence).toBe("every month");
+		expect(mixed?.text).toBe("Pay rent");
+		expect(mixed?.format).toBe("dataview");
+		// The other way round: the Dataview field comes first and wins.
+		const other = parseTaskLine("- [ ] Pay rent [due:: 2026-12-20] 📅 2026-12-15");
+		expect(other?.due).toBe("2026-12-20");
+	});
+
+	it("keeps an unknown inline field in the title", () => {
+		const parsed = parseTaskLine("- [ ] Call bank [due:: 2026-12-16] [foo:: bar]");
+		expect(parsed?.due).toBe("2026-12-16");
+		expect(parsed?.text).toBe("Call bank [foo:: bar]");
+	});
+
+	it("reads every priority value, and none for a word it does not know", () => {
+		for (const word of ["lowest", "low", "medium", "high", "highest"] as const) {
+			expect(parseTaskLine(`- [ ] a [priority:: ${word}]`)?.priority, word).toBe(word);
+			expect(parseTaskLine(`- [ ] a [priority:: ${word}]`)?.text).toBe("a");
+		}
+		expect(parseTaskLine("- [ ] a [priority:: none]")?.priority).toBeUndefined();
+		expect(parseTaskLine("- [ ] a [priority:: urgent]")?.priority).toBeUndefined();
+	});
+
+	it("takes a priority field over a priority emoji only when it comes first", () => {
+		expect(parseTaskLine("- [ ] a [priority:: high] 🔺")?.priority).toBe("high");
+		expect(parseTaskLine("- [ ] a 🔺 [priority:: low]")?.priority).toBe("highest");
+	});
+
+	it("reads a repeat rule written with `when done`", () => {
+		const parsed = parseTaskLine("- [ ] Water plants [repeat:: every day when done] [due:: 2026-12-13]");
+		expect(parsed?.recurrence).toBe("every day when done");
+		expect(parsed?.due).toBe("2026-12-13");
+		expect(parsed?.text).toBe("Water plants");
+	});
+
+	it("reads a full realistic line", () => {
+		const parsed = parseTaskLine(
+			"- [ ] 14:00 Call bank [priority:: high] [repeat:: every week] [created:: 2026-12-01] " +
+				"[start:: 2026-12-10] [scheduled:: 2026-12-15] [due:: 2026-12-16] [id:: call-1] [dependsOn:: a,b] " +
+				"[onCompletion:: delete] #home ^call",
+		);
+		expect(parsed).toMatchObject({
+			time: { start: "14:00" },
+			text: "Call bank #home ^call",
+			priority: "high",
+			recurrence: "every week",
+			createdDate: "2026-12-01",
+			startDate: "2026-12-10",
+			scheduled: "2026-12-15",
+			due: "2026-12-16",
+			placement: "2026-12-15",
+			id: "call-1",
+			dependsOn: "a,b",
+			onCompletion: "delete",
+			format: "dataview",
+		});
+	});
+
+	it("reports no notation for a line with no fields", () => {
+		expect(parseTaskLine("- [ ] plain text")?.format).toBeNull();
+		expect(parseTaskLine("- [ ] plain 📅 2026-12-16")?.format).toBe("emoji");
+	});
+
+	it("round-trips both notations", () => {
+		const dataview = "- [x] Call bank  [priority:: high] [repeat:: every week] [created:: 2026-12-01] [start:: 2026-12-10] [scheduled:: 2026-12-15] [due:: 2026-12-16] [completion:: 2026-12-13]";
+		expect(roundTrip(dataview)).toBe(dataview);
+		const emoji = "- [x] Call bank 🔺 🔁 every week ➕ 2026-12-01 🛫 2026-12-10 ⏳ 2026-12-15 📅 2026-12-16 ✅ 2026-12-13";
+		expect(roundTrip(emoji)).toBe(emoji);
+		// And the same fields survive a second pass, whatever the spelling.
+		for (const line of [dataview, emoji, "- [ ] a 📅 2026-12-16"]) {
+			expect(roundTrip(roundTrip(line))).toBe(roundTrip(line));
+		}
+	});
+});
+
+describe("makeTask, Dataview notation (0.6.31)", () => {
+	it("finds a task whose only date is a Dataview field", () => {
+		const task = makeTask("todo.md", 0, "- [ ] Call bank [due:: 2026-12-16] [repeat:: every week]");
+		expect(task).toMatchObject({
+			placement: "2026-12-16",
+			due: "2026-12-16",
+			recurrence: "every week",
+			text: "Call bank",
+			format: "dataview",
+		});
 	});
 });

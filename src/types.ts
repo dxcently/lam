@@ -133,6 +133,10 @@ export interface TaskStatus {
 /** Obsidian Tasks' priority emoji, strongest first. */
 export type Priority = "highest" | "high" | "medium" | "low" | "lowest";
 
+/** The notation a task line's fields are written in: Tasks' emoji, or the
+ *  Dataview inline fields (`[due:: 2026-12-16]`) its `taskFormat` setting names. */
+export type TaskFormat = "emoji" | "dataview";
+
 /** A task's time of day: the Tasks format has no field for one, so it is read
  *  from the start of the text (`14:00` or `9:30-10:15`). */
 export interface TaskTime {
@@ -181,4 +185,6 @@ export interface VaultTask {
 	statusName: string;
 	/** Obsidian Tasks' priority emoji, when the line carries one. */
 	priority?: Priority;
+	/** The notation the line's fields are written in, or `null` when it has none. */
+	format?: TaskFormat | null;
 }
