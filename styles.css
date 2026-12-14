@@ -871,6 +871,25 @@
 	text-overflow: ellipsis;
 }
 
+/* A repeating task's repeat icon after its title: it never takes a column, never
+   shrinks, and the gap to the title is the title cell's own `var(--size-2-2)`. */
+.lam-row-repeat {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	color: var(--text-faint);
+}
+
+.lam-row-repeat svg {
+	width: 13px;
+	height: 13px;
+}
+
+/* The title keeps its own width beside the icon, and still ellipsises before it. */
+.lam-row-main.has-repeat > .lam-row-title {
+	flex: 0 1 auto;
+}
+
 .lam-row-task .lam-row-title:hover {
 	color: var(--text-accent);
 	text-decoration: underline;

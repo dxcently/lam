@@ -47,6 +47,7 @@ import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShow
 import { isDone } from "../tasks";
 import { checkboxLook, isDoneType } from "../statuses";
 import { ownFilePath } from "../own";
+import { repeatLabel } from "../repeatMark";
 import type {
 	CalendarEvent,
 	EventSeed,
@@ -780,6 +781,17 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	}
 
 	const title = el(main, "span", "lam-row-title", task.text);
+	// A repeating line — its own day, a projected one, or a day's finished copy —
+	// carries a small repeat icon after its title, so it is told apart at a glance.
+	const repeats = repeatLabel(host.getTasks(), task);
+	if (repeats !== "") {
+		const icon = el(main, "span", "lam-row-repeat");
+		setIcon(icon, "repeat");
+		icon.setAttribute("aria-label", repeats);
+		icon.title = repeats;
+		// The title keeps its own width so the icon sits right after the text.
+		main.addClass("has-repeat");
+	}
 	title.addEventListener("click", (evt) => {
 		evt.stopPropagation();
 		// A press that ended here opened the status menu; it is not a tap.
@@ -1122,6 +1134,9 @@ class EventModal extends Modal {
 		const rows = el(contentEl, "div", "lam-modal-rows");
 		const due = eventDueRow(this.event, this.host.settings.calendars, this.host.eventState(this.event));
 		const facts: [string, string][] = [[due.label, due.value]];
+		// A popup drawn for a task says the rule a repeating line repeats on.
+		const task = this.event.task?.task;
+		if (task?.recurrence) facts.push(["Repeats", task.recurrence]);
 		if (this.event.location) facts.push(["Where", this.event.location]);
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
