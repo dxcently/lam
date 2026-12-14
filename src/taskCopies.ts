@@ -5,9 +5,8 @@
  *  rule's projections. Ticking one of those days cannot go through the Tasks
  *  plugin (that would advance the line's own date), so Lam writes a finished
  *  copy for that day above the repeating line and leaves the rule untouched.
- *  A day is undone by deleting the finished line the tap was on, wherever it sits.
- *  Undoing a completion re-opens the done repeating line and removes the next
- *  occurrence completing it wrote, so the note keeps its one open line. */
+ *  A day is undone by deleting the finished line the tap was on, wherever it sits,
+ *  and a completion by removing the next occurrence completing it wrote. */
 
 import { addDays, diffDays, isValidYmd, todayYmd } from "./dates";
 import { expandOccurrences, parseRecurrence } from "./recur";
@@ -211,9 +210,8 @@ function ruleText(rule: string | undefined): string {
 	return (rule ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** The open line that completing `index` created — directly above or below it,
- *  skipping nothing, with the same text and rule and the date the rule names next.
- *  `-1` when neither neighbour is that line. */
+/** The open line completing `index` created: directly above or below it, with the
+ *  same text and rule and the date the rule names next. `-1` when neither is it. */
 function successorLine(
 	lines: readonly string[],
 	index: number,
@@ -234,10 +232,8 @@ function successorLine(
 	return -1;
 }
 
-/** Undo a completion: the done repeating line is re-opened without its finished
- *  date, in its own notation, and the next occurrence completing it wrote beside it
- *  is thrown away — undoing must not leave two open repeating lines. `null` when the
- *  line is not a finished repeating one. */
+/** Undo a completion: the done line re-opened without its finished date, in its own
+ *  notation, and the next occurrence it wrote beside it thrown away. `null` if not. */
 export function undoCompletedRepeat(input: UndoRepeat): string[] | null {
 	const statuses = input.statuses ?? DEFAULT_STATUSES;
 	const lines = [...input.lines];
@@ -248,8 +244,9 @@ export function undoCompletedRepeat(input: UndoRepeat): string[] | null {
 
 	const from = parsed.doneDate ?? parsed.cancelledDate ?? input.today ?? todayYmd();
 	const next = nextOccurrenceDate(parsed, from);
-	const successor =
-		next === null ? -1 : successorLine(lines, input.index, normalisedText(parsed.text), ruleText(parsed.recurrence), next, statuses);
+	const text = normalisedText(parsed.text);
+	const rule = ruleText(parsed.recurrence);
+	const successor = next === null ? -1 : successorLine(lines, input.index, text, rule, next, statuses);
 	if (successor >= 0) lines.splice(successor, 1);
 	// A successor above the line moves the line up by one.
 	const at = successor >= 0 && successor < input.index ? input.index - 1 : input.index;

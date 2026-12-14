@@ -425,11 +425,8 @@ async function writeDayCopy(
 	await afterTaskWrite(plugin, file, text);
 }
 
-/** Remove the finished line that holds a day. The tapped line is itself the copy
- *  whenever it is a real finished line of the note, so that line goes, wherever it
- *  sits; only a row that is not the copy (a projected day) searches for that day's
- *  copy, nearest the repeating line above or below. Nothing is written when there
- *  is none to find. */
+/** Remove the finished line holding a day: the tapped line itself when it is a real
+ *  finished line of the note, else the copy nearest the repeating one, either side. */
 async function removeFinishedDay(
 	plugin: LamPlugin,
 	task: VaultTask,
@@ -467,10 +464,8 @@ async function removeFinishedDay(
 	await afterTaskWrite(plugin, file, text);
 }
 
-/** Re-open a DONE repeating line and throw away the next occurrence completing it
- *  wrote, in one write: undoing a completion must not leave two open repeats.
- *  False when the line in the note is no longer a finished repeating one, so the
- *  ordinary tick still gets its turn. */
+/** Re-open a done repeating line and take back the next occurrence completing it
+ *  wrote, in one write. False when the note's line is no longer a finished repeat. */
 async function reopenCompletedRepeat(plugin: LamPlugin, task: VaultTask, symbol: string): Promise<boolean> {
 	const file = taskFile(plugin, task);
 	if (!file) return false;
