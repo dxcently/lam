@@ -439,6 +439,7 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 
 	it("counts `when done` from the day it was ticked", () => {
 		expect(nextOccurrenceDate({ recurrence: "every week when done", due: "2026-12-10" }, TODAY)).toBe("2026-12-20");
+		expect(nextOccurrenceDate({ recurrence: "every week When Done", due: "2026-12-10" }, TODAY)).toBe("2026-12-20");
 		const done = complete(
 			"- [ ] Water [repeat:: every week when done] [due:: 2026-12-10]",
 			"- [x] Water  [due:: 2026-12-10] [completion:: 2026-12-13]",

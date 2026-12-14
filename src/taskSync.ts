@@ -3,9 +3,9 @@
 import { Notice, TFile, type OpenViewState } from "obsidian";
 import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
 import { buildTaskIndex } from "./model";
-import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
 import { isExcludedPath } from "./paths";
 import { tasksShown } from "./sources";
+import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
 import { readTasksSettings } from "./taskSettings";
 import {
 	completeRepeatingTask,

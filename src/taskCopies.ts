@@ -180,8 +180,8 @@ export function nextOccurrenceDate(
 	const rule = (task.recurrence ?? "").trim();
 	const anchor = referenceDate(task);
 	if (!isValidYmd(anchor) || !isValidYmd(day)) return null;
-	const whenDone = /\bwhen done$/.test(rule);
-	const core = whenDone ? rule.replace(/\s*\bwhen done$/, "").trim() : rule;
+	const whenDone = /\bwhen done$/i.test(rule);
+	const core = whenDone ? rule.replace(/\s*\bwhen done$/i, "").trim() : rule;
 	if (parseRecurrence(core).kind === "unknown") return null;
 	const from = whenDone ? day : anchor;
 	const [next] = expandOccurrences(core, from, addDays(from, 366 * 5), 1);

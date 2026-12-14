@@ -243,13 +243,11 @@ function dateField(marks: readonly FieldMark[], field: FieldName): string | unde
 	return isValidYmd(match[1]) ? match[1] : undefined;
 }
 
-/** One of Tasks' five words, or `undefined` for anything else. */
+/** One of Tasks' five words — `none` is the absence of a priority, as is any
+ *  word Lam does not know. */
 function readPriority(value: string): Priority | undefined {
 	const word = value.trim().toLowerCase();
-	const found = PRIORITIES.find((entry) => entry.priority === word);
-	if (found) return found.priority;
-	// Tasks also reads `none`, which is the absence of a priority.
-	return undefined;
+	return PRIORITIES.find((entry) => entry.priority === word)?.priority;
 }
 
 /** The strongest priority emoji on the line — Tasks' own rule — unless a
