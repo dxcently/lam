@@ -431,7 +431,8 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 				failure = "Lam: that line is no longer a task.";
 				return data;
 			}
-			lines[index] = written;
+			// A status chosen without the API still owes a repeat its next line.
+			writeCompletion(plugin, lines, index, lines[index], written);
 		}
 		return lines.join("\n");
 	});
