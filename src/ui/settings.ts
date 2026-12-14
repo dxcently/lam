@@ -30,7 +30,7 @@ import {
 	readMarkerStyle,
 } from "../marks";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
-import { PathPickerModal, pathItems, PathSuggest, vaultFolders, type PathKind } from "./suggest";
+import { PathPickerModal, pathItems, PathSuggest, vaultFolders, vaultNotes, type PathKind } from "./suggest";
 import type LamPlugin from "../main";
 import { normalizePath, OWN_FILE_NAME } from "../own";
 import {
@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	cache: {},
 	publishServer: "",
 	publishPath: "",
-	publishTasks: true,
+	publishTasks: false,
 	published: {},
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
@@ -83,6 +83,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	deadlineWarningDays: 3,
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
+	migrations: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */
@@ -488,7 +489,7 @@ export class LamSettingTab extends PluginSettingTab {
 				.setName("Include tasks")
 				.setDesc("Dated open tasks, as all-day entries.")
 				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
+					toggle.setValue(this.plugin.settings.publishTasks).onChange(async (value) => {
 						this.plugin.settings.publishTasks = value;
 						await this.plugin.saveSettings();
 						// Turning it off removes what was published, so publish at once.
@@ -956,18 +957,18 @@ export class LamSettingTab extends PluginSettingTab {
 	private renderExcludedFolders(group: SettingGroup): void {
 		const excluded = this.plugin.settings.excludedFolders;
 
-		group.addSetting((setting) => setting.setName("Excluded folders"));
+		group.addSetting((setting) => setting.setName("Excluded folders and notes"));
 
-		for (const folder of excluded) {
+		for (const entry of excluded) {
 			group.addSetting((setting) => {
 				setting.setClass("lam-inline-row");
-				setting.setName(folder);
-				setting.nameEl.setAttribute("title", folder);
+				setting.setName(entry);
+				setting.nameEl.setAttribute("title", entry);
 				setting.addExtraButton((button) =>
 					button
 						.setIcon("x")
-						.setTooltip("Stop excluding this folder")
-						.onClick(() => void this.removeExcluded(folder)),
+						.setTooltip("Stop excluding this folder or note")
+						.onClick(() => void this.removeExcluded(entry)),
 				);
 			});
 		}
@@ -975,20 +976,23 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) => {
 			setting.setClass("lam-setting-add");
 			this.pathPicker(setting, {
-				kind: "folder",
-				placeholder: "Add a folder…",
+				kind: "markdown",
+				placeholder: "Add a folder or note…",
 				clearOnPick: true,
 				onPick: (path) => this.addExcluded(path),
 			});
 		});
 	}
 
-	private async addExcluded(folder: string): Promise<void> {
-		if (!hasFolder(vaultFolders(this.app), folder)) {
-			new Notice(`Lam: there is no folder “${folder}” in the vault.`);
+	private async addExcluded(entry: string): Promise<void> {
+		const path = normalizeFolder(entry);
+		const known =
+			hasFolder(vaultFolders(this.app), path) || vaultNotes(this.app).some((note) => note === path);
+		if (!known) {
+			new Notice(`Lam: there is no folder or note “${path}” in the vault.`);
 			return;
 		}
-		await this.saveExcluded(addExcludedFolder(this.plugin.settings.excludedFolders, folder));
+		await this.saveExcluded(addExcludedFolder(this.plugin.settings.excludedFolders, path));
 	}
 
 	private async removeExcluded(folder: string): Promise<void> {

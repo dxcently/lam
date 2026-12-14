@@ -20,6 +20,7 @@ import type {
 	CalendarEvent,
 	EventSeed,
 	LamData,
+	TaskFormat,
 	TaskInstance,
 	TaskStatus,
 	VaultTask,
@@ -97,6 +98,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	statuses: TaskStatus[] = DEFAULT_STATUSES.map((status) => ({ ...status }));
 	/** mtime of the Tasks `data.json` the table was read from, so a change re-reads it. */
 	statusesMtime = -1;
+	/** The notation Tasks is configured to write; a line with no fields uses it. */
+	taskFormat: TaskFormat = "emoji";
+	/** True when Tasks puts a repeat's next occurrence below the done line. */
+	recurrenceOnNextLine = false;
 	readonly fileTasks = new Map<string, FileTasks>();
 	readonly blocks = new Set<LamBlock>();
 	/** The last event index built, keyed by the window it covers. */
@@ -228,7 +233,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	/* ---------------- settings ---------------- */
 
 	async loadSettings(): Promise<void> {
-		await settingsData.loadLamData(this);
+		const loaded = await settingsData.loadLamData(this);
+		// The migration's name is written back even when it changed nothing else.
+		if (loaded.changed) await this.saveSettings();
+		if (loaded.turnedOff) {
+			new Notice(
+				"Lam now reads all task formats. Publishing tasks to the server was turned off — re-enable it in settings after choosing what to exclude.",
+			);
+		}
 	}
 
 	async saveSettings(): Promise<void> {

@@ -3,9 +3,12 @@
 import { Notice, TFile, type OpenViewState } from "obsidian";
 import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
 import { buildTaskIndex } from "./model";
-import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
+import { isExcludedPath } from "./paths";
 import { tasksShown } from "./sources";
+import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
+import { readTasksSettings } from "./taskSettings";
 import {
+	completeRepeatingTask,
 	findFinishedCopy,
 	finishedCopyLine,
 	isProjectedDay,
@@ -15,7 +18,7 @@ import {
 	rewrittenCopyLine,
 } from "./taskCopies";
 import { makeTask, isDone, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
-import type { TaskInstance, TaskStatus, VaultTask } from "./types";
+import type { TaskFormat, TaskInstance, TaskStatus, VaultTask } from "./types";
 import type LamPlugin from "./main";
 
 /** How far either side of today's month the one task index reaches. */
@@ -52,7 +55,7 @@ export async function rebuildTasks(plugin: LamPlugin): Promise<void> {
 	const tasks: VaultTask[] = [];
 
 	for (const file of plugin.app.vault.getMarkdownFiles()) {
-		if (isExcluded(file.path, excluded)) continue;
+		if (isExcludedPath(file.path, excluded)) continue;
 		const cache = plugin.app.metadataCache.getFileCache(file);
 		const listItems = cache?.listItems;
 		if (!listItems || !listItems.some((item) => item.task)) {
@@ -135,30 +138,48 @@ export function taskIndex(plugin: LamPlugin): Map<string, TaskInstance[]> {
 	return plugin.taskIndexCache;
 }
 
-/** The running Tasks plugin's `statusSettings`, when it is reachable. */
-function tasksPluginStatusSettings(plugin: LamPlugin): unknown {
+/** The running Tasks plugin's settings, when it is reachable. */
+function tasksPluginSettings(plugin: LamPlugin): unknown {
 	const plugins = (plugin.app as unknown as { plugins?: { plugins: Record<string, unknown> } }).plugins;
-	const tasksPlugin = plugins?.plugins?.["obsidian-tasks-plugin"] as
-		| { settings?: { statusSettings?: unknown } }
-		| undefined;
-	return tasksPlugin?.settings?.statusSettings;
+	const tasksPlugin = plugins?.plugins?.["obsidian-tasks-plugin"] as { settings?: unknown } | undefined;
+	return tasksPlugin?.settings;
 }
 
-/** `statusSettings` as the Tasks plugin has it on disk. */
-async function statusSettingsFromDisk(plugin: LamPlugin): Promise<unknown> {
+/** A Tasks settings object's `statusSettings`. */
+function statusSettingsOf(data: unknown): unknown {
+	return data && typeof data === "object" ? (data as { statusSettings?: unknown }).statusSettings : undefined;
+}
+
+/** The Tasks plugin's `data.json` as it is on disk. */
+async function tasksDataFromDisk(plugin: LamPlugin): Promise<unknown> {
 	try {
 		const text = await plugin.app.vault.adapter.read(TASKS_DATA_PATH(plugin.app.vault.configDir));
-		const data = JSON.parse(text) as { statusSettings?: unknown } | null;
-		return data?.statusSettings;
+		return JSON.parse(text) as unknown;
 	} catch {
 		// No Tasks, an unreadable file or invalid JSON: the defaults stand.
 		return undefined;
 	}
 }
 
+/** Take the notation and the next-line setting from a Tasks settings object. */
+function applyTasksSettings(plugin: LamPlugin, data: unknown): void {
+	const next = readTasksSettings(data);
+	plugin.taskFormat = next.format;
+	plugin.recurrenceOnNextLine = next.recurrenceOnNextLine;
+}
+
+/** The notation to write a line that carries no fields of its own. */
+export function defaultTaskFormat(plugin: LamPlugin): TaskFormat {
+	return plugin.taskFormat ?? "emoji";
+}
+
 export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Promise<boolean> {
-	let raw = tasksPluginStatusSettings(plugin);
-	if (raw === undefined) {
+	const live = tasksPluginSettings(plugin);
+	let raw: unknown;
+	if (live !== undefined) {
+		applyTasksSettings(plugin, live);
+		raw = statusSettingsOf(live);
+	} else {
 		const path = TASKS_DATA_PATH(plugin.app.vault.configDir);
 		let mtime = -1;
 		try {
@@ -169,7 +190,9 @@ export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Prom
 		// The file has not moved since the last read: nothing to do.
 		if (mtime !== -1 && mtime === plugin.statusesMtime) return false;
 		plugin.statusesMtime = mtime;
-		raw = mtime === -1 ? undefined : await statusSettingsFromDisk(plugin);
+		const data = mtime === -1 ? undefined : await tasksDataFromDisk(plugin);
+		applyTasksSettings(plugin, data);
+		raw = statusSettingsOf(data);
 	}
 
 	const next = normaliseStatuses(raw);
@@ -201,6 +224,23 @@ async function afterTaskWrite(plugin: LamPlugin, file: TFile): Promise<void> {
 	plugin.renderViews();
 }
 
+/** Write what a ticked occurrence left: the toggle's own answer, and the next
+ *  occurrence when Tasks did not write one — a repeat always gets its next line. */
+function writeCompletion(plugin: LamPlugin, lines: string[], index: number, source: string, result: string): void {
+	const completed = completeRepeatingTask({
+		result,
+		source,
+		day: todayYmd(),
+		nextLineBelow: plugin.recurrenceOnNextLine === true,
+		statuses: plugin.statuses,
+		format: defaultTaskFormat(plugin),
+	});
+	if (completed.unparsed) {
+		new Notice("Lam: this task's repeat rule could not be read, so no next occurrence was written.");
+	}
+	lines.splice(index, 1, ...(completed.lines.length === 0 ? result.split("\n") : completed.lines));
+}
+
 /** Write this day's own finished line directly above the repeating line. */
 async function writeDayCopy(
 	plugin: LamPlugin,
@@ -222,7 +262,13 @@ async function writeDayCopy(
 		// The day already has a finished line: it is rewritten, never doubled.
 		const existing = findFinishedCopy(lines, index, day, plugin.statuses);
 		if (existing >= 0) {
-			const written = rewrittenCopyLine(lines[existing], symbol, todayYmd(), plugin.statuses);
+			const written = rewrittenCopyLine(
+				lines[existing],
+				symbol,
+				todayYmd(),
+				plugin.statuses,
+				defaultTaskFormat(plugin),
+			);
 			if (written === null) {
 				failure = "Lam: this line is no longer a finished task.";
 				return data;
@@ -236,6 +282,7 @@ async function writeDayCopy(
 			today: todayYmd(),
 			symbol,
 			statuses: plugin.statuses,
+			format: defaultTaskFormat(plugin),
 		});
 		if (copy === null) {
 			failure = "Lam: this line is no longer a repeating task.";
@@ -331,7 +378,13 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 				failure = "Lam: that task line has changed — re-open the task from the note.";
 				return data;
 			}
-			const written = rewrittenCopyLine(lines[index], symbol, todayYmd(), plugin.statuses);
+			const written = rewrittenCopyLine(
+				lines[index],
+				symbol,
+				todayYmd(),
+				plugin.statuses,
+				defaultTaskFormat(plugin),
+			);
 			if (written === null) {
 				failure = "Lam: that line is no longer a finished task.";
 				return data;
@@ -363,10 +416,11 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 			return data;
 		}
 		if (viaToggle && api) {
+			const source = lines[index];
 			try {
 				// Recurrence: completing a repeating task returns the line plus
-				// the next one, so the command's answer is written verbatim.
-				lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
+				// the next one, so the command's answer is written back as it came.
+				writeCompletion(plugin, lines, index, source, api.executeToggleTaskDoneCommand(source, task.file));
 			} catch (error) {
 				failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
 				return data;
@@ -377,7 +431,8 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 				failure = "Lam: that line is no longer a task.";
 				return data;
 			}
-			lines[index] = written;
+			// A status chosen without the API still owes a repeat its next line.
+			writeCompletion(plugin, lines, index, lines[index], written);
 		}
 		return lines.join("\n");
 	});
@@ -411,22 +466,23 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 			failure = "Lam: that task line has changed — re-open the task from the note.";
 			return data;
 		}
+		const source = lines[index];
 		if (api) {
 			try {
 				// The Tasks command owns recurrence handling: completing a
 				// repeating task returns the current line plus the next one.
-				lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
+				writeCompletion(plugin, lines, index, source, api.executeToggleTaskDoneCommand(source, task.file));
 			} catch (error) {
 				failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
 				return data;
 			}
 		} else {
-			const toggled = toggleTaskLine(lines[index], plugin.statuses);
+			const toggled = toggleTaskLine(source, plugin.statuses);
 			if (toggled === null) {
 				failure = "Lam: that line is no longer a task.";
 				return data;
 			}
-			lines[index] = toggled;
+			writeCompletion(plugin, lines, index, source, toggled);
 		}
 		return lines.join("\n");
 	});
@@ -465,12 +521,4 @@ function sameStatuses(a: readonly TaskStatus[], b: readonly TaskStatus[]): boole
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
 function sameSymbol(a: string, b: string): boolean {
 	return a === b || a.toLowerCase() === b.toLowerCase();
-}
-
-function isExcluded(path: string, folders: string[]): boolean {
-	for (const folder of folders) {
-		if (folder === "") continue;
-		if (path === folder || path.startsWith(`${folder}/`)) return true;
-	}
-	return false;
 }

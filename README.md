@@ -106,8 +106,8 @@ is deleted again.
 *Publish to* picks the server, *Calendar* the collection. One resource per event,
 split out of the one file. Nothing is read back, and Lam only deletes what it put
 there itself. *Include tasks* also sends your dated open tasks, one all-day entry
-each. A round runs after every change, on load, and on the server's interval; the
-filter menu's **Refresh** runs one by hand.
+each — off unless you turn it on (see Tasks). A round runs after every change, on
+load, and on the server's interval; the filter menu's **Refresh** runs one by hand.
 
 ## Views
 
@@ -160,9 +160,21 @@ Nothing is written: the saved show/hide flags stay as they are.
 Lam reads tasks in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format
 from your notes. What a checkbox character *means* is never Lam's decision: it
 comes from your Tasks settings, and a tick is delegated to that plugin when it is
-installed. A task is placed on its ⏳ scheduled day, else its 📅
-due day; an unfinished task from a past day shows under today, marked overdue;
-a 🔁 task also appears on the days it repeats.
+installed. A task is placed on its scheduled day, else its due day; an unfinished
+task from a past day shows under today, marked overdue; a repeating task also
+appears on the days it repeats.
+
+**Both of the notations Tasks reads are read**: the emoji fields — `📅` due,
+`⏳` scheduled, `🛫` start, `➕` created, `✅` done, `❌` cancelled, `🔁` repeat,
+`🆔` id, `⛔` depends on, and the five priority emoji — and the Dataview fields a
+`"taskFormat": "dataview"` install writes: `[due:: 2026-12-16]`,
+`[repeat:: every week]`, `[priority:: high]` and the rest, in square brackets or
+round ones. Both may be mixed on one line, the first field of a name wins, an
+unknown `[key:: value]` stays in the title, and a task line's fields leave the
+title either way. **Lam writes in the notation the line it is rewriting came
+from**, and follows the Tasks plugin's own `taskFormat` for a line that carries
+no fields at all: Dataview square brackets in Tasks' own field order, two spaces
+before the first field.
 
 A task's box is Obsidian's own checkbox: unchecked and empty for an open task,
 the theme's accent fill and tick for a done one, and for every other status — in
@@ -171,12 +183,23 @@ status's own character (`/`, `-`, `>`, …) drawn in it. One mark, one box.
 
 A repeating task is *one* open line and a rule, so ticking one of its later days
 does not move the line. Lam writes a finished line for that day instead, directly
-above the repeating line: the same text, the 🔁 rule dropped, the dates shifted to
-that day, and `✅ today` on it. Unticking that day removes the line again. When the
-day arrives the line is already there and Tasks still creates its own open
-occurrence as it would; Lam draws the finished line for the day. A long press on a
-later occurrence offers only the finished statuses, and **Open**, which removes
-that day's line.
+above the repeating line: the same text, the rule dropped, the dates shifted to
+that day, and today's done date on it. Unticking that day removes the line again.
+When the day arrives the line is already there and Tasks still creates its own
+open occurrence as it would; Lam draws the finished line for the day. A long press
+on a later occurrence offers only the finished statuses, and **Open**, which
+removes that day's line.
+
+**A repeating task always gets its next occurrence.** Ticking its current
+occurrence hands the line to Tasks as usual; when the answer comes back with no
+new open line — which is what happens when the plugin's configured format does not
+match the line's notation — Lam writes it itself: the done date is stamped in the
+line's own notation if it has none, and the next open occurrence is written with
+the reference date (due, else scheduled, else start) advanced to the next date the
+rule produces after the current one — or after today, for a rule that says
+`when done` — and every other date keeping its distance. Where that line goes is
+the Tasks setting `recurrenceOnNextLine`: below the done line when it is on, above
+it otherwise. A rule Lam cannot read writes nothing at all, and says so.
 
 A task is drawn only under its own day: no deadline warning repeats it on today,
 and the window's days only highlight the day headings. A priority is a small
@@ -189,8 +212,16 @@ its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
 column in the list, a block in the Week/Day grid, a timed VEVENT when published.
 
 *Lists* holds the few knobs: how far **Upcoming** looks ahead, whether overdue
-tasks are pulled onto today, how many days the warning window covers, and which
-folders to leave out.
+tasks are pulled onto today, how many days the warning window covers, and
+**Excluded folders and notes** — an entry there is a folder whose notes are not
+read for tasks, or a single `.md` note left out on its own. The exclusion holds
+everywhere tasks are read: the lists, the grids, search and publishing.
+
+**Publishing tasks is off by default.** Tasks are not sent to a server unless
+*Include tasks* is turned on under Publishing, and the first load of this version
+turns it off once, with a notice, for anyone who had it on — because Lam now reads
+every task format in the vault, and a publish target would have carried all of
+them. Lam's own events are published as before.
 
 ## Filter and search
 
@@ -251,8 +282,8 @@ names a day.
 **Sources** — the calendar sources, the calendars they yield (colour, shown,
 *Events are deadlines*), the Tasks colour. **Lam calendar** — the own calendar's
 file and the publish target. **Servers** — per-server URL, account, password,
-owner, refresh interval, calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days, excluded
-folders. **Appearance** — marker style (dots, squares or squircles), how many
+owner, refresh interval, calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
+excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
 markers a day shows before a `+` (*Markers per day*, 3–10), the week's first
 day, week numbers, day numbers.
 

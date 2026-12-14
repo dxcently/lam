@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildTaskIndex } from "./model";
 import {
+	completeRepeatingTask,
+	CompletedRepeat,
 	copyKey,
 	finishedCopyKeys,
 	findFinishedCopy,
@@ -8,9 +10,11 @@ import {
 	isProjectedDay,
 	locateTaskLine,
 	normalisedText,
+	nextOccurrenceDate,
 	referenceDate,
 	repeatingParent,
 	rewrittenCopyLine,
+	writtenFormat,
 } from "./taskCopies";
 import { DEFAULT_STATUSES } from "./statuses";
 import { makeTask, parseTaskLine, serialiseTaskLine } from "./tasks";
@@ -316,5 +320,182 @@ describe("projections and the copies that replace them", () => {
 		expect(index.get("2026-12-15")?.[0].future).toBe(false);
 		expect(index.get("2026-12-18")?.[0].future).toBe(true);
 		expect(index.get("2026-12-17")).toBeUndefined();
+	});
+});
+
+describe("the copy's notation (0.6.31)", () => {
+	it("writes a Dataview line in Dataview, two spaces before the first field", () => {
+		expect(copy("- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]", "2026-12-16")).toBe(
+			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("writes a cancelled Dataview copy with [cancelled:: …]", () => {
+		expect(copy("- [ ] Water plants [repeat:: every week] [due:: 2026-12-13]", "2026-12-16", "-")).toBe(
+			"- [-] Water plants  [due:: 2026-12-16] [cancelled:: 2026-12-13]",
+		);
+	});
+
+	it("keeps the rule's other dates their distance, in Dataview", () => {
+		const line = "- [ ] Review [repeat:: every week] [scheduled:: 2026-12-10] [due:: 2026-12-13]";
+		expect(copy(line, "2026-12-20")).toBe(
+			"- [x] Review  [scheduled:: 2026-12-17] [due:: 2026-12-20] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("writes an emoji line in emoji, so an old note is untouched", () => {
+		expect(copy("- [ ] Water plants 🔁 every day 📅 2026-12-13", "2026-12-16")).toBe(
+			"- [x] Water plants 📅 2026-12-16 ✅ 2026-12-13",
+		);
+	});
+
+	it("picks the notation of the first field on a mixed line", () => {
+		// A Dataview field anywhere means the whole line is written the Dataview way,
+		// and the copy still carries no rule.
+		expect(copy("- [ ] Water plants 🔁 every day [due:: 2026-12-13]", "2026-12-16")).toBe(
+			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("falls back to the configured notation for a line with no fields", () => {
+		expect(writtenFormat({ format: null })).toBe("emoji");
+		expect(writtenFormat({ format: null }, "dataview")).toBe("dataview");
+		expect(writtenFormat({ format: "dataview" }, "emoji")).toBe("dataview");
+	});
+
+	it("rewrites a finished Dataview copy in Dataview", () => {
+		const copyLine = "- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-01]";
+		expect(rewrittenCopyLine(copyLine, "-", "2026-12-14")).toBe(
+			"- [-] Review  [due:: 2026-12-13] [cancelled:: 2026-12-14]",
+		);
+		expect(rewrittenCopyLine(copyLine, "x", "2026-12-14")).toBe(
+			"- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-14]",
+		);
+	});
+});
+
+describe("a repeat always gets its next occurrence (0.6.31)", () => {
+	/** The lines Lam writes when Tasks handed back only the done line. */
+	function complete(
+		source: string,
+		result: string,
+		day = TODAY,
+		nextLineBelow = false,
+	): CompletedRepeat {
+		return completeRepeatingTask({
+			result,
+			source,
+			day,
+			nextLineBelow,
+			statuses: DEFAULT_STATUSES,
+		});
+	}
+
+	it("writes a daily Dataview repeat's next line", () => {
+		expect(
+			complete(
+				"- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]",
+				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			),
+		).toEqual({
+			unparsed: false,
+			lines: [
+				"- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]",
+				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			],
+		});
+	});
+
+	it("writes an emoji repeat's next line, and stamps the done line it was given", () => {
+		expect(complete("- [ ] Water plants 🔁 every day 📅 2026-12-13", "- [x] Water plants 🔁 every day 📅 2026-12-13"))
+			.toEqual({
+				unparsed: false,
+				lines: [
+					"- [ ] Water plants 🔁 every day 📅 2026-12-14",
+					"- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13",
+				],
+			});
+	});
+
+	it("takes the next day the rule names, not the next day", () => {
+		expect(
+			complete(
+				"- [ ] Gym 🔁 every week on Monday and Wednesday 📅 2026-12-14",
+				"- [x] Gym 🔁 every week on Monday and Wednesday 📅 2026-12-14 ✅ 2026-12-14",
+				"2026-12-14",
+			).lines[0],
+		).toBe("- [ ] Gym 🔁 every week on Monday and Wednesday 📅 2026-12-16");
+	});
+
+	it("keeps a monthly rule on its own day of the month", () => {
+		expect(
+			complete(
+				"- [ ] Pay rent [repeat:: every month on the 15th] [due:: 2026-12-15]",
+				"- [x] Pay rent  [due:: 2026-12-15] [completion:: 2026-12-15]",
+				"2026-12-15",
+			).lines[0],
+		).toBe("- [ ] Pay rent  [repeat:: every month on the 15th] [due:: 2027-01-15]");
+	});
+
+	it("counts `when done` from the day it was ticked", () => {
+		expect(nextOccurrenceDate({ recurrence: "every week when done", due: "2026-12-10" }, TODAY)).toBe("2026-12-20");
+		expect(nextOccurrenceDate({ recurrence: "every week When Done", due: "2026-12-10" }, TODAY)).toBe("2026-12-20");
+		const done = complete(
+			"- [ ] Water [repeat:: every week when done] [due:: 2026-12-10]",
+			"- [x] Water  [due:: 2026-12-10] [completion:: 2026-12-13]",
+		);
+		expect(done.lines[0]).toBe("- [ ] Water  [repeat:: every week when done] [due:: 2026-12-20]");
+	});
+
+	it("keeps the other dates their distance from the reference date", () => {
+		const done = complete(
+			"- [ ] Review [repeat:: every day] [scheduled:: 2026-12-10] [due:: 2026-12-13]",
+			"- [x] Review  [scheduled:: 2026-12-10] [due:: 2026-12-13] [completion:: 2026-12-13]",
+		);
+		// due moves one day on, so scheduled — three days before it — moves too.
+		expect(done.lines[0]).toBe(
+			"- [ ] Review  [repeat:: every day] [scheduled:: 2026-12-11] [due:: 2026-12-14]",
+		);
+	});
+
+	it("puts the new line below the done one when Tasks says so", () => {
+		const done = complete(
+			"- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]",
+			"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			TODAY,
+			true,
+		);
+		expect(done.lines).toEqual([
+			"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			"- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]",
+		]);
+	});
+
+	it("leaves Tasks' own answer alone when it wrote the next line", () => {
+		expect(
+			complete(
+				"- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]",
+				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13] [repeat:: every day]\n- [ ] Water plants  [due:: 2026-12-14] [repeat:: every day]",
+			),
+		).toEqual({ unparsed: false, lines: [] });
+	});
+
+	it("invents nothing when the rule cannot be read", () => {
+		expect(
+			complete(
+				"- [ ] Water plants [repeat:: every so often] [due:: 2026-12-13]",
+				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			),
+		).toEqual({ unparsed: true, lines: [] });
+		expect(
+			complete("- [ ] Water plants 🔁 every so often 📅 2026-12-13", "- [x] Water plants 🔁 every so often 📅 2026-12-13"),
+		).toEqual({ unparsed: true, lines: [] });
+	});
+
+	it("does nothing at all for a line that does not repeat", () => {
+		expect(complete("- [ ] Buy milk 📅 2026-12-13", "- [x] Buy milk 📅 2026-12-13")).toEqual({
+			unparsed: false,
+			lines: [],
+		});
 	});
 });

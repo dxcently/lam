@@ -69,8 +69,8 @@ export function ensureRange(plugin: LamPlugin, range: { from: string; to: string
 /** Start a round for any server whose own refresh interval has elapsed. */
 export function tickServers(plugin: LamPlugin): void {
 	const now = Date.now();
-	// The Tasks plugin's status settings may have changed under us (statuses
-	// edited, the plugin enabled or disabled): re-read them on this tick.
+	// The Tasks plugin's settings may have changed under us — its statuses, the
+	// notation it writes — so the ones Lam follows are re-read on this tick.
 	void taskSync.refreshStatuses(plugin, true);
 	const due = plugin.settings.servers.some((server) => {
 		const last = plugin.serverAttempts.get(server.id) ?? 0;
