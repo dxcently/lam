@@ -13,9 +13,16 @@ import { clampHourHeight } from "./zoom";
 import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
 import type LamPlugin from "./main";
 
-/** Read `data.json` into the plugin's settings, and run the one-time migrations.
- *  Answers `true` when this load switched task publishing off, which is said once. */
-export async function loadLamData(plugin: LamPlugin): Promise<boolean> {
+/** What a load changes besides the settings themselves. */
+export interface LoadOutcome {
+	/** True when a migration ran, so the data has to be written back. */
+	changed: boolean;
+	/** True when this load switched task publishing off, which is said once. */
+	turnedOff: boolean;
+}
+
+/** Read `data.json` into the plugin's settings, and run the one-time migrations. */
+export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 	const stored = ((await plugin.loadData()) ?? {}) as Record<string, unknown>;
 	const calendars: Record<string, CalendarSettings> = {};
 	// 0.2 stored `calendars` as an array of CalDAV collections; only a record
@@ -82,7 +89,7 @@ export async function loadLamData(plugin: LamPlugin): Promise<boolean> {
 	});
 	plugin.settings.publishTasks = migration.publishTasks;
 	plugin.settings.migrations = migration.migrations;
-	return migration.turnedOff;
+	return { changed: migration.applied, turnedOff: migration.turnedOff };
 function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
 	if (raw !== undefined && raw !== null) {
 		const value = Number(raw);

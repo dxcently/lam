@@ -233,8 +233,10 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	/* ---------------- settings ---------------- */
 
 	async loadSettings(): Promise<void> {
-		if (await settingsData.loadLamData(this)) {
-			await this.saveSettings();
+		const loaded = await settingsData.loadLamData(this);
+		// The migration's name is written back even when it changed nothing else.
+		if (loaded.changed) await this.saveSettings();
+		if (loaded.turnedOff) {
 			new Notice(
 				"Lam now reads all task formats. Publishing tasks to the server was turned off — re-enable it in settings after choosing what to exclude.",
 			);

@@ -10,6 +10,8 @@ export const TASKS_PUBLISH_OFF = "tasks-publish-off-0.6.31";
 export interface PublishTasksMigration {
 	publishTasks: boolean;
 	migrations: string[];
+	/** True when the migration ran now, so its name has to be written back. */
+	applied: boolean;
 	/** True when THIS load turned publishing off — the notice is said once. */
 	turnedOff: boolean;
 }
@@ -26,11 +28,17 @@ export function migrateTasksPublishOff(input: {
 	migrations: readonly string[];
 }): PublishTasksMigration {
 	if (input.migrations.includes(TASKS_PUBLISH_OFF)) {
-		return { publishTasks: input.publishTasks, migrations: [...input.migrations], turnedOff: false };
+		return {
+			publishTasks: input.publishTasks,
+			migrations: [...input.migrations],
+			applied: false,
+			turnedOff: false,
+		};
 	}
 	return {
 		publishTasks: input.publishTasks ? false : input.publishTasks,
 		migrations: [...input.migrations, TASKS_PUBLISH_OFF],
+		applied: true,
 		turnedOff: input.publishTasks,
 	};
 }
