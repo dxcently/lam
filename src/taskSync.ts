@@ -1,11 +1,19 @@
 /** The vault's Obsidian Tasks lines: parsing them, ticking them, indexing them. */
 
-import { Notice, TFile, type OpenViewState } from "obsidian";
+import { Notice, TFile, type ListItemCache, type OpenViewState } from "obsidian";
 import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
 import { buildTaskIndex } from "./model";
 import { isExcludedPath } from "./paths";
 import { tasksShown } from "./sources";
-import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
+import {
+	DEFAULT_STATUSES,
+	doneSymbol,
+	isDoneType,
+	isOpenType,
+	nextSymbol,
+	normaliseStatuses,
+	statusOf,
+} from "./statuses";
 import { readTasksSettings } from "./taskSettings";
 import {
 	completeRepeatingTask,
@@ -49,48 +57,157 @@ export async function rebuildTasksNow(plugin: LamPlugin): Promise<void> {
 	await rebuildTasks(plugin);
 }
 
-export async function rebuildTasks(plugin: LamPlugin): Promise<void> {
+/** One note's tasks read straight from its text — the list the metadata cache
+ *  would show, without waiting for that cache: task lines only, so fenced code
+ *  and frontmatter contribute nothing, and line numbers are the text's own. */
+export function tasksFromText(
+	file: string,
+	text: string,
+	statuses: readonly TaskStatus[] = DEFAULT_STATUSES,
+): VaultTask[] {
+	const tasks: VaultTask[] = [];
+	const lines = text.split("\n");
+	let fence: string | null = null;
+	// YAML frontmatter is only the very first line of the file that starts `---`.
+	let frontmatter = (lines[0] ?? "").replace(/\r$/, "") === "---";
+
+	for (let line = 0; line < lines.length; line++) {
+		const bare = lines[line].replace(/\r$/, "");
+		const fenceLine = /^\s*(`{3,}|~{3,})/.exec(bare);
+		if (fence !== null) {
+			if (fenceLine && fenceLine[1][0] === fence[0] && fenceLine[1].length >= fence.length) fence = null;
+			continue;
+		}
+		if (frontmatter) {
+			if (line > 0 && (bare === "---" || bare === "...")) frontmatter = false;
+			continue;
+		}
+		if (fenceLine) {
+			fence = fenceLine[1];
+			continue;
+		}
+		const task = makeTask(file, line, lines[line], statuses);
+		if (task) tasks.push(task);
+	}
+	return tasks;
+}
+
+/** A note's tasks by the metadata cache's own list-item positions. */
+function tasksFromItems(
+	file: string,
+	lines: readonly string[],
+	listItems: readonly ListItemCache[],
+	statuses: readonly TaskStatus[],
+): VaultTask[] {
+	const tasks: VaultTask[] = [];
+	for (const item of listItems) {
+		if (!item.task) continue;
+		const lineNo = item.position.start.line;
+		const task = makeTask(file, lineNo, lines[lineNo] ?? "", statuses);
+		if (task) tasks.push(task);
+	}
+	return tasks;
+}
+
+/** True when two lists would draw exactly the same marks. */
+export function sameTasks(a: readonly VaultTask[], b: readonly VaultTask[]): boolean {
+	if (a.length !== b.length) return false;
+	return a.every((task, index) => {
+		const other = b[index];
+		return task.line === other.line && task.raw === other.raw;
+	});
+}
+
+/** Put one note's rebuilt list in place in a single step: a list that differs in
+ *  nothing keeps its entry object, so a redraw can tell it has nothing to draw. */
+export function replaceFileTasks(
+	fileTasks: Map<string, FileTasks>,
+	path: string,
+	mtime: number,
+	tasks: readonly VaultTask[],
+): boolean {
+	const known = fileTasks.get(path);
+	if (known && sameTasks(known.tasks, tasks)) {
+		known.mtime = mtime;
+		return false;
+	}
+	fileTasks.set(path, { mtime, tasks: [...tasks] });
+	return true;
+}
+
+/** A note's tasks as Lam just wrote them, so no cache read is needed for it. */
+export interface FreshWrite {
+	path: string;
+	mtime: number;
+	tasks: VaultTask[];
+}
+
+/** Rebuild every note's list into a map built beside the live one and swapped in
+ *  whole — no view ever sees a note's tasks missing — answering whether anything
+ *  actually differed. */
+export async function rebuildTasks(plugin: LamPlugin, fresh?: FreshWrite): Promise<boolean> {
 	const excluded = plugin.settings.excludedFolders;
+	const previous = plugin.fileTasks;
+	const next = new Map(previous);
 	const seen = new Set<string>();
 	const tasks: VaultTask[] = [];
+	let changed = false;
 
 	for (const file of plugin.app.vault.getMarkdownFiles()) {
 		if (isExcludedPath(file.path, excluded)) continue;
-		const cache = plugin.app.metadataCache.getFileCache(file);
-		const listItems = cache?.listItems;
-		if (!listItems || !listItems.some((item) => item.task)) {
-			plugin.fileTasks.delete(file.path);
+		seen.add(file.path);
+		const known = previous.get(file.path);
+
+		if (fresh && fresh.path === file.path) {
+			if (replaceFileTasks(next, file.path, fresh.mtime, fresh.tasks)) changed = true;
+			tasks.push(...fresh.tasks);
 			continue;
 		}
-		seen.add(file.path);
-
-		const known = plugin.fileTasks.get(file.path);
 		if (known && known.mtime === file.stat.mtime) {
 			tasks.push(...known.tasks);
 			continue;
 		}
 
+		const listItems = plugin.app.metadataCache.getFileCache(file)?.listItems;
+		const listed = listItems?.some((item) => item.task) === true;
+		// Nothing cached and nothing stored is not worth a read; a note that has a
+		// list stored is checked against its text, because the cache can lag a write.
+		if (!listed && !known) continue;
+
 		let content: string;
 		try {
 			content = await plugin.app.vault.cachedRead(file);
 		} catch {
+			if (known) tasks.push(...known.tasks);
 			continue;
 		}
-		const parsed: VaultTask[] = [];
-		const lines = content.split("\n");
-		for (const item of listItems) {
-			if (!item.task) continue;
-			const lineNo = item.position.start.line;
-			const task = makeTask(file.path, lineNo, lines[lineNo] ?? "", plugin.statuses);
-			if (task) parsed.push(task);
+		const parsed =
+			listItems && listed
+				? tasksFromItems(file.path, content.split("\n"), listItems, plugin.statuses)
+				: tasksFromText(file.path, content, plugin.statuses);
+		// No task line left in the note: its entry goes on the swap, as it is gone.
+		if (!listed && parsed.length === 0) {
+			if (known) {
+				next.delete(file.path);
+				changed = true;
+			}
+			continue;
 		}
-		plugin.fileTasks.set(file.path, { mtime: file.stat.mtime, tasks: parsed });
+
+		if (replaceFileTasks(next, file.path, file.stat.mtime, parsed)) changed = true;
 		tasks.push(...parsed);
 	}
 
-	for (const path of Array.from(plugin.fileTasks.keys())) {
-		if (!seen.has(path)) plugin.fileTasks.delete(path);
+	// A note deleted, renamed away or newly excluded leaves the map; nothing else does.
+	for (const path of next.keys()) {
+		if (seen.has(path)) continue;
+		next.delete(path);
+		changed = true;
 	}
+
+	// One assignment, after every note has its list: the map is never half-built.
+	plugin.fileTasks = next;
+	if (!changed) return false;
 
 	plugin.tasks = tasks;
 	// The task list changed, so the shared index must be rebuilt on demand...
@@ -98,13 +215,18 @@ export async function rebuildTasks(plugin: LamPlugin): Promise<void> {
 	// ...and so does the published set: a task ticked, re-dated or deleted is a
 	// `PUT` or a `DELETE` on the next round (debounced like any other change).
 	plugin.schedulePublish();
+	return true;
 }
 
+/** One debounced rebuild answers every file event, and an unchanged file redraws
+ *  nothing — so the echo of Lam's own write is a quiet no-op. */
 export function scheduleTaskRebuild(plugin: LamPlugin): void {
 	if (plugin.rebuildTimer !== null) window.clearTimeout(plugin.rebuildTimer);
 	plugin.rebuildTimer = window.setTimeout(() => {
 		plugin.rebuildTimer = null;
-		void rebuildTasks(plugin).then(() => plugin.renderViews());
+		void rebuildTasks(plugin).then((changed) => {
+			if (changed) plugin.renderViews();
+		});
 	}, 300);
 }
 
@@ -199,7 +321,8 @@ export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Prom
 	if (sameStatuses(next, plugin.statuses)) return false;
 
 	plugin.statuses = next;
-	// Every cached line was parsed against the old table.
+	// Every stored list was parsed against the old table: stale, not gone — the
+	// rebuild re-reads each one, and no view loses a mark before it lands.
 	plugin.fileTasks.clear();
 	plugin.taskIndexCache = null;
 	if (rebuild) {
@@ -217,10 +340,11 @@ function taskFile(plugin: LamPlugin, task: VaultTask): TFile | null {
 	return null;
 }
 
-/** Re-read the note and redraw, once a write has landed. */
-async function afterTaskWrite(plugin: LamPlugin, file: TFile): Promise<void> {
-	plugin.fileTasks.delete(file.path);
-	await rebuildTasks(plugin);
+/** Put the note's tasks in place from the text Lam just wrote — the metadata
+ *  cache is still stale here, so reading it would blank the note — and redraw once. */
+async function afterTaskWrite(plugin: LamPlugin, file: TFile, text: string): Promise<void> {
+	const tasks = tasksFromText(file.path, text, plugin.statuses);
+	await rebuildTasks(plugin, { path: file.path, mtime: file.stat.mtime, tasks });
 	plugin.renderViews();
 }
 
@@ -252,7 +376,7 @@ async function writeDayCopy(
 	if (!file) return;
 	let failure: string | null = null;
 
-	await plugin.app.vault.process(file, (data) => {
+	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
 		const index = locateTaskLine(lines, parent.line, parent.raw);
 		if (index < 0) {
@@ -296,7 +420,7 @@ async function writeDayCopy(
 		new Notice(failure);
 		return;
 	}
-	await afterTaskWrite(plugin, file);
+	await afterTaskWrite(plugin, file, text);
 }
 
 /** Remove the finished line that holds `day` — the nearest one above the
@@ -306,7 +430,7 @@ async function removeDayCopy(plugin: LamPlugin, parent: VaultTask, day: string):
 	if (!file) return;
 	let failure: string | null = null;
 
-	await plugin.app.vault.process(file, (data) => {
+	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
 		const index = locateTaskLine(lines, parent.line, parent.raw);
 		if (index < 0) {
@@ -326,7 +450,7 @@ async function removeDayCopy(plugin: LamPlugin, parent: VaultTask, day: string):
 		new Notice(failure);
 		return;
 	}
-	await afterTaskWrite(plugin, file);
+	await afterTaskWrite(plugin, file, text);
 }
 
 /** Set the status of one day of a task. A projected occurrence of a repeating
@@ -371,7 +495,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 			return;
 		}
 		let failure: string | null = null;
-		await plugin.app.vault.process(file, (data) => {
+		const text = await plugin.app.vault.process(file, (data) => {
 			const lines = data.split("\n");
 			const index = locateTaskLine(lines, task.line, task.raw);
 			if (index < 0) {
@@ -396,7 +520,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 			new Notice(failure);
 			return;
 		}
-		await afterTaskWrite(plugin, file);
+		await afterTaskWrite(plugin, file, text);
 		return;
 	}
 
@@ -408,7 +532,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 	const viaToggle = api !== null && targetsDone && sameSymbol(nextSymbol(plugin.statuses, current), symbol);
 
 	let failure: string | null = null;
-	await plugin.app.vault.process(file, (data) => {
+	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
 		const index = locateTaskLine(lines, task.line, task.raw);
 		if (index < 0) {
@@ -441,7 +565,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 		new Notice(failure);
 		return;
 	}
-	await afterTaskWrite(plugin, file);
+	await afterTaskWrite(plugin, file, text);
 }
 
 export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<void> {
@@ -459,7 +583,7 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 	const api = tasksApi(plugin);
 	let failure: string | null = null;
 
-	await plugin.app.vault.process(file, (data) => {
+	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
 		const index = locateTaskLine(lines, task.line, task.raw);
 		if (index < 0) {
@@ -491,7 +615,7 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 		new Notice(failure);
 		return;
 	}
-	await afterTaskWrite(plugin, file);
+	await afterTaskWrite(plugin, file, text);
 }
 
 export async function openTask(plugin: LamPlugin, task: VaultTask): Promise<void> {

@@ -102,7 +102,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	taskFormat: TaskFormat = "emoji";
 	/** True when Tasks puts a repeat's next occurrence below the done line. */
 	recurrenceOnNextLine = false;
-	readonly fileTasks = new Map<string, FileTasks>();
+	/** Each note's tasks as last built; `rebuildTasks` swaps the whole map in. */
+	fileTasks: Map<string, FileTasks> = new Map();
 	readonly blocks = new Set<LamBlock>();
 	/** The last event index built, keyed by the window it covers. */
 	eventIndexCache: { key: string; version: number; index: EventIndex } | null = null;
@@ -185,24 +186,20 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		// interval has elapsed; with no server it costs one array length check.
 		this.registerInterval(window.setInterval(() => serverCalendars.tickServers(this), SERVER_TICK_MS));
 
-		// Tasks: the metadata cache already tracks every Markdown note.
+		// Tasks: the metadata cache already tracks every Markdown note. One debounced
+		// rebuild answers every event, and nothing is dropped before it lands.
 		this.registerEvent(
-			this.app.metadataCache.on("changed", (file) => {
-				this.fileTasks.delete(file.path);
+			this.app.metadataCache.on("changed", () => {
 				taskSync.scheduleTaskRebuild(this);
 			}),
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
-				if (file instanceof TFile) {
-					this.fileTasks.delete(file.path);
-					taskSync.scheduleTaskRebuild(this);
-				}
+				if (file instanceof TFile) taskSync.scheduleTaskRebuild(this);
 			}),
 		);
 		this.registerEvent(
 			this.app.vault.on("rename", () => {
-				this.fileTasks.clear();
 				taskSync.scheduleTaskRebuild(this);
 			}),
 		);
@@ -348,7 +345,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 	}
 
 	async rebuildTasks(): Promise<void> {
-		return taskSync.rebuildTasks(this);
+		await taskSync.rebuildTasks(this);
 	}
 
 	taskStatuses(): TaskStatus[] {
