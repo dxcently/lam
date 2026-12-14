@@ -516,7 +516,7 @@ describe("parseTaskLine, Dataview notation (0.6.31)", () => {
 	});
 
 	it("round-trips both notations", () => {
-		const dataview = "- [x] Call bank  [priority:: high] [repeat:: every week] [created:: 2026-12-01] [start:: 2026-12-10] [scheduled:: 2026-12-15] [due:: 2026-12-16] [completion:: 2026-12-13]";
+		const dataview = "- [x] Call bank  [priority:: high]  [repeat:: every week]  [created:: 2026-12-01]  [start:: 2026-12-10]  [scheduled:: 2026-12-15]  [due:: 2026-12-16]  [completion:: 2026-12-13]";
 		expect(roundTrip(dataview)).toBe(dataview);
 		const emoji = "- [x] Call bank 🔺 🔁 every week ➕ 2026-12-01 🛫 2026-12-10 ⏳ 2026-12-15 📅 2026-12-16 ✅ 2026-12-13";
 		expect(roundTrip(emoji)).toBe(emoji);

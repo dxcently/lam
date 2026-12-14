@@ -367,9 +367,9 @@ describe("undoing a completed repeat from the note (0.6.34)", () => {
 		return note.text.split("\n");
 	}
 
-	const NEXT_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]";
-	const DONE_DV = "- [x] Water plants  [repeat:: every day] [due:: 2026-12-13] [completion:: 2026-12-13]";
-	const OPEN_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-13]";
+	const NEXT_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-14]";
+	const DONE_DV = "- [x] Water plants  [repeat:: every day]  [due:: 2026-12-13]  [completion:: 2026-12-13]";
+	const OPEN_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-13]";
 	const NEXT_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-14";
 	const DONE_EMOJI = "- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13";
 	const OPEN_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-13";

@@ -143,6 +143,22 @@ describe("serialiseTaskLine", () => {
 		});
 		expect(again).toBe(line);
 	});
+
+	it("puts two spaces between Dataview fields, as Tasks writes them (0.6.34)", () => {
+		const line = serialiseTaskLine({
+			indent: "",
+			marker: "-",
+			symbol: " ",
+			description: "Water plants",
+			recurrence: "every day",
+			due: "2026-12-16",
+			format: "dataview",
+		});
+		expect(line).toBe("- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-16]");
+		// Reading stays tolerant of any whitespace, single or double.
+		expect(parseTaskLine("- [ ] Water plants [repeat:: every day] [due:: 2026-12-16]")?.due).toBe("2026-12-16");
+		expect(parseTaskLine(line)?.recurrence).toBe("every day");
+	});
 });
 
 describe("rewrittenCopyLine", () => {
@@ -371,20 +387,20 @@ describe("projections and the copies that replace them", () => {
 describe("the copy's notation (0.6.31)", () => {
 	it("writes a Dataview line in Dataview, two spaces before the first field", () => {
 		expect(copy("- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]", "2026-12-16")).toBe(
-			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+			"- [x] Water plants  [due:: 2026-12-16]  [completion:: 2026-12-13]",
 		);
 	});
 
 	it("writes a cancelled Dataview copy with [cancelled:: …]", () => {
 		expect(copy("- [ ] Water plants [repeat:: every week] [due:: 2026-12-13]", "2026-12-16", "-")).toBe(
-			"- [-] Water plants  [due:: 2026-12-16] [cancelled:: 2026-12-13]",
+			"- [-] Water plants  [due:: 2026-12-16]  [cancelled:: 2026-12-13]",
 		);
 	});
 
 	it("keeps the rule's other dates their distance, in Dataview", () => {
 		const line = "- [ ] Review [repeat:: every week] [scheduled:: 2026-12-10] [due:: 2026-12-13]";
 		expect(copy(line, "2026-12-20")).toBe(
-			"- [x] Review  [scheduled:: 2026-12-17] [due:: 2026-12-20] [completion:: 2026-12-13]",
+			"- [x] Review  [scheduled:: 2026-12-17]  [due:: 2026-12-20]  [completion:: 2026-12-13]",
 		);
 	});
 
@@ -398,7 +414,7 @@ describe("the copy's notation (0.6.31)", () => {
 		// A Dataview field anywhere means the whole line is written the Dataview way,
 		// and the copy still carries no rule.
 		expect(copy("- [ ] Water plants 🔁 every day [due:: 2026-12-13]", "2026-12-16")).toBe(
-			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+			"- [x] Water plants  [due:: 2026-12-16]  [completion:: 2026-12-13]",
 		);
 	});
 
@@ -411,10 +427,10 @@ describe("the copy's notation (0.6.31)", () => {
 	it("rewrites a finished Dataview copy in Dataview", () => {
 		const copyLine = "- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-01]";
 		expect(rewrittenCopyLine(copyLine, "-", "2026-12-14")).toBe(
-			"- [-] Review  [due:: 2026-12-13] [cancelled:: 2026-12-14]",
+			"- [-] Review  [due:: 2026-12-13]  [cancelled:: 2026-12-14]",
 		);
 		expect(rewrittenCopyLine(copyLine, "x", "2026-12-14")).toBe(
-			"- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-14]",
+			"- [x] Review  [due:: 2026-12-13]  [completion:: 2026-12-14]",
 		);
 	});
 });
@@ -440,13 +456,13 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 		expect(
 			complete(
 				"- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]",
-				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+				"- [x] Water plants  [due:: 2026-12-13]  [completion:: 2026-12-13]",
 			),
 		).toEqual({
 			unparsed: false,
 			lines: [
-				"- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]",
-				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+				"- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-14]",
+				"- [x] Water plants  [due:: 2026-12-13]  [completion:: 2026-12-13]",
 			],
 		});
 	});
@@ -479,7 +495,7 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 				"- [x] Pay rent  [due:: 2026-12-15] [completion:: 2026-12-15]",
 				"2026-12-15",
 			).lines[0],
-		).toBe("- [ ] Pay rent  [repeat:: every month on the 15th] [due:: 2027-01-15]");
+		).toBe("- [ ] Pay rent  [repeat:: every month on the 15th]  [due:: 2027-01-15]");
 	});
 
 	it("counts `when done` from the day it was ticked", () => {
@@ -489,7 +505,7 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 			"- [ ] Water [repeat:: every week when done] [due:: 2026-12-10]",
 			"- [x] Water  [due:: 2026-12-10] [completion:: 2026-12-13]",
 		);
-		expect(done.lines[0]).toBe("- [ ] Water  [repeat:: every week when done] [due:: 2026-12-20]");
+		expect(done.lines[0]).toBe("- [ ] Water  [repeat:: every week when done]  [due:: 2026-12-20]");
 	});
 
 	it("keeps the other dates their distance from the reference date", () => {
@@ -499,20 +515,20 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 		);
 		// due moves one day on, so scheduled — three days before it — moves too.
 		expect(done.lines[0]).toBe(
-			"- [ ] Review  [repeat:: every day] [scheduled:: 2026-12-11] [due:: 2026-12-14]",
+			"- [ ] Review  [repeat:: every day]  [scheduled:: 2026-12-11]  [due:: 2026-12-14]",
 		);
 	});
 
 	it("puts the new line below the done one when Tasks says so", () => {
 		const done = complete(
 			"- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]",
-			"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+			"- [x] Water plants  [due:: 2026-12-13]  [completion:: 2026-12-13]",
 			TODAY,
 			true,
 		);
 		expect(done.lines).toEqual([
-			"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
-			"- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]",
+			"- [x] Water plants  [due:: 2026-12-13]  [completion:: 2026-12-13]",
+			"- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-14]",
 		]);
 	});
 
@@ -529,7 +545,7 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 		expect(
 			complete(
 				"- [ ] Water plants [repeat:: every so often] [due:: 2026-12-13]",
-				"- [x] Water plants  [due:: 2026-12-13] [completion:: 2026-12-13]",
+				"- [x] Water plants  [due:: 2026-12-13]  [completion:: 2026-12-13]",
 			),
 		).toEqual({ unparsed: true, lines: [] });
 		expect(
@@ -553,9 +569,9 @@ describe("undoing a completed repeat (0.6.34)", () => {
 
 	// What completing a line writes: the done line keeping the rule, and the next
 	// open occurrence — above it by default, below it on `recurrenceOnNextLine`.
-	const OPEN_DAILY_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-13]";
-	const DONE_DAILY_DV = "- [x] Water plants  [repeat:: every day] [due:: 2026-12-13] [completion:: 2026-12-13]";
-	const NEXT_DAILY_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]";
+	const OPEN_DAILY_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-13]";
+	const DONE_DAILY_DV = "- [x] Water plants  [repeat:: every day]  [due:: 2026-12-13]  [completion:: 2026-12-13]";
+	const NEXT_DAILY_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-14]";
 	const OPEN_DAILY_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-13";
 	const DONE_DAILY_EMOJI = "- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13";
 	const NEXT_DAILY_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-14";
@@ -571,11 +587,11 @@ describe("undoing a completed repeat (0.6.34)", () => {
 	it("leaves a neighbour that is not that occurrence alone", () => {
 		// A different day, a different rule, a different text: none of them is the
 		// line completing this one wrote.
-		const elsewhere = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-15]";
+		const elsewhere = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-15]";
 		expect(undo([elsewhere, DONE_DAILY_DV], 1)).toEqual([elsewhere, OPEN_DAILY_DV]);
-		const otherRule = "- [ ] Water plants  [repeat:: every week] [due:: 2026-12-14]";
+		const otherRule = "- [ ] Water plants  [repeat:: every week]  [due:: 2026-12-14]";
 		expect(undo([otherRule, DONE_DAILY_DV], 1)).toEqual([otherRule, OPEN_DAILY_DV]);
-		const otherText = "- [ ] Water the plants  [repeat:: every day] [due:: 2026-12-14]";
+		const otherText = "- [ ] Water the plants  [repeat:: every day]  [due:: 2026-12-14]";
 		expect(undo([otherText, DONE_DAILY_DV], 1)).toEqual([otherText, OPEN_DAILY_DV]);
 	});
 
@@ -585,9 +601,9 @@ describe("undoing a completed repeat (0.6.34)", () => {
 	});
 
 	it("counts a `when done` rule from the line's completion date", () => {
-		const done = "- [x] Water  [repeat:: every week when done] [due:: 2026-12-10] [completion:: 2026-12-13]";
-		const next = "- [ ] Water  [repeat:: every week when done] [due:: 2026-12-20]";
-		expect(undo([done, next], 0)).toEqual(["- [ ] Water  [repeat:: every week when done] [due:: 2026-12-10]"]);
+		const done = "- [x] Water  [repeat:: every week when done]  [due:: 2026-12-10]  [completion:: 2026-12-13]";
+		const next = "- [ ] Water  [repeat:: every week when done]  [due:: 2026-12-20]";
+		expect(undo([done, next], 0)).toEqual(["- [ ] Water  [repeat:: every week when done]  [due:: 2026-12-10]"]);
 	});
 
 	it("re-opens without a successor when completing wrote none", () => {

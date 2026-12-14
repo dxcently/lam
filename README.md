@@ -174,7 +174,7 @@ unknown `[key:: value]` stays in the title, and a task line's fields leave the
 title either way. **Lam writes in the notation the line it is rewriting came
 from**, and follows the Tasks plugin's own `taskFormat` for a line that carries
 no fields at all: Dataview square brackets in Tasks' own field order, two spaces
-before the first field.
+before the first field and between every field after it, the way Tasks writes them.
 
 A task's box is Obsidian's own checkbox: unchecked and empty for an open task,
 the theme's accent fill and tick for a done one, and for every other status — in
