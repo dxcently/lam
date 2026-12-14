@@ -9,6 +9,7 @@ export interface CalendarSettings {
 	show: boolean;
 	name?: string;
 	writable?: boolean;
+	/** Events as deadlines: off unless a stored `true` says otherwise — never inferred. */
 	deadline?: boolean;
 }
 

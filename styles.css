@@ -2405,64 +2405,64 @@ body:not(.is-phone) .lam-modal-buttons {
 	border-radius: 50%;
 }
 
-/* ---------------- settings: a calendar's two rows ---------------- */
+/* ---------------- settings: the calendar columns ---------------- */
 
-/* A calendar's controls: the swatch, the word "Show", the switch. Natural widths
-   and no fixed track — a phone's toggle is wider than any track guessed here. */
-.lam-settings .setting-item.lam-calendar-row .setting-item-control,
-.is-phone .modal .lam-settings .setting-item.lam-calendar-row .setting-item-control {
-	display: flex;
+/* The header line and every calendar row's controls are the SAME grid, so the
+   three columns line up: the swatch, then Show, then Due. The toggle tracks are
+   Obsidian's own toggle width — a fixed guess ran the switches into each other
+   and off the card. */
+.lam-settings .lam-inline-row .lam-calendar-controls,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .lam-calendar-controls {
+	display: grid;
 	flex: 0 0 auto;
-	flex-wrap: wrap;
+	grid-template-columns: 28px var(--toggle-width, 40px) var(--toggle-width, 40px);
+	column-gap: var(--size-4-3);
 	align-items: center;
-	justify-content: flex-end;
-	gap: var(--size-4-2);
+	justify-items: center;
 	width: auto;
 	margin: 0;
 }
 
-/* The word beside a switch is a hint, not a label: muted, and never stretched. */
-.lam-settings .lam-toggle-word,
-.is-phone .modal .lam-settings .lam-toggle-word {
-	flex: 0 0 auto;
+/* The header: three labels over the controls, its "?" each opening a block in the
+   full width under the line rather than widening a track. */
+.lam-settings .setting-item.lam-inline-row.lam-calendar-header,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row.lam-calendar-header {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	border-top: none;
+}
+
+.lam-settings .lam-col-label,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .lam-col-label {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	white-space: nowrap;
 }
 
-/* The divider falls before each calendar's first row, never between its two. */
+/* A header "?" hangs into the gap beside its word, so the label stays as wide as
+   the track it points at; its 28px tap target is unchanged. */
+.lam-settings .setting-item.lam-inline-row.lam-calendar-header .setting-item-control .clickable-icon.lam-help,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row.lam-calendar-header .setting-item-control .clickable-icon.lam-help {
+	width: 28px;
+	min-width: 28px;
+	height: 28px;
+	min-height: 28px;
+	margin: -7px -8px;
+}
+
+.lam-settings .lam-calendar-header .lam-help-text,
+.is-phone .modal .lam-settings .lam-calendar-header .lam-help-text {
+	flex: 1 1 100%;
+}
+
+/* A calendar row starts with a divider: under the header line, and between calendars. */
 .lam-settings .setting-item.lam-calendar-row,
 .is-phone .modal .lam-settings .setting-item.lam-calendar-row {
 	border-top: 1px solid var(--background-modifier-border);
-}
-
-/* A calendar's second row: indented under it, smaller, with no divider of its
-   own; its description wraps, because it is what says what the switch means. */
-.lam-settings .setting-item.lam-deadline-row,
-.is-phone .modal .lam-settings .setting-item.lam-deadline-row {
-	padding-top: var(--size-4-1);
-	padding-bottom: var(--size-4-1);
-	padding-inline-start: var(--size-4-4);
-	border-top: none;
-}
-
-.lam-settings .lam-deadline-row .setting-item-name,
-.is-phone .modal .lam-settings .lam-deadline-row .setting-item-name {
-	font-size: var(--font-ui-small);
-}
-
-.lam-settings .lam-deadline-row .setting-item-description,
-.is-phone .modal .lam-settings .lam-deadline-row .setting-item-description {
-	overflow: visible;
-	white-space: normal;
-	font-size: var(--font-ui-smaller);
-	line-height: 1.35;
-}
-
-/* A hidden calendar's deadline switch stays in place, dimmed and inert. */
-.lam-settings .setting-item.lam-deadline-row.is-disabled,
-.is-phone .modal .lam-settings .setting-item.lam-deadline-row.is-disabled {
-	opacity: 0.5;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */
@@ -2472,4 +2472,66 @@ body:not(.is-phone) .lam-modal-buttons {
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-normal);
+}
+
+/* ---------------- settings: the "?" help ---------------- */
+
+/* A row's name and its "?" share one line: the name ellipsises, the "?" keeps
+   its own box at the end of the name. */
+.lam-settings .lam-inline-row .setting-item-name.lam-has-help,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .setting-item-name.lam-has-help {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+.lam-settings .lam-inline-row .setting-item-name.lam-has-help .lam-setting-name-text,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .setting-item-name.lam-has-help .lam-setting-name-text {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+
+/* A 28px tap target around a 14px glyph: the padding and negative margin give
+   the thumb its size without growing the row. */
+.lam-settings .lam-help,
+.is-phone .modal .lam-settings .lam-help {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: -7px 0;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+}
+
+.lam-settings .lam-help .svg-icon,
+.is-phone .modal .lam-settings .lam-help .svg-icon {
+	width: 14px;
+	height: 14px;
+}
+
+/* The explanation opens under the name — in the label cell, which keeps
+   shrinking, so the switch stays on the row. */
+.lam-settings .lam-help-text,
+.is-phone .modal .lam-settings .lam-help-text {
+	display: none;
+	margin-top: var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.lam-settings .lam-help-text.is-open,
+.is-phone .modal .lam-settings .lam-help-text.is-open {
+	display: block;
 }

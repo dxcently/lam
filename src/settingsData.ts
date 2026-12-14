@@ -39,6 +39,7 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 				// Absent means "not known to be writable", which is read-only:
 				// the next Discover or refresh reads the real privilege set.
 				...(entry.writable === true ? { writable: true } : {}),
+				// Absent is off: only a stored `true` treats this calendar's events as deadlines.
 				...(entry.deadline === true ? { deadline: true } : {}),
 			};
 		}

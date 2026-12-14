@@ -218,4 +218,11 @@ describe("calendar settings", () => {
 		const stored = Object.fromEntries(entries.map((entry) => [entry.path, { color: entry.color, show: true }]));
 		expect(reconcileCalendarSettings(calendarEntries(PATHS, [FOLDER], stored), stored)).toBeNull();
 	});
+
+	it("starts a new calendar's deadlines off, and keeps a stored true", () => {
+		const stored = { [at("Personal.ics")]: { color: "#123456", show: true, deadline: true } };
+		const next = reconcileCalendarSettings(calendarEntries(PATHS, [FOLDER], stored), stored) ?? {};
+		expect(next[at("Birthdays.ics")]?.deadline ?? false).toBe(false);
+		expect(next[at("Personal.ics")]?.deadline).toBe(true);
+	});
 });
