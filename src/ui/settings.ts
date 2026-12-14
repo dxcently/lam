@@ -9,6 +9,7 @@ import {
 	setIcon,
 	type SecretStorage,
 	type TextComponent,
+	type ToggleComponent,
 } from "obsidian";
 import { discoverCalendars, normalizeServerUrl, PrincipalAccessError, type DiscoveredCalendar } from "../caldav";
 import { originChanged, serverAddress } from "../serverUrl";
@@ -94,6 +95,12 @@ interface CalendarRow {
 	components: string[];
 	/** True when the collection's privilege set granted write at the last read. */
 	writable: boolean;
+}
+
+/** One calendar's two rows, so row 1's switch can dim row 2 without a redraw. */
+interface DeadlineBlock {
+	row: Setting | null;
+	toggle: ToggleComponent | null;
 }
 
 function looksLikeSecretId(value: string): boolean {
@@ -238,8 +245,6 @@ export class LamSettingTab extends PluginSettingTab {
 
 	private renderSources(): void {
 		const group = new SettingGroup(this.containerEl).setHeading("Sources");
-		// What a calendar row's deadline switch means, said once instead of per row.
-		this.groupNote(group, "Deadlines: events count as due dates — shown as Due, and overdue once passed.");
 		const sources = this.plugin.settings.sources;
 		const vaultPaths = this.plugin.vaultPaths();
 		const folders = new Set(vaultFolders(this.app));
@@ -272,11 +277,7 @@ export class LamSettingTab extends PluginSettingTab {
 		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars, [
 			this.plugin.ownCalendarPath(),
 		]);
-		// The three control columns, named once over the rows that carry them.
-		if (entries.length > 0) this.settingsColumns(group);
-		for (const entry of entries) {
-			group.addSetting((setting) => this.calendarRow(setting, entry));
-		}
+		for (const entry of entries) this.calendarBlock(group, entry);
 
 		group.addSetting((setting) =>
 			setting.setClass("lam-inline-row").setName("Tasks colour").addColorPicker((picker) =>
@@ -287,26 +288,6 @@ export class LamSettingTab extends PluginSettingTab {
 				}),
 			),
 		);
-	}
-
-	/** A muted line under a group's heading, above its card: text, not a row. */
-	private groupNote(group: SettingGroup, text: string): void {
-		const note = createDiv({ cls: "lam-settings-note", text });
-		const parent = group.listEl.parentElement;
-		if (parent) parent.insertBefore(note, group.listEl);
-		else group.listEl.prepend(note);
-	}
-
-	/** The legend over the calendar rows: the same three tracks every row keeps. */
-	private settingsColumns(group: SettingGroup): void {
-		group.addSetting((setting) => {
-			// A row of its own, so the legend is inset like the rows under it.
-			const row = setting.settingEl;
-			row.empty();
-			row.addClass("lam-settings-cols");
-			row.setAttribute("aria-hidden", "true");
-			for (const label of ["Colour", "Show", "Due"]) row.createSpan({ text: label });
-		});
 	}
 
 	/** A source as its row shows it: a folder/file icon, the path, and "(missing)". */
@@ -351,47 +332,83 @@ export class LamSettingTab extends PluginSettingTab {
 		return created;
 	}
 
-	private calendarRow(setting: Setting, entry: CalendarEntry): void {
-		setting.setClass("lam-inline-row");
-		setting.setClass("lam-calendar-row");
-		setting.setName(entry.name).setDesc(entry.path);
-		setting.descEl.setAttribute("title", entry.path);
-		this.calendarControls(setting, entry);
-	}
-
-	/** The colour picker, show toggle and deadline switch every vault calendar row carries. */
-	private calendarControls(setting: Setting, entry: CalendarEntry): void {
-		setting.addColorPicker((picker) => {
-			picker.setValue(entry.color).onChange(async (value) => {
-				const calendar = this.plugin.settings.calendars[entry.path];
-				if (!calendar) return;
-				calendar.color = value;
-				await this.plugin.saveSettings();
-				this.plugin.renderViews();
-			});
-			// The row shows a swatch and two switches: named for a screen reader.
-			setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
-		});
-
-		setting.addToggle((toggle) => {
-			toggle
-				.setTooltip("Show this calendar")
-				.setValue(entry.show)
-				.onChange(async (value) => {
+	/** One calendar as two self-labelled rows: the calendar, then its deadline switch. */
+	private calendarBlock(group: SettingGroup, entry: CalendarEntry): void {
+		const block: DeadlineBlock = { row: null, toggle: null };
+		group.addSetting((setting) => {
+			setting.setClass("lam-inline-row");
+			setting.setClass("lam-calendar-row");
+			setting.setName(entry.name).setDesc(entry.path);
+			setting.descEl.setAttribute("title", entry.path);
+			setting.addColorPicker((picker) => {
+				picker.setValue(entry.color).onChange(async (value) => {
 					const calendar = this.plugin.settings.calendars[entry.path];
 					if (!calendar) return;
-					calendar.show = value;
+					calendar.color = value;
 					await this.plugin.saveSettings();
 					this.plugin.renderViews();
 				});
-			toggle.toggleEl.setAttribute("aria-label", "Show calendar");
+				// The swatch carries no visible name: named for a screen reader.
+				setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
+			});
+			this.showToggle(setting, entry.show, async (value) => {
+				const calendar = this.plugin.settings.calendars[entry.path];
+				if (!calendar) return;
+				calendar.show = value;
+				await this.plugin.saveSettings();
+				this.plugin.renderViews();
+			}, block);
 		});
-
-		this.addDeadlineToggle(setting, entry.path);
+		group.addSetting((setting) =>
+			this.deadlineRow(setting, entry.path, { show: entry.show, block }),
+		);
 	}
 
-	private addDeadlineToggle(setting: Setting, key: string, saved?: CalendarSettings): void {
-		const current = saved ?? this.plugin.settings.calendars[key];
+	/** One calendar's show switch: its own row's control, dimming the row under it. */
+	private showToggle(
+		setting: Setting,
+		show: boolean,
+		take: (value: boolean) => Promise<void>,
+		block: DeadlineBlock,
+	): void {
+		setting.addToggle((toggle) => {
+			toggle.setTooltip("Show this calendar").setValue(show).onChange(async (value) => {
+				this.setDeadlineEnabled(block, value);
+				await take(value);
+			});
+			toggle.toggleEl.setAttribute("aria-label", "Show calendar");
+			this.showWord(setting, toggle.toggleEl);
+		});
+	}
+
+	/** The muted word "Show" left of a switch — kept only while it fits the row. */
+	private showWord(setting: Setting, toggleEl: HTMLElement): void {
+		const word = createSpan({ cls: "lam-toggle-word", text: "Show" });
+		toggleEl.parentElement?.insertBefore(word, toggleEl);
+		// A row too narrow for the swatch, the word and the switch wraps one of them
+		// onto a line of its own — then the row's position and aria-label carry it.
+		window.requestAnimationFrame(() => {
+			if (!word.isConnected) return;
+			const control = setting.controlEl.getBoundingClientRect();
+			const row = setting.settingEl.getBoundingClientRect();
+			const w = word.getBoundingClientRect();
+			const t = toggleEl.getBoundingClientRect();
+			const beside = Math.abs(w.top + w.height / 2 - (t.top + t.height / 2)) <= 2;
+			if (!beside || control.right > row.right + 1) word.remove();
+		});
+	}
+
+	/** A calendar's second row, indented under it: events as due dates. */
+	private deadlineRow(
+		setting: Setting,
+		key: string,
+		options: { saved?: CalendarSettings; show: boolean; block?: DeadlineBlock },
+	): void {
+		const current = options.saved ?? this.plugin.settings.calendars[key];
+		setting.setClass("lam-inline-row");
+		setting.setClass("lam-deadline-row");
+		setting.setName("Count events as deadlines");
+		setting.setDesc("Shown as Due, and marked overdue once the date passes.");
 		setting.addToggle((toggle) => {
 			toggle.setValue(current?.deadline === true).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[key];
@@ -400,8 +417,18 @@ export class LamSettingTab extends PluginSettingTab {
 				await this.plugin.saveSettings();
 				this.plugin.renderViews();
 			});
-			toggle.toggleEl.setAttribute("aria-label", "Events are deadlines");
+			toggle.toggleEl.setAttribute("aria-label", "Count events as deadlines");
+			toggle.setDisabled(!options.show);
+			if (options.block) options.block.toggle = toggle;
 		});
+		if (!options.show) setting.settingEl.addClass("is-disabled");
+		if (options.block) options.block.row = setting;
+	}
+
+	/** Row 2 follows row 1: a hidden calendar's deadline switch is dimmed and inert. */
+	private setDeadlineEnabled(block: DeadlineBlock, on: boolean): void {
+		block.toggle?.setDisabled(!on);
+		block.row?.settingEl.toggleClass("is-disabled", !on);
 	}
 
 	/* ---------------- Lam calendar ---------------- */
@@ -753,73 +780,75 @@ export class LamSettingTab extends PluginSettingTab {
 				),
 		);
 
-		for (const row of rows) {
-			const key = caldavKey(server.id, row.path);
-			const known = this.plugin.settings.calendars[key];
+		for (const row of rows) this.serverCalendarBlock(group, server, row);
+	}
 
-			group.addSetting((setting) => {
-				// The path, and a discovered collection's components with it: the row's
-				// description, and its `title` once the row may ellipsise it.
-				const detail = `${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`;
-				setting.setName(row.name).setDesc(detail);
+	/** One server calendar as two rows, the same block a vault calendar gets. */
+	private serverCalendarBlock(group: SettingGroup, server: CalDavServer, row: CalendarRow): void {
+		const key = caldavKey(server.id, row.path);
+		const known = this.plugin.settings.calendars[key];
+		// The path, and a discovered collection's components with it: the row's
+		// description, and its `title` once the row may ellipsise it.
+		const detail = `${row.path}${row.components.length > 0 ? ` · ${row.components.join(", ")}` : ""}`;
 
-				if (!row.writable && key !== this.publishKey()) {
-					setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
-				}
-
-				// The publish target is a MIRROR of the own calendar: reading it back in
-				// would show every own event twice, so it is not offered as a source.
-				if (key === this.publishKey()) {
-					setting.setDesc(`${row.path} · Lam publishes here`);
-					setting.addButton((button) =>
-						button.setButtonText("Publish target").setDisabled(true),
-					);
-					return;
-				}
-
-				setting.setClass("lam-inline-row");
-				// The same three tracks a vault row keeps: the swatch, then two switches.
-				if (known) setting.setClass("lam-calendar-row");
-				setting.descEl.setAttribute("title", detail);
-
-				if (known) {
-					setting.addColorPicker((picker) =>
-						picker.setValue(known.color).onChange(async (value) => {
-							const calendar = this.plugin.settings.calendars[key];
-							if (!calendar) return;
-							calendar.color = value;
-							await this.plugin.saveSettings();
-							this.plugin.renderViews();
-						}),
-					);
-					this.addDeadlineToggle(setting, key, known);
-				}
-
-				setting.addToggle((toggle) =>
-					toggle
-						.setTooltip("Show this calendar")
-						.setValue(!!known && known.show)
-						.onChange(async (value) => {
-							if (value) {
-								this.plugin.settings.calendars[key] = {
-									color: known?.color || row.color || this.nextPaletteColor(),
-									show: true,
-									name: row.name,
-									writable: row.writable,
-									// Re-showing a calendar must not forget its switch.
-									...(known?.deadline === true ? { deadline: true } : {}),
-								};
-							} else {
-								delete this.plugin.settings.calendars[key];
-								delete this.plugin.settings.cache[key];
-							}
-							await this.plugin.saveSettings();
-							await this.plugin.refreshCalendars();
-							this.display();
-						}),
-				);
-			});
+		// The publish target is a MIRROR of the own calendar: reading it back in
+		// would show every own event twice, so it is not offered as a source.
+		if (key === this.publishKey()) {
+			group.addSetting((setting) =>
+				setting
+					.setName(row.name)
+					.setDesc(`${row.path} · Lam publishes here`)
+					.addButton((button) => button.setButtonText("Publish target").setDisabled(true)),
+			);
+			return;
 		}
+
+		const block: DeadlineBlock = { row: null, toggle: null };
+		const show = !!known && known.show;
+
+		group.addSetting((setting) => {
+			setting.setClass("lam-inline-row");
+			setting.setClass("lam-calendar-row");
+			setting.setName(row.name).setDesc(detail);
+			setting.descEl.setAttribute("title", detail);
+			if (!row.writable) setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
+
+			if (known) {
+				setting.addColorPicker((picker) => {
+					picker.setValue(known.color).onChange(async (value) => {
+						const calendar = this.plugin.settings.calendars[key];
+						if (!calendar) return;
+						calendar.color = value;
+						await this.plugin.saveSettings();
+						this.plugin.renderViews();
+					});
+					setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
+				});
+			}
+
+			this.showToggle(setting, show, async (value) => {
+				if (value) {
+					this.plugin.settings.calendars[key] = {
+						color: known?.color || row.color || this.nextPaletteColor(),
+						show: true,
+						name: row.name,
+						writable: row.writable,
+						// Re-showing a calendar must not forget its switch.
+						...(known?.deadline === true ? { deadline: true } : {}),
+					};
+				} else {
+					delete this.plugin.settings.calendars[key];
+					delete this.plugin.settings.cache[key];
+				}
+				await this.plugin.saveSettings();
+				await this.plugin.refreshCalendars();
+				this.display();
+			}, block);
+		});
+
+		group.addSetting((setting) =>
+			this.deadlineRow(setting, key, { saved: known, show, block }),
+		);
 	}
 
 	/* ---------------- Lists ---------------- */

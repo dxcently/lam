@@ -2405,57 +2405,64 @@ body:not(.is-phone) .lam-modal-buttons {
 	border-radius: 50%;
 }
 
-/* ---------------- settings: the deadline line, and the control columns ---------------- */
+/* ---------------- settings: a calendar's two rows ---------------- */
 
-/* Under a heading, above the card: one muted sentence, inset like the rows. */
-.lam-settings .lam-settings-note {
-	margin: 0 var(--size-4-4) var(--size-4-2);
-	padding: 0;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.4;
-	white-space: normal;
-}
-
-/* One column layout for the legend and for every calendar row's controls: the
-   same three tracks, the same gap, right-aligned. A control narrower than its
-   track is centred in it, so label and control always share a centre line. */
-.lam-settings {
-	--lam-col-swatch: 28px;
-	--lam-col-switch: 40px;
-	--lam-col-gap: var(--size-4-2);
-}
-
+/* A calendar's controls: the swatch, the word "Show", the switch. Natural widths
+   and no fixed track — a phone's toggle is wider than any track guessed here. */
 .lam-settings .setting-item.lam-calendar-row .setting-item-control,
 .is-phone .modal .lam-settings .setting-item.lam-calendar-row .setting-item-control {
-	display: grid;
-	grid-template-columns: var(--lam-col-swatch) var(--lam-col-switch) var(--lam-col-switch);
-	justify-content: flex-end;
-	justify-items: center;
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--lam-col-gap);
+	justify-content: flex-end;
+	gap: var(--size-4-2);
 	width: auto;
 	margin: 0;
 }
 
-.lam-settings-cols,
-.is-phone .modal .lam-settings .setting-item.lam-settings-cols {
-	display: grid;
-	grid-template-columns: var(--lam-col-swatch) var(--lam-col-switch) var(--lam-col-switch);
-	justify-content: flex-end;
-	justify-items: center;
-	align-items: center;
-	gap: var(--lam-col-gap);
+/* The word beside a switch is a hint, not a label: muted, and never stretched. */
+.lam-settings .lam-toggle-word,
+.is-phone .modal .lam-settings .lam-toggle-word {
+	flex: 0 0 auto;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
 }
 
-/* A label sits centred in its track and never grows it; the short third label
-   ("Due") is what keeps the legend inside the card on a narrow screen. */
-.lam-settings-cols span {
-	min-width: 0;
-	white-space: nowrap;
-	text-align: center;
+/* The divider falls before each calendar's first row, never between its two. */
+.lam-settings .setting-item.lam-calendar-row,
+.is-phone .modal .lam-settings .setting-item.lam-calendar-row {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+/* A calendar's second row: indented under it, smaller, with no divider of its
+   own; its description wraps, because it is what says what the switch means. */
+.lam-settings .setting-item.lam-deadline-row,
+.is-phone .modal .lam-settings .setting-item.lam-deadline-row {
+	padding-top: var(--size-4-1);
+	padding-bottom: var(--size-4-1);
+	padding-inline-start: var(--size-4-4);
+	border-top: none;
+}
+
+.lam-settings .lam-deadline-row .setting-item-name,
+.is-phone .modal .lam-settings .lam-deadline-row .setting-item-name {
+	font-size: var(--font-ui-small);
+}
+
+.lam-settings .lam-deadline-row .setting-item-description,
+.is-phone .modal .lam-settings .lam-deadline-row .setting-item-description {
+	overflow: visible;
+	white-space: normal;
+	font-size: var(--font-ui-smaller);
+	line-height: 1.35;
+}
+
+/* A hidden calendar's deadline switch stays in place, dimmed and inert. */
+.lam-settings .setting-item.lam-deadline-row.is-disabled,
+.is-phone .modal .lam-settings .setting-item.lam-deadline-row.is-disabled {
+	opacity: 0.5;
 }
 
 /* ---------------- settings: the read-only tag ---------------- */
