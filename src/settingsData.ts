@@ -6,13 +6,16 @@ import { pruneDoneEvents, readDoneEvents } from "./done";
 import { paletteColor, readSources } from "./icsFiles";
 import { clampMarkersPerDay, readMarkerStyle } from "./marks";
 import { clampUpcomingRange } from "./model";
+import { migrateTasksPublishOff, readMigrations } from "./migrations";
 import { newServerId, withTasksCalendar } from "./sources";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
 import { clampHourHeight } from "./zoom";
 import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
 import type LamPlugin from "./main";
 
-export async function loadLamData(plugin: LamPlugin): Promise<void> {
+/** Read `data.json` into the plugin's settings, and run the one-time migrations.
+ *  Answers `true` when this load switched task publishing off, which is said once. */
+export async function loadLamData(plugin: LamPlugin): Promise<boolean> {
 	const stored = ((await plugin.loadData()) ?? {}) as Record<string, unknown>;
 	const calendars: Record<string, CalendarSettings> = {};
 	// 0.2 stored `calendars` as an array of CalDAV collections; only a record
@@ -49,7 +52,8 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 		cache: readCache(stored.cache),
 		publishServer: typeof stored.publishServer === "string" ? stored.publishServer.trim() : "",
 		publishPath: typeof stored.publishPath === "string" ? stored.publishPath.trim() : "",
-		publishTasks: stored.publishTasks !== false,
+		// Off unless it was turned on: a fresh install publishes no tasks.
+		publishTasks: stored.publishTasks === true,
 		published: readPublished(stored.published),
 		// The done marks are Lam's own data, so they are pruned here — once, on
 		// load — rather than on every render: nothing older than 400 days is kept.
@@ -69,7 +73,16 @@ export async function loadLamData(plugin: LamPlugin): Promise<void> {
 		excludedFolders: Array.isArray(stored.excludedFolders)
 			? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 			: [],
+		migrations: readMigrations(stored.migrations),
 	};
+
+	const migration = migrateTasksPublishOff({
+		publishTasks: plugin.settings.publishTasks,
+		migrations: plugin.settings.migrations,
+	});
+	plugin.settings.publishTasks = migration.publishTasks;
+	plugin.settings.migrations = migration.migrations;
+	return migration.turnedOff;
 function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
 	if (raw !== undefined && raw !== null) {
 		const value = Number(raw);

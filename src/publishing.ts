@@ -58,7 +58,7 @@ async function localPublishSet(plugin: LamPlugin): Promise<{ uid: string; hash: 
 			out.push({ uid: entry.uid, hash: contentHash(body), body });
 		}
 	}
-	if (plugin.settings.publishTasks !== false) {
+	if (plugin.settings.publishTasks === true) {
 		out.push(...taskPublishSet(plugin.tasks, plugin.app.vault.getName()));
 	}
 	return out;

@@ -49,6 +49,7 @@ function defaults(): LamData {
 		deadlineWarningDays: 3,
 		upcomingRangeDays: 14,
 		excludedFolders: [],
+		migrations: [],
 	};
 }
 

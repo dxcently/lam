@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	cache: {},
 	publishServer: "",
 	publishPath: "",
-	publishTasks: true,
+	publishTasks: false,
 	published: {},
 	/** Nothing is marked done until the user ticks an event in a list. */
 	doneEvents: {},
@@ -83,6 +83,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	deadlineWarningDays: 3,
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
+	migrations: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */
@@ -488,7 +489,7 @@ export class LamSettingTab extends PluginSettingTab {
 				.setName("Include tasks")
 				.setDesc("Dated open tasks, as all-day entries.")
 				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.publishTasks !== false).onChange(async (value) => {
+					toggle.setValue(this.plugin.settings.publishTasks).onChange(async (value) => {
 						this.plugin.settings.publishTasks = value;
 						await this.plugin.saveSettings();
 						// Turning it off removes what was published, so publish at once.

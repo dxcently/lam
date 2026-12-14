@@ -55,6 +55,7 @@ export interface LamData {
 	publishServer: string;
 	/** Collection path on that server; empty means "do not publish". */
 	publishPath: string;
+	/** False by default: Lam's own tasks are not published unless asked for. */
 	publishTasks: boolean;
 	published: Record<string, string>;
 	doneEvents: Record<string, string>;
@@ -74,6 +75,8 @@ export interface LamData {
 	/** Folders and notes no task is read from: an entry is a folder path, or
 	 *  the path of one `.md` note. The stored key stays `excludedFolders`. */
 	excludedFolders: string[];
+	/** One-time data migrations already applied, by name (`migrations.ts`). */
+	migrations: string[];
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */
