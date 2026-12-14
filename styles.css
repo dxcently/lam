@@ -2451,14 +2451,6 @@ body:not(.is-phone) .lam-modal-buttons {
 	font-size: var(--font-ui-small);
 }
 
-.lam-settings .lam-deadline-row .setting-item-description,
-.is-phone .modal .lam-settings .lam-deadline-row .setting-item-description {
-	overflow: visible;
-	white-space: normal;
-	font-size: var(--font-ui-smaller);
-	line-height: 1.35;
-}
-
 /* A hidden calendar's deadline switch stays in place, dimmed and inert. */
 .lam-settings .setting-item.lam-deadline-row.is-disabled,
 .is-phone .modal .lam-settings .setting-item.lam-deadline-row.is-disabled {
