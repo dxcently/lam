@@ -872,17 +872,18 @@ export function dayHeadingNotes(
 function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false, firstShownWeek = false): void {
 	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
-	dayHeadingNotes(host, heading, day, firstShownWeek);
+	// The heading flows as text, so the space before each dot is the text's own.
+	dayHeadingNotes(host, heading, day, firstShownWeek, " ");
 	if (day === todayYmd()) {
-		todaySuffix(heading);
+		todaySuffix(heading, " ");
 	} else if (distance) {
-		distanceSuffix(heading, day, host.settings.deadlineWarningDays);
+		distanceSuffix(heading, day, host.settings.deadlineWarningDays, " ");
 	}
 }
 
 /** The dot and the word are one span, so the dot cannot take a different colour. */
-function todaySuffix(parent: HTMLElement): void {
-	el(parent, "span", "lam-heading-today", `${dayHeadingSeparator()}Today`);
+function todaySuffix(parent: HTMLElement, lead = ""): void {
+	el(parent, "span", "lam-heading-today", `${dayHeadingSeparator(lead)}Today`);
 }
 
 export function renderHighPrioritySection(
@@ -1512,8 +1513,8 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	const head = el(container, "div", "lam-block-head");
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	// A block shows one day, so that day is always the first of its week.
-	dayHeadingNotes(host, head, day, true);
-	if (day === todayYmd()) todaySuffix(head);
+	dayHeadingNotes(host, head, day, true, " ");
+	if (day === todayYmd()) todaySuffix(head, " ");
 
 	host.ensureRange({ from: day, to: day });
 	const events = host.getEventIndex({ from: day, to: day });

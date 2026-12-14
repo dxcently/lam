@@ -174,7 +174,7 @@ unknown `[key:: value]` stays in the title, and a task line's fields leave the
 title either way. **Lam writes in the notation the line it is rewriting came
 from**, and follows the Tasks plugin's own `taskFormat` for a line that carries
 no fields at all: Dataview square brackets in Tasks' own field order, two spaces
-before the first field.
+before the first field and between every field after it, the way Tasks writes them.
 
 A task's box is Obsidian's own checkbox: unchecked and empty for an open task,
 the theme's accent fill and tick for a done one, and for every other status — in
@@ -184,7 +184,8 @@ status's own character (`/`, `-`, `>`, …) drawn in it. One mark, one box.
 A repeating task is *one* open line and a rule, so ticking one of its later days
 does not move the line. Lam writes a finished line for that day instead, directly
 above the repeating line: the same text, the rule dropped, the dates shifted to
-that day, and today's done date on it. Unticking that day removes the line again.
+that day, and today's done date on it. Unticking that day removes the line again —
+the finished line the tap was on, wherever it sits relative to the repeating line.
 When the day arrives the line is already there and Tasks still creates its own
 open occurrence as it would; Lam draws the finished line for the day. A long press
 on a later occurrence offers only the finished statuses, and **Open**, which
@@ -200,6 +201,12 @@ rule produces after the current one — or after today, for a rule that says
 `when done` — and every other date keeping its distance. Where that line goes is
 the Tasks setting `recurrenceOnNextLine`: below the done line when it is on, above
 it otherwise. A rule Lam cannot read writes nothing at all, and says so.
+
+**Unticking a done repeat undoes the whole tick.** The line is re-opened in the
+notation it carries, its done date stripped, and the next occurrence completing it
+wrote beside it — directly above or below, the same text and rule, the date the rule
+names next — is removed in the same write. Undoing a completion therefore leaves the
+one open line it started from; a neighbour that is not that occurrence is left alone.
 
 A task is drawn only under its own day: no deadline warning repeats it on today,
 and the window's days only highlight the day headings. A priority is a small

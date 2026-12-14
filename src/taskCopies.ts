@@ -4,9 +4,11 @@
  *  A repeating task is ONE open line; its future occurrences exist only as the
  *  rule's projections. Ticking one of those days cannot go through the Tasks
  *  plugin (that would advance the line's own date), so Lam writes a finished
- *  copy for that day above the repeating line and leaves the rule untouched. */
+ *  copy for that day above the repeating line and leaves the rule untouched.
+ *  A day is undone by deleting the finished line the tap was on, wherever it sits,
+ *  and a completion by removing the next occurrence completing it wrote. */
 
-import { addDays, diffDays, isValidYmd } from "./dates";
+import { addDays, diffDays, isValidYmd, todayYmd } from "./dates";
 import { expandOccurrences, parseRecurrence } from "./recur";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, statusOf } from "./statuses";
 import { isDone, parseTaskLine, serialiseTaskLine } from "./tasks";
@@ -188,6 +190,85 @@ export function nextOccurrenceDate(
 	return next ?? null;
 }
 
+/** What undoing one completion needs: the note's lines, where the done repeating
+ *  line sits, and the open status to re-open it in. */
+export interface UndoRepeat {
+	lines: readonly string[];
+	/** The done repeating line's own index. */
+	index: number;
+	/** The open status written into the re-opened line. */
+	symbol: string;
+	statuses?: readonly TaskStatus[];
+	/** The notation to write in when the re-opened line has no fields of its own. */
+	format?: TaskFormat | null;
+	/** Today, for a `when done` rule on a line that carries no completion date. */
+	today?: string;
+}
+
+/** A rule's text compared across lines: trimmed, whitespace collapsed, case-blind. */
+function ruleText(rule: string | undefined): string {
+	return (rule ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** The open line completing `index` created: directly above or below it, with the
+ *  same text and rule and the date the rule names next. `-1` when neither is it. */
+function successorLine(
+	lines: readonly string[],
+	index: number,
+	text: string,
+	rule: string,
+	next: string,
+	statuses: readonly TaskStatus[],
+): number {
+	for (const candidate of [index - 1, index + 1]) {
+		if (candidate < 0 || candidate >= lines.length) continue;
+		const other = parseTaskLine(lines[candidate], statuses);
+		if (!other || !isOpenType(other.statusType)) continue;
+		if (normalisedText(other.text) !== text) continue;
+		if (ruleText(other.recurrence) !== rule) continue;
+		if (referenceDate(other) !== next) continue;
+		return candidate;
+	}
+	return -1;
+}
+
+/** Undo a completion: the done line re-opened without its finished date, in its own
+ *  notation, and the next occurrence it wrote beside it thrown away. `null` if not. */
+export function undoCompletedRepeat(input: UndoRepeat): string[] | null {
+	const statuses = input.statuses ?? DEFAULT_STATUSES;
+	const lines = [...input.lines];
+	const line = lines[input.index];
+	if (line === undefined) return null;
+	const parsed = parseTaskLine(line, statuses);
+	if (!parsed || !parsed.recurrence || !isDoneType(parsed.statusType)) return null;
+
+	const from = parsed.doneDate ?? parsed.cancelledDate ?? input.today ?? todayYmd();
+	const next = nextOccurrenceDate(parsed, from);
+	const text = normalisedText(parsed.text);
+	const rule = ruleText(parsed.recurrence);
+	const successor = next === null ? -1 : successorLine(lines, input.index, text, rule, next, statuses);
+	if (successor >= 0) lines.splice(successor, 1);
+	// A successor above the line moves the line up by one.
+	const at = successor >= 0 && successor < input.index ? input.index - 1 : input.index;
+	lines[at] = serialiseTaskLine({
+		indent: parsed.indent,
+		marker: parsed.marker,
+		symbol: input.symbol === "" ? " " : input.symbol,
+		description: parsed.description,
+		priority: parsed.priority,
+		startDate: parsed.startDate,
+		scheduled: parsed.scheduled,
+		due: parsed.due,
+		recurrence: parsed.recurrence,
+		createdDate: parsed.createdDate,
+		id: parsed.id,
+		dependsOn: parsed.dependsOn,
+		onCompletion: parsed.onCompletion,
+		format: writtenFormat(parsed, input.format),
+	});
+	return lines;
+}
+
 /** What Lam has to write where a ticked occurrence was. */
 export interface CompletedRepeat {
 	/** True when the rule could not be read, so no line was invented. */
@@ -258,7 +339,7 @@ export function completeRepeatingTask(input: CompleteRepeat): CompletedRepeat {
 
 /** The line the day's copy sits on: a finished, non-repeating line in the note
  *  with the same description and time of day and the same reference date, the
- *  nearest one above the repeating line. `-1` when the note holds none. */
+ *  nearest one above OR below the repeating line. `-1` when the note holds none. */
 export function findFinishedCopy(
 	lines: readonly string[],
 	parentIndex: number,
@@ -269,14 +350,20 @@ export function findFinishedCopy(
 	if (!parent || !parent.recurrence) return -1;
 	const text = normalisedText(parent.text);
 	const time = timeKey(parent.time);
-	for (let index = Math.min(parentIndex, lines.length) - 1; index >= 0; index--) {
+	const isCopyOf = (index: number): boolean => {
 		const parsed = parseTaskLine(lines[index], statuses);
-		if (!parsed || parsed.recurrence) continue;
-		if (!isDone({ statusType: parsed.statusType, doneDate: parsed.doneDate })) continue;
-		if (normalisedText(parsed.text) !== text) continue;
-		if (timeKey(parsed.time) !== time) continue;
-		if (referenceDate(parsed) !== day) continue;
-		return index;
+		if (!parsed || parsed.recurrence) return false;
+		if (!isDone({ statusType: parsed.statusType, doneDate: parsed.doneDate })) return false;
+		if (normalisedText(parsed.text) !== text) return false;
+		if (timeKey(parsed.time) !== time) return false;
+		return referenceDate(parsed) === day;
+	};
+	// Nearest first, either side: a copy the note holds below the line counts too.
+	for (let distance = 1; distance < lines.length; distance++) {
+		const above = parentIndex - distance;
+		if (above >= 0 && isCopyOf(above)) return above;
+		const below = parentIndex + distance;
+		if (below < lines.length && isCopyOf(below)) return below;
 	}
 	return -1;
 }
@@ -339,4 +426,15 @@ export function locateTaskLine(lines: readonly string[], line: number, raw: stri
  *  IN_PROGRESS one means "open", which is a removal rather than a copy. */
 export function isOpenSymbol(statuses: readonly TaskStatus[], symbol: string): boolean {
 	return isOpenType(statusOf(statuses, symbol).type);
+}
+
+/** The note's lines with the tapped finished line removed: that line itself, at its
+ *  stored position and text — never a copy searched for near another line. `null`
+ *  when the note no longer holds it. */
+export function removeTappedLine(lines: readonly string[], task: { line: number; raw: string }): string[] | null {
+	const index = locateTaskLine(lines, task.line, task.raw);
+	if (index < 0) return null;
+	const out = [...lines];
+	out.splice(index, 1);
+	return out;
 }

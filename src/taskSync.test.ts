@@ -1,8 +1,9 @@
+import { TFile } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import type { FileTasks, FreshWrite } from "./taskSync";
 import type LamPlugin from "./main";
 import { DEFAULT_STATUSES } from "./statuses";
-import { tasksFromText, rebuildTasks, replaceFileTasks, sameTasks } from "./taskSync";
+import { tasksFromText, rebuildTasks, replaceFileTasks, sameTasks, toggleTask } from "./taskSync";
 import type { TaskInstance, TaskStatus, VaultTask } from "./types";
 
 // `taskSync` reaches Obsidian only through the runtime values it imports; the
@@ -16,6 +17,9 @@ vi.mock("obsidian", () => ({
 }));
 
 const STATUSES: readonly TaskStatus[] = DEFAULT_STATUSES;
+
+/** The mocked `TFile` class's prototype, so a stand-in file passes `instanceof`. */
+const TFileProto: object = (TFile as unknown as { prototype: object }).prototype;
 
 /** A note as the fake vault and metadata cache serve it; edit it in place. */
 interface FakeNote {
@@ -31,6 +35,8 @@ interface FakePlugin {
 		vault: {
 			getMarkdownFiles(): { path: string; stat: { mtime: number } }[];
 			cachedRead(file: { path: string }): Promise<string>;
+			getAbstractFileByPath(path: string): unknown;
+			process(file: { path: string }, edit: (data: string) => string): Promise<string>;
 		};
 		metadataCache: { getFileCache(file: { path: string }): unknown };
 	};
@@ -39,6 +45,9 @@ interface FakePlugin {
 	fileTasks: Map<string, FileTasks>;
 	tasks: VaultTask[];
 	taskIndexCache: Map<string, TaskInstance[]> | null;
+	/** The Tasks plugin's own `taskFormat`, when a test stands one in. */
+	taskFormat?: string;
+	recurrenceOnNextLine?: boolean;
 	renders: number;
 	published: number;
 	schedulePublish(): void;
@@ -49,6 +58,7 @@ interface FakePlugin {
 function harness(notes: FakeNote[]) {
 	const reads: string[] = [];
 	const cacheCalls: string[] = [];
+	const writes: string[] = [];
 	const byPath = new Map(notes.map((note) => [note.path, note]));
 	const fake: FakePlugin = {
 		app: {
@@ -58,6 +68,22 @@ function harness(notes: FakeNote[]) {
 					reads.push(file.path);
 					const note = byPath.get(file.path);
 					if (!note) throw new Error(`no such note: ${file.path}`);
+					return note.text;
+				},
+				getAbstractFileByPath: (path: string) => {
+					const note = byPath.get(path);
+					if (!note) return null;
+					const file = Object.create(TFileProto) as Record<string, unknown>;
+					file.path = path;
+					file.stat = { mtime: note.mtime };
+					return file;
+				},
+				process: async (file: { path: string }, edit: (data: string) => string) => {
+					const note = byPath.get(file.path);
+					if (!note) throw new Error(`no such note: ${file.path}`);
+					note.text = edit(note.text);
+					note.mtime++;
+					writes.push(note.text);
 					return note.text;
 				},
 			},
@@ -86,7 +112,7 @@ function harness(notes: FakeNote[]) {
 			this.renders++;
 		},
 	};
-	return { fake, plugin: fake as unknown as LamPlugin, notes, reads, cacheCalls };
+	return { fake, plugin: fake as unknown as LamPlugin, notes, reads, cacheCalls, writes };
 }
 
 /** `line:raw` for every task, so two readers can be compared exactly. */
@@ -282,5 +308,82 @@ describe("rebuildTasks", () => {
 		expect(await rebuildTasks(plugin)).toBe(true);
 		expect(fake.fileTasks.has("b.md")).toBe(false);
 		expect(fake.fileTasks.get("a.md")).toBe(held);
+	});
+});
+
+/** The five lines a device test left behind, with the Tasks plugin on the Dataview
+ *  format: two open repeating lines (44 and 46), finished day copies above them
+ *  (42, 43) and one below the repeating line Lam tied it to (45). */
+const FINISHED_DAYS = [
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-23] [completion:: 2026-12-13]",
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-24] [completion:: 2026-12-13]",
+	"- [ ] Demo: repeats every day #demo  [repeat:: every day]  [scheduled:: 2026-12-15]",
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-17] [completion:: 2026-12-13]",
+	"- [ ] Demo: repeats every day #demo  [repeat:: every day]  [scheduled:: 2026-12-14]",
+];
+
+/** Untick the task on one line of a note holding exactly those five. */
+async function untickLine(index: number): Promise<string[]> {
+	const note: FakeNote = {
+		path: "note.md",
+		text: FINISHED_DAYS.join("\n"),
+		mtime: 1,
+		taskLines: FINISHED_DAYS.map((_line, line) => line),
+	};
+	const { fake, plugin } = harness([note]);
+	await rebuildTasks(plugin);
+	const task = fake.tasks.find((candidate) => candidate.line === index);
+	expect(task).toBeDefined();
+	await toggleTask(plugin, task as VaultTask);
+	return note.text.split("\n");
+}
+
+describe("unticking a finished day copy (0.6.34)", () => {
+	it("removes the tapped line itself when the copy sits below the repeating line", async () => {
+		// Line 45: the copy is below line 44, the repeating line tied to it.
+		expect(await untickLine(3)).toEqual([FINISHED_DAYS[0], FINISHED_DAYS[1], FINISHED_DAYS[2], FINISHED_DAYS[4]]);
+	});
+
+	it("removes the tapped line itself when the copy sits above the repeating line", async () => {
+		// Line 42, the first of the five, above both repeating lines.
+		expect(await untickLine(0)).toEqual(FINISHED_DAYS.slice(1));
+	});
+});
+
+describe("undoing a completed repeat from the note (0.6.34)", () => {
+	/** Untick the task on one line, answering the note's lines afterwards. */
+	async function untick(lines: string[], index: number): Promise<string[]> {
+		const note: FakeNote = {
+			path: "note.md",
+			text: lines.join("\n"),
+			mtime: 1,
+			taskLines: lines.map((_line, line) => line),
+		};
+		const { fake, plugin } = harness([note]);
+		await rebuildTasks(plugin);
+		const task = fake.tasks.find((candidate) => candidate.line === index);
+		expect(task).toBeDefined();
+		await toggleTask(plugin, task as VaultTask);
+		return note.text.split("\n");
+	}
+
+	const NEXT_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-14]";
+	const DONE_DV = "- [x] Water plants  [repeat:: every day]  [due:: 2026-12-13]  [completion:: 2026-12-13]";
+	const OPEN_DV = "- [ ] Water plants  [repeat:: every day]  [due:: 2026-12-13]";
+	const NEXT_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-14";
+	const DONE_EMOJI = "- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13";
+	const OPEN_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-13";
+
+	it("re-opens the done line and removes the occurrence above it", async () => {
+		expect(await untick([NEXT_DV, DONE_DV], 1)).toEqual([OPEN_DV]);
+	});
+
+	it("re-opens the done line and removes the occurrence below it", async () => {
+		expect(await untick([DONE_EMOJI, NEXT_EMOJI], 0)).toEqual([OPEN_EMOJI]);
+	});
+
+	it("leaves a neighbour that is not that occurrence alone", async () => {
+		const other = "- [ ] Buy stamps 📅 2026-12-14";
+		expect(await untick([other, DONE_EMOJI], 1)).toEqual([other, OPEN_EMOJI]);
 	});
 });

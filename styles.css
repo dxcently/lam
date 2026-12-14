@@ -650,18 +650,32 @@
 
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
+/* The date is one word and each note after it is one word, so the heading flows as
+   text: a narrow list moves the notes together onto a second line under the date. */
 .lam-day-heading {
-	display: flex;
-	align-items: baseline;
-	gap: var(--size-4-1);
+	display: block;
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
 	color: var(--text-accent);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-semibold);
 }
 
+/* The date itself stays on one line, so it never breaks between its words. */
+.lam-day-heading-text {
+	white-space: nowrap;
+}
+
 .lam-day-heading.is-today {
 	font-weight: var(--font-bold);
+}
+
+/* A note — "· W51", "· day 347", "· Today" — is one unit: its dot never wraps
+   away from its word, and the notes wrap between themselves. */
+.lam-heading-today,
+.lam-heading-away,
+.lam-heading-note {
+	display: inline;
+	white-space: nowrap;
 }
 
 .lam-heading-today {
@@ -2229,10 +2243,10 @@ body:not(.is-phone) .lam-modal-buttons {
 	padding: var(--size-4-1) 0;
 }
 
+/* The same rule as a day heading: the date flows as text, and its notes wrap
+   together under it rather than each shrinking into its own column. */
 .lam-block-head {
-	display: flex;
-	align-items: baseline;
-	gap: var(--size-4-1);
+	display: block;
 	padding-bottom: var(--size-4-1);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -2241,6 +2255,7 @@ body:not(.is-phone) .lam-modal-buttons {
 
 .lam-block-title {
 	color: var(--text-muted);
+	white-space: nowrap;
 }
 
 /* ---------------- settings: a path row ---------------- */

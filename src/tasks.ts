@@ -440,10 +440,11 @@ export function serialiseTaskLine(parts: TaskLineParts): string {
 		const fields = emojiFields(parts);
 		return fields.length === 0 ? `${out}${prefix}` : `${out}${prefix} ${fields.join(" ")}`;
 	}
-	// Tasks writes two spaces between the text and its first Dataview field.
+	// Tasks writes two spaces between the text and its first Dataview field, and
+	// two between every field after it.
 	const fields = dataviewFields(parts);
 	if (fields.length === 0) return `${out}${prefix}`;
-	return `${out}${prefix}${prefix === "" ? " " : "  "}${fields.join(" ")}`;
+	return `${out}${prefix}${prefix === "" ? " " : "  "}${fields.join("  ")}`;
 }
 
 /** `true` when the task's line renders as finished (DONE, CANCELLED or ✅). */
