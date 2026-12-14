@@ -10,7 +10,7 @@ import { addDays, diffDays, isValidYmd } from "./dates";
 import { expandOccurrences } from "./recur";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, statusOf } from "./statuses";
 import { isDone, parseTaskLine, serialiseTaskLine } from "./tasks";
-import type { TaskStatus, VaultTask } from "./types";
+import type { TaskFormat, TaskStatus, VaultTask } from "./types";
 
 /** The date a task repeats from: Due, else Scheduled, else Start. */
 export function referenceDate(task: {
@@ -63,6 +63,17 @@ export interface FinishedCopy {
 	/** The checkbox character to write: one of the DONE or CANCELLED statuses. */
 	symbol: string;
 	statuses?: readonly TaskStatus[];
+	/** The notation to write in when the source line has no fields at all. */
+	format?: TaskFormat | null;
+}
+
+/** The notation a rewritten line is written in: the source line's own, else the
+ *  one Tasks is configured to write — the copy has to stay recognisable. */
+export function writtenFormat(
+	parsed: { format: TaskFormat | null },
+	fallback?: TaskFormat | null,
+): TaskFormat {
+	return parsed.format ?? fallback ?? "emoji";
 }
 
 /** The finished copy of one day: the repeating line with its 🔁 rule gone, its
@@ -94,6 +105,7 @@ export function finishedCopyLine(input: FinishedCopy): string | null {
 		due: moved(parsed.due),
 		doneDate: type === "DONE" ? input.today : undefined,
 		cancelledDate: type === "CANCELLED" ? input.today : undefined,
+		format: writtenFormat(parsed, input.format),
 	});
 }
 
@@ -104,6 +116,7 @@ export function rewrittenCopyLine(
 	symbol: string,
 	today: string,
 	statuses: readonly TaskStatus[] = DEFAULT_STATUSES,
+	format?: TaskFormat | null,
 ): string | null {
 	const parsed = parseTaskLine(line, statuses);
 	if (!parsed || parsed.recurrence) return null;
@@ -120,6 +133,7 @@ export function rewrittenCopyLine(
 		due: parsed.due,
 		doneDate: type === "DONE" ? today : undefined,
 		cancelledDate: type === "CANCELLED" ? today : undefined,
+		format: writtenFormat(parsed, format),
 	});
 }
 

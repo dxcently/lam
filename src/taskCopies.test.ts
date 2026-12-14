@@ -11,6 +11,7 @@ import {
 	referenceDate,
 	repeatingParent,
 	rewrittenCopyLine,
+	writtenFormat,
 } from "./taskCopies";
 import { DEFAULT_STATUSES } from "./statuses";
 import { makeTask, parseTaskLine, serialiseTaskLine } from "./tasks";
@@ -316,5 +317,56 @@ describe("projections and the copies that replace them", () => {
 		expect(index.get("2026-12-15")?.[0].future).toBe(false);
 		expect(index.get("2026-12-18")?.[0].future).toBe(true);
 		expect(index.get("2026-12-17")).toBeUndefined();
+	});
+});
+
+describe("the copy's notation (0.6.31)", () => {
+	it("writes a Dataview line in Dataview, two spaces before the first field", () => {
+		expect(copy("- [ ] Water plants [repeat:: every day] [due:: 2026-12-13]", "2026-12-16")).toBe(
+			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("writes a cancelled Dataview copy with [cancelled:: …]", () => {
+		expect(copy("- [ ] Water plants [repeat:: every week] [due:: 2026-12-13]", "2026-12-16", "-")).toBe(
+			"- [-] Water plants  [due:: 2026-12-16] [cancelled:: 2026-12-13]",
+		);
+	});
+
+	it("keeps the rule's other dates their distance, in Dataview", () => {
+		const line = "- [ ] Review [repeat:: every week] [scheduled:: 2026-12-10] [due:: 2026-12-13]";
+		expect(copy(line, "2026-12-20")).toBe(
+			"- [x] Review  [scheduled:: 2026-12-17] [due:: 2026-12-20] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("writes an emoji line in emoji, so an old note is untouched", () => {
+		expect(copy("- [ ] Water plants 🔁 every day 📅 2026-12-13", "2026-12-16")).toBe(
+			"- [x] Water plants 📅 2026-12-16 ✅ 2026-12-13",
+		);
+	});
+
+	it("picks the notation of the first field on a mixed line", () => {
+		// A Dataview field anywhere means the whole line is written the Dataview way,
+		// and the copy still carries no rule.
+		expect(copy("- [ ] Water plants 🔁 every day [due:: 2026-12-13]", "2026-12-16")).toBe(
+			"- [x] Water plants  [due:: 2026-12-16] [completion:: 2026-12-13]",
+		);
+	});
+
+	it("falls back to the configured notation for a line with no fields", () => {
+		expect(writtenFormat({ format: null })).toBe("emoji");
+		expect(writtenFormat({ format: null }, "dataview")).toBe("dataview");
+		expect(writtenFormat({ format: "dataview" }, "emoji")).toBe("dataview");
+	});
+
+	it("rewrites a finished Dataview copy in Dataview", () => {
+		const copyLine = "- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-01]";
+		expect(rewrittenCopyLine(copyLine, "-", "2026-12-14")).toBe(
+			"- [-] Review  [due:: 2026-12-13] [cancelled:: 2026-12-14]",
+		);
+		expect(rewrittenCopyLine(copyLine, "x", "2026-12-14")).toBe(
+			"- [x] Review  [due:: 2026-12-13] [completion:: 2026-12-14]",
+		);
 	});
 });

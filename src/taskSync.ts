@@ -5,6 +5,7 @@ import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./date
 import { buildTaskIndex } from "./model";
 import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
 import { tasksShown } from "./sources";
+import { readTasksSettings } from "./taskSettings";
 import {
 	findFinishedCopy,
 	finishedCopyLine,
@@ -15,7 +16,7 @@ import {
 	rewrittenCopyLine,
 } from "./taskCopies";
 import { makeTask, isDone, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
-import type { TaskInstance, TaskStatus, VaultTask } from "./types";
+import type { TaskFormat, TaskInstance, TaskStatus, VaultTask } from "./types";
 import type LamPlugin from "./main";
 
 /** How far either side of today's month the one task index reaches. */
@@ -135,30 +136,48 @@ export function taskIndex(plugin: LamPlugin): Map<string, TaskInstance[]> {
 	return plugin.taskIndexCache;
 }
 
-/** The running Tasks plugin's `statusSettings`, when it is reachable. */
-function tasksPluginStatusSettings(plugin: LamPlugin): unknown {
+/** The running Tasks plugin's settings, when it is reachable. */
+function tasksPluginSettings(plugin: LamPlugin): unknown {
 	const plugins = (plugin.app as unknown as { plugins?: { plugins: Record<string, unknown> } }).plugins;
-	const tasksPlugin = plugins?.plugins?.["obsidian-tasks-plugin"] as
-		| { settings?: { statusSettings?: unknown } }
-		| undefined;
-	return tasksPlugin?.settings?.statusSettings;
+	const tasksPlugin = plugins?.plugins?.["obsidian-tasks-plugin"] as { settings?: unknown } | undefined;
+	return tasksPlugin?.settings;
 }
 
-/** `statusSettings` as the Tasks plugin has it on disk. */
-async function statusSettingsFromDisk(plugin: LamPlugin): Promise<unknown> {
+/** A Tasks settings object's `statusSettings`. */
+function statusSettingsOf(data: unknown): unknown {
+	return data && typeof data === "object" ? (data as { statusSettings?: unknown }).statusSettings : undefined;
+}
+
+/** The Tasks plugin's `data.json` as it is on disk. */
+async function tasksDataFromDisk(plugin: LamPlugin): Promise<unknown> {
 	try {
 		const text = await plugin.app.vault.adapter.read(TASKS_DATA_PATH(plugin.app.vault.configDir));
-		const data = JSON.parse(text) as { statusSettings?: unknown } | null;
-		return data?.statusSettings;
+		return JSON.parse(text) as unknown;
 	} catch {
 		// No Tasks, an unreadable file or invalid JSON: the defaults stand.
 		return undefined;
 	}
 }
 
+/** Take the notation and the next-line setting from a Tasks settings object. */
+function applyTasksSettings(plugin: LamPlugin, data: unknown): void {
+	const next = readTasksSettings(data);
+	plugin.taskFormat = next.format;
+	plugin.recurrenceOnNextLine = next.recurrenceOnNextLine;
+}
+
+/** The notation to write a line that carries no fields of its own. */
+export function defaultTaskFormat(plugin: LamPlugin): TaskFormat {
+	return plugin.taskFormat ?? "emoji";
+}
+
 export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Promise<boolean> {
-	let raw = tasksPluginStatusSettings(plugin);
-	if (raw === undefined) {
+	const live = tasksPluginSettings(plugin);
+	let raw: unknown;
+	if (live !== undefined) {
+		applyTasksSettings(plugin, live);
+		raw = statusSettingsOf(live);
+	} else {
 		const path = TASKS_DATA_PATH(plugin.app.vault.configDir);
 		let mtime = -1;
 		try {
@@ -169,7 +188,9 @@ export async function refreshStatuses(plugin: LamPlugin, rebuild: boolean): Prom
 		// The file has not moved since the last read: nothing to do.
 		if (mtime !== -1 && mtime === plugin.statusesMtime) return false;
 		plugin.statusesMtime = mtime;
-		raw = mtime === -1 ? undefined : await statusSettingsFromDisk(plugin);
+		const data = mtime === -1 ? undefined : await tasksDataFromDisk(plugin);
+		applyTasksSettings(plugin, data);
+		raw = statusSettingsOf(data);
 	}
 
 	const next = normaliseStatuses(raw);
@@ -222,7 +243,13 @@ async function writeDayCopy(
 		// The day already has a finished line: it is rewritten, never doubled.
 		const existing = findFinishedCopy(lines, index, day, plugin.statuses);
 		if (existing >= 0) {
-			const written = rewrittenCopyLine(lines[existing], symbol, todayYmd(), plugin.statuses);
+			const written = rewrittenCopyLine(
+				lines[existing],
+				symbol,
+				todayYmd(),
+				plugin.statuses,
+				defaultTaskFormat(plugin),
+			);
 			if (written === null) {
 				failure = "Lam: this line is no longer a finished task.";
 				return data;
@@ -236,6 +263,7 @@ async function writeDayCopy(
 			today: todayYmd(),
 			symbol,
 			statuses: plugin.statuses,
+			format: defaultTaskFormat(plugin),
 		});
 		if (copy === null) {
 			failure = "Lam: this line is no longer a repeating task.";
@@ -331,7 +359,13 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 				failure = "Lam: that task line has changed — re-open the task from the note.";
 				return data;
 			}
-			const written = rewrittenCopyLine(lines[index], symbol, todayYmd(), plugin.statuses);
+			const written = rewrittenCopyLine(
+				lines[index],
+				symbol,
+				todayYmd(),
+				plugin.statuses,
+				defaultTaskFormat(plugin),
+			);
 			if (written === null) {
 				failure = "Lam: that line is no longer a finished task.";
 				return data;
