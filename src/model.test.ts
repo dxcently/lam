@@ -104,6 +104,19 @@ describe("buildTaskIndex", () => {
 		expect(bucket(index, "2026-01-06")).toHaveLength(1);
 	});
 
+	it("draws a finished repeating line on its own day only (0.6.31)", () => {
+		// A completed occurrence is history: it is never projected again.
+		const lines = tasks(
+			"- [x] water plants 📅 2026-01-05 🔁 every 2 days ✅ 2026-01-05",
+			"- [-] water plants 📅 2026-01-05 🔁 every 2 days ❌ 2026-01-05",
+		);
+		const index = buildTaskIndex(lines, { ...BASE, showDone: true, horizonTo: "2026-01-12" });
+		expect(bucket(index, "2026-01-05")).toHaveLength(2);
+		for (const day of ["2026-01-07", "2026-01-09", "2026-01-11"]) {
+			expect(bucket(index, day), day).toEqual([]);
+		}
+	});
+
 	it("expands 🔁 occurrences as future instances", () => {
 		const index = buildTaskIndex(tasks("- [ ] water plants 📅 2026-01-05 🔁 every 2 days"), {
 			...BASE,

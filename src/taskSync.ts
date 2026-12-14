@@ -7,6 +7,7 @@ import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, stat
 import { tasksShown } from "./sources";
 import { readTasksSettings } from "./taskSettings";
 import {
+	completeRepeatingTask,
 	findFinishedCopy,
 	finishedCopyLine,
 	isProjectedDay,
@@ -222,6 +223,23 @@ async function afterTaskWrite(plugin: LamPlugin, file: TFile): Promise<void> {
 	plugin.renderViews();
 }
 
+/** Write what a ticked occurrence left: the toggle's own answer, and the next
+ *  occurrence when Tasks did not write one — a repeat always gets its next line. */
+function writeCompletion(plugin: LamPlugin, lines: string[], index: number, source: string, result: string): void {
+	const completed = completeRepeatingTask({
+		result,
+		source,
+		day: todayYmd(),
+		nextLineBelow: plugin.recurrenceOnNextLine === true,
+		statuses: plugin.statuses,
+		format: defaultTaskFormat(plugin),
+	});
+	if (completed.unparsed) {
+		new Notice("Lam: this task's repeat rule could not be read, so no next occurrence was written.");
+	}
+	lines.splice(index, 1, ...(completed.lines.length === 0 ? result.split("\n") : completed.lines));
+}
+
 /** Write this day's own finished line directly above the repeating line. */
 async function writeDayCopy(
 	plugin: LamPlugin,
@@ -397,10 +415,11 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 			return data;
 		}
 		if (viaToggle && api) {
+			const source = lines[index];
 			try {
 				// Recurrence: completing a repeating task returns the line plus
-				// the next one, so the command's answer is written verbatim.
-				lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
+				// the next one, so the command's answer is written back as it came.
+				writeCompletion(plugin, lines, index, source, api.executeToggleTaskDoneCommand(source, task.file));
 			} catch (error) {
 				failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
 				return data;
@@ -445,22 +464,23 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 			failure = "Lam: that task line has changed — re-open the task from the note.";
 			return data;
 		}
+		const source = lines[index];
 		if (api) {
 			try {
 				// The Tasks command owns recurrence handling: completing a
 				// repeating task returns the current line plus the next one.
-				lines[index] = api.executeToggleTaskDoneCommand(lines[index], task.file);
+				writeCompletion(plugin, lines, index, source, api.executeToggleTaskDoneCommand(source, task.file));
 			} catch (error) {
 				failure = `Lam: the Tasks plugin refused the toggle — ${message(error)}`;
 				return data;
 			}
 		} else {
-			const toggled = toggleTaskLine(lines[index], plugin.statuses);
+			const toggled = toggleTaskLine(source, plugin.statuses);
 			if (toggled === null) {
 				failure = "Lam: that line is no longer a task.";
 				return data;
 			}
-			lines[index] = toggled;
+			writeCompletion(plugin, lines, index, source, toggled);
 		}
 		return lines.join("\n");
 	});

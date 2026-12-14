@@ -7,7 +7,7 @@
  *  copy for that day above the repeating line and leaves the rule untouched. */
 
 import { addDays, diffDays, isValidYmd } from "./dates";
-import { expandOccurrences } from "./recur";
+import { expandOccurrences, parseRecurrence } from "./recur";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, statusOf } from "./statuses";
 import { isDone, parseTaskLine, serialiseTaskLine } from "./tasks";
 import type { TaskFormat, TaskStatus, VaultTask } from "./types";
@@ -135,6 +135,125 @@ export function rewrittenCopyLine(
 		cancelledDate: type === "CANCELLED" ? today : undefined,
 		format: writtenFormat(parsed, format),
 	});
+}
+
+/** `line` with a finished date stamped in its own notation, when its status is
+ *  finished and it carries neither a done nor a cancelled date. */
+export function stampFinished(
+	line: string,
+	day: string,
+	statuses: readonly TaskStatus[] = DEFAULT_STATUSES,
+	format?: TaskFormat | null,
+): string {
+	const parsed = parseTaskLine(line, statuses);
+	if (!parsed || !isValidYmd(day)) return line;
+	if (parsed.doneDate || parsed.cancelledDate) return line;
+	const done = parsed.statusType === "DONE";
+	const cancelled = parsed.statusType === "CANCELLED";
+	if (!done && !cancelled) return line;
+	return serialiseTaskLine({
+		indent: parsed.indent,
+		marker: parsed.marker,
+		symbol: parsed.status,
+		description: parsed.description,
+		priority: parsed.priority,
+		startDate: parsed.startDate,
+		scheduled: parsed.scheduled,
+		due: parsed.due,
+		recurrence: parsed.recurrence,
+		doneDate: done ? day : undefined,
+		cancelledDate: cancelled ? day : undefined,
+		createdDate: parsed.createdDate,
+		id: parsed.id,
+		dependsOn: parsed.dependsOn,
+		onCompletion: parsed.onCompletion,
+		format: writtenFormat(parsed, format),
+	});
+}
+
+/** A rule's next date: after the current reference date, or after `day` when
+ *  the rule says `when done`. `null` when the rule cannot be read. */
+export function nextOccurrenceDate(
+	task: { recurrence?: string; due?: string; scheduled?: string; startDate?: string },
+	day: string,
+): string | null {
+	const rule = (task.recurrence ?? "").trim();
+	const anchor = referenceDate(task);
+	if (!isValidYmd(anchor) || !isValidYmd(day)) return null;
+	const whenDone = /\bwhen done$/.test(rule);
+	const core = whenDone ? rule.replace(/\s*\bwhen done$/, "").trim() : rule;
+	if (parseRecurrence(core).kind === "unknown") return null;
+	const from = whenDone ? day : anchor;
+	const [next] = expandOccurrences(core, from, addDays(from, 366 * 5), 1);
+	return next ?? null;
+}
+
+/** What Lam has to write where a ticked occurrence was. */
+export interface CompletedRepeat {
+	/** True when the rule could not be read, so no line was invented. */
+	unparsed: boolean;
+	/** The lines to write in the task line's place; empty means "leave it". */
+	lines: string[];
+}
+
+export interface CompleteRepeat {
+	/** What the toggle returned: the done line, and a new one when Tasks wrote it. */
+	result: string;
+	/** The line Lam parsed before handing it over — it carries the rule. */
+	source: string;
+	/** The day the occurrence was ticked on, stamped on the done line. */
+	day: string;
+	/** Tasks' `recurrenceOnNextLine`: true puts the new line below the done one. */
+	nextLineBelow: boolean;
+	statuses?: readonly TaskStatus[];
+	/** The notation to use when the source line carries no fields of its own. */
+	format?: TaskFormat | null;
+}
+
+/** A repeating task always gets its next occurrence. Tasks writes one only when
+ *  its configured format matches the line's notation; when it did not, Lam
+ *  writes the done stamp and the next open line itself. */
+export function completeRepeatingTask(input: CompleteRepeat): CompletedRepeat {
+	const statuses = input.statuses ?? DEFAULT_STATUSES;
+	const parsed = parseTaskLine(input.source, statuses);
+	if (!parsed || !parsed.recurrence) return { unparsed: false, lines: [] };
+
+	const written = input.result.split("\n");
+	const text = normalisedText(parsed.text);
+	const time = timeKey(parsed.time);
+	const tasksDidIt = written.some((line) => {
+		const other = parseTaskLine(line, statuses);
+		if (!other || !isOpenType(other.statusType)) return false;
+		return normalisedText(other.text) === text && timeKey(other.time) === time;
+	});
+	if (tasksDidIt) return { unparsed: false, lines: [] };
+
+	const next = nextOccurrenceDate(parsed, input.day);
+	if (next === null) return { unparsed: true, lines: [] };
+
+	const format = writtenFormat(parsed, input.format);
+	const [first, ...rest] = written;
+	const done = stampFinished(first, input.day, statuses, format);
+	const shift = diffDays(referenceDate(parsed), next);
+	const moved = (date: string | undefined): string | undefined => (date ? addDays(date, shift) : undefined);
+	const open = serialiseTaskLine({
+		indent: parsed.indent,
+		marker: parsed.marker,
+		// The occurrence repeats in the status the ticked line was in.
+		symbol: parsed.status,
+		description: parsed.description,
+		priority: parsed.priority,
+		recurrence: parsed.recurrence,
+		createdDate: parsed.createdDate,
+		id: parsed.id,
+		dependsOn: parsed.dependsOn,
+		onCompletion: parsed.onCompletion,
+		startDate: moved(parsed.startDate),
+		scheduled: moved(parsed.scheduled),
+		due: moved(parsed.due),
+		format,
+	});
+	return { unparsed: false, lines: input.nextLineBelow ? [done, ...rest, open] : [open, done, ...rest] };
 }
 
 /** The line the day's copy sits on: a finished, non-repeating line in the note
