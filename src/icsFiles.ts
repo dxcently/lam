@@ -154,6 +154,7 @@ export function reconcileCalendarSettings(
 		next[entry.path] = {
 			color: entry.color,
 			show: entry.show,
+			// A new entry stores no flag at all: off unless a stored `true`, never inferred.
 			...(known?.deadline === true ? { deadline: true } : {}),
 		};
 	}

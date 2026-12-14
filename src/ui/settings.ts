@@ -832,7 +832,7 @@ export class LamSettingTab extends PluginSettingTab {
 						show: true,
 						name: row.name,
 						writable: row.writable,
-						// Re-showing a calendar must not forget its switch.
+						// Re-showing a calendar must not forget its switch: off unless stored `true`.
 						...(known?.deadline === true ? { deadline: true } : {}),
 					};
 				} else {
