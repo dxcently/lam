@@ -15,6 +15,7 @@ import {
 	removeTappedLine,
 	repeatingParent,
 	rewrittenCopyLine,
+	undoCompletedRepeat,
 	writtenFormat,
 } from "./taskCopies";
 import { DEFAULT_STATUSES } from "./statuses";
@@ -541,5 +542,60 @@ describe("a repeat always gets its next occurrence (0.6.31)", () => {
 			unparsed: false,
 			lines: [],
 		});
+	});
+});
+
+describe("undoing a completed repeat (0.6.34)", () => {
+	/** Undo the done line at `index`, re-opening it with the plain Todo status. */
+	function undo(lines: string[], index: number): string[] | null {
+		return undoCompletedRepeat({ lines, index, symbol: " ", statuses: DEFAULT_STATUSES, today: TODAY });
+	}
+
+	// What completing a line writes: the done line keeping the rule, and the next
+	// open occurrence — above it by default, below it on `recurrenceOnNextLine`.
+	const OPEN_DAILY_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-13]";
+	const DONE_DAILY_DV = "- [x] Water plants  [repeat:: every day] [due:: 2026-12-13] [completion:: 2026-12-13]";
+	const NEXT_DAILY_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]";
+	const OPEN_DAILY_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-13";
+	const DONE_DAILY_EMOJI = "- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13";
+	const NEXT_DAILY_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-14";
+
+	it("round-trips a daily Dataview repeat with the next line above", () => {
+		expect(undo([NEXT_DAILY_DV, DONE_DAILY_DV], 1)).toEqual([OPEN_DAILY_DV]);
+	});
+
+	it("round-trips a daily Emoji repeat with the next line below", () => {
+		expect(undo([DONE_DAILY_EMOJI, NEXT_DAILY_EMOJI], 0)).toEqual([OPEN_DAILY_EMOJI]);
+	});
+
+	it("leaves a neighbour that is not that occurrence alone", () => {
+		// A different day, a different rule, a different text: none of them is the
+		// line completing this one wrote.
+		const elsewhere = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-15]";
+		expect(undo([elsewhere, DONE_DAILY_DV], 1)).toEqual([elsewhere, OPEN_DAILY_DV]);
+		const otherRule = "- [ ] Water plants  [repeat:: every week] [due:: 2026-12-14]";
+		expect(undo([otherRule, DONE_DAILY_DV], 1)).toEqual([otherRule, OPEN_DAILY_DV]);
+		const otherText = "- [ ] Water the plants  [repeat:: every day] [due:: 2026-12-14]";
+		expect(undo([otherText, DONE_DAILY_DV], 1)).toEqual([otherText, OPEN_DAILY_DV]);
+	});
+
+	it("skips nothing: a matching line one further away is not the successor", () => {
+		const between = "- [ ] Buy stamps 📅 2026-12-14";
+		expect(undo([NEXT_DAILY_EMOJI, between, DONE_DAILY_EMOJI], 2)).toEqual([NEXT_DAILY_EMOJI, between, OPEN_DAILY_EMOJI]);
+	});
+
+	it("counts a `when done` rule from the line's completion date", () => {
+		const done = "- [x] Water  [repeat:: every week when done] [due:: 2026-12-10] [completion:: 2026-12-13]";
+		const next = "- [ ] Water  [repeat:: every week when done] [due:: 2026-12-20]";
+		expect(undo([done, next], 0)).toEqual(["- [ ] Water  [repeat:: every week when done] [due:: 2026-12-10]"]);
+	});
+
+	it("re-opens without a successor when completing wrote none", () => {
+		expect(undo([DONE_DAILY_EMOJI], 0)).toEqual([OPEN_DAILY_EMOJI]);
+	});
+
+	it("refuses a line that is not a finished repeating one", () => {
+		expect(undo([OPEN_DAILY_EMOJI, NEXT_DAILY_EMOJI], 0)).toBeNull();
+		expect(undo(["- [x] Buy stamps 📅 2026-12-13 ✅ 2026-12-13"], 0)).toBeNull();
 	});
 });

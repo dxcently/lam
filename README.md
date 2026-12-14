@@ -202,6 +202,12 @@ rule produces after the current one — or after today, for a rule that says
 the Tasks setting `recurrenceOnNextLine`: below the done line when it is on, above
 it otherwise. A rule Lam cannot read writes nothing at all, and says so.
 
+**Unticking a done repeat undoes the whole tick.** The line is re-opened in the
+notation it carries, its done date stripped, and the next occurrence completing it
+wrote beside it — directly above or below, the same text and rule, the date the rule
+names next — is removed in the same write. Undoing a completion therefore leaves the
+one open line it started from; a neighbour that is not that occurrence is left alone.
+
 A task is drawn only under its own day: no deadline warning repeats it on today,
 and the window's days only highlight the day headings. A priority is a small
 arrow before the title — red `chevrons-up` for 🔺, orange `chevron-up` for ⏫, a

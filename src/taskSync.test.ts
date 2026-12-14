@@ -349,3 +349,41 @@ describe("unticking a finished day copy (0.6.34)", () => {
 		expect(await untickLine(0)).toEqual(FINISHED_DAYS.slice(1));
 	});
 });
+
+describe("undoing a completed repeat from the note (0.6.34)", () => {
+	/** Untick the task on one line, answering the note's lines afterwards. */
+	async function untick(lines: string[], index: number): Promise<string[]> {
+		const note: FakeNote = {
+			path: "note.md",
+			text: lines.join("\n"),
+			mtime: 1,
+			taskLines: lines.map((_line, line) => line),
+		};
+		const { fake, plugin } = harness([note]);
+		await rebuildTasks(plugin);
+		const task = fake.tasks.find((candidate) => candidate.line === index);
+		expect(task).toBeDefined();
+		await toggleTask(plugin, task as VaultTask);
+		return note.text.split("\n");
+	}
+
+	const NEXT_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-14]";
+	const DONE_DV = "- [x] Water plants  [repeat:: every day] [due:: 2026-12-13] [completion:: 2026-12-13]";
+	const OPEN_DV = "- [ ] Water plants  [repeat:: every day] [due:: 2026-12-13]";
+	const NEXT_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-14";
+	const DONE_EMOJI = "- [x] Water plants 🔁 every day 📅 2026-12-13 ✅ 2026-12-13";
+	const OPEN_EMOJI = "- [ ] Water plants 🔁 every day 📅 2026-12-13";
+
+	it("re-opens the done line and removes the occurrence above it", async () => {
+		expect(await untick([NEXT_DV, DONE_DV], 1)).toEqual([OPEN_DV]);
+	});
+
+	it("re-opens the done line and removes the occurrence below it", async () => {
+		expect(await untick([DONE_EMOJI, NEXT_EMOJI], 0)).toEqual([OPEN_EMOJI]);
+	});
+
+	it("leaves a neighbour that is not that occurrence alone", async () => {
+		const other = "- [ ] Buy stamps 📅 2026-12-14";
+		expect(await untick([other, DONE_EMOJI], 1)).toEqual([other, OPEN_EMOJI]);
+	});
+});

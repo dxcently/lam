@@ -5,9 +5,11 @@
  *  rule's projections. Ticking one of those days cannot go through the Tasks
  *  plugin (that would advance the line's own date), so Lam writes a finished
  *  copy for that day above the repeating line and leaves the rule untouched.
- *  A day is undone by deleting the finished line the tap was on, wherever it sits. */
+ *  A day is undone by deleting the finished line the tap was on, wherever it sits.
+ *  Undoing a completion re-opens the done repeating line and removes the next
+ *  occurrence completing it wrote, so the note keeps its one open line. */
 
-import { addDays, diffDays, isValidYmd } from "./dates";
+import { addDays, diffDays, isValidYmd, todayYmd } from "./dates";
 import { expandOccurrences, parseRecurrence } from "./recur";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, statusOf } from "./statuses";
 import { isDone, parseTaskLine, serialiseTaskLine } from "./tasks";
@@ -187,6 +189,87 @@ export function nextOccurrenceDate(
 	const from = whenDone ? day : anchor;
 	const [next] = expandOccurrences(core, from, addDays(from, 366 * 5), 1);
 	return next ?? null;
+}
+
+/** What undoing one completion needs: the note's lines, where the done repeating
+ *  line sits, and the open status to re-open it in. */
+export interface UndoRepeat {
+	lines: readonly string[];
+	/** The done repeating line's own index. */
+	index: number;
+	/** The open status written into the re-opened line. */
+	symbol: string;
+	statuses?: readonly TaskStatus[];
+	/** The notation to write in when the re-opened line has no fields of its own. */
+	format?: TaskFormat | null;
+	/** Today, for a `when done` rule on a line that carries no completion date. */
+	today?: string;
+}
+
+/** A rule's text compared across lines: trimmed, whitespace collapsed, case-blind. */
+function ruleText(rule: string | undefined): string {
+	return (rule ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** The open line that completing `index` created — directly above or below it,
+ *  skipping nothing, with the same text and rule and the date the rule names next.
+ *  `-1` when neither neighbour is that line. */
+function successorLine(
+	lines: readonly string[],
+	index: number,
+	text: string,
+	rule: string,
+	next: string,
+	statuses: readonly TaskStatus[],
+): number {
+	for (const candidate of [index - 1, index + 1]) {
+		if (candidate < 0 || candidate >= lines.length) continue;
+		const other = parseTaskLine(lines[candidate], statuses);
+		if (!other || !isOpenType(other.statusType)) continue;
+		if (normalisedText(other.text) !== text) continue;
+		if (ruleText(other.recurrence) !== rule) continue;
+		if (referenceDate(other) !== next) continue;
+		return candidate;
+	}
+	return -1;
+}
+
+/** Undo a completion: the done repeating line is re-opened without its finished
+ *  date, in its own notation, and the next occurrence completing it wrote beside it
+ *  is thrown away — undoing must not leave two open repeating lines. `null` when the
+ *  line is not a finished repeating one. */
+export function undoCompletedRepeat(input: UndoRepeat): string[] | null {
+	const statuses = input.statuses ?? DEFAULT_STATUSES;
+	const lines = [...input.lines];
+	const line = lines[input.index];
+	if (line === undefined) return null;
+	const parsed = parseTaskLine(line, statuses);
+	if (!parsed || !parsed.recurrence || !isDoneType(parsed.statusType)) return null;
+
+	const from = parsed.doneDate ?? parsed.cancelledDate ?? input.today ?? todayYmd();
+	const next = nextOccurrenceDate(parsed, from);
+	const successor =
+		next === null ? -1 : successorLine(lines, input.index, normalisedText(parsed.text), ruleText(parsed.recurrence), next, statuses);
+	if (successor >= 0) lines.splice(successor, 1);
+	// A successor above the line moves the line up by one.
+	const at = successor >= 0 && successor < input.index ? input.index - 1 : input.index;
+	lines[at] = serialiseTaskLine({
+		indent: parsed.indent,
+		marker: parsed.marker,
+		symbol: input.symbol === "" ? " " : input.symbol,
+		description: parsed.description,
+		priority: parsed.priority,
+		startDate: parsed.startDate,
+		scheduled: parsed.scheduled,
+		due: parsed.due,
+		recurrence: parsed.recurrence,
+		createdDate: parsed.createdDate,
+		id: parsed.id,
+		dependsOn: parsed.dependsOn,
+		onCompletion: parsed.onCompletion,
+		format: writtenFormat(parsed, input.format),
+	});
+	return lines;
 }
 
 /** What Lam has to write where a ticked occurrence was. */
