@@ -98,16 +98,29 @@ interface CalendarRow {
 	writable: boolean;
 }
 
-/** One calendar's two rows, so row 1's switch can dim row 2 without a redraw. */
-interface DeadlineBlock {
-	row: Setting | null;
-	toggle: ToggleComponent | null;
-}
+/** What the "Show" column's "?" says: the same words for every calendar row. */
+const SHOW_HELP =
+	"Shows or hides this calendar everywhere in Lam. Hiding it does not remove the " +
+	"calendar or its file.";
 
-/** What a calendar row's "?" says: the same words for a vault and a server calendar. */
-const CALENDAR_ROW_HELP =
-	"The switch shows or hides this calendar everywhere in Lam. Hiding it does not " +
-	"remove the calendar or its file. The colour is used for its markers and its edge in lists.";
+/** What the "Due" column's "?" says. */
+const DUE_HELP =
+	"On: this calendar's events count as due dates. They read “Due” instead of a time, " +
+	"and turn overdue once the date has passed and you have not marked them done. " +
+	"Off: they are ordinary events that simply pass. " +
+	"Canvas assignments are always treated as deadlines.";
+
+/** One calendar row's three columns, each already bound to its own calendar. */
+interface CalendarColumns {
+	/** The colour the swatch shows, and whether it can be picked yet. */
+	color: string;
+	pickable: boolean;
+	show: boolean;
+	due: boolean;
+	setColor(value: string): Promise<void>;
+	setShow(value: boolean): Promise<void>;
+	setDue(value: boolean): Promise<void>;
+}
 
 /** Lucide's help icon, under the name this Obsidian build carries it by. */
 let helpIcon: string | null = null;
@@ -120,10 +133,34 @@ function helpIconName(): string {
 }
 
 /**
- * A "?" after a setting's name that expands one explanation under it: collapsed
- * until tapped, and a tap never reaches the row's own control.
+ * The "?" itself: a 28px tap target around a 14px glyph that opens `help`, and a
+ * tap that stops at the button rather than reaching the row's own switch.
  */
-function addHelp(setting: Setting, text: string): void {
+function helpButton(help: HTMLElement): HTMLButtonElement {
+	const button = createEl("button", {
+		cls: "clickable-icon lam-help",
+		attr: {
+			type: "button",
+			"aria-label": "What does this do?",
+			"aria-expanded": "false",
+		},
+	});
+	setIcon(button, helpIconName());
+	button.addEventListener("click", (event) => {
+		event.preventDefault();
+		event.stopPropagation();
+		const open = help.classList.toggle("is-open");
+		button.classList.toggle("is-active", open);
+		button.setAttribute("aria-expanded", open ? "true" : "false");
+	});
+	return button;
+}
+
+/**
+ * A "?" after a row's name, opening one explanation under it — the row form of
+ * what the calendar header gives its own labels, kept for any row that wants one.
+ */
+export function addHelp(setting: Setting, text: string): void {
 	const nameEl = setting.nameEl;
 	nameEl.addClass("lam-has-help");
 	// The name's own box, so a long name still ellipsises beside the "?".
@@ -134,24 +171,8 @@ function addHelp(setting: Setting, text: string): void {
 		nameEl.appendChild(label);
 	}
 	const help = createDiv({ cls: "lam-help-text", text });
-	const button = createEl("button", {
-		cls: "clickable-icon lam-help",
-		attr: {
-			type: "button",
-			"aria-label": "What does this do?",
-			"aria-expanded": "false",
-		},
-	});
-	setIcon(button, helpIconName());
-	nameEl.appendChild(button);
 	setting.infoEl.appendChild(help);
-	button.addEventListener("click", (event) => {
-		event.preventDefault();
-		event.stopPropagation();
-		const open = help.classList.toggle("is-open");
-		button.classList.toggle("is-active", open);
-		button.setAttribute("aria-expanded", open ? "true" : "false");
-	});
+	nameEl.appendChild(helpButton(help));
 }
 
 function looksLikeSecretId(value: string): boolean {
@@ -328,6 +349,7 @@ export class LamSettingTab extends PluginSettingTab {
 		const entries = calendarEntries(vaultPaths, sources, this.plugin.settings.calendars, [
 			this.plugin.ownCalendarPath(),
 		]);
+		if (entries.length > 0) this.calendarHeader(group);
 		for (const entry of entries) this.calendarBlock(group, entry);
 
 		group.addSetting((setting) =>
@@ -383,110 +405,78 @@ export class LamSettingTab extends PluginSettingTab {
 		return created;
 	}
 
-	/** One calendar as two self-labelled rows: the calendar, then its deadline switch. */
+	/** The column labels over a section's calendar rows, each "?" opening under them. */
+	private calendarHeader(group: SettingGroup): void {
+		group.addSetting((setting) => {
+			setting.setClass("lam-inline-row");
+			setting.setClass("lam-calendar-header");
+			setting.controlEl.addClass("lam-calendar-controls");
+			const label = (text: string, help?: string): void => {
+				const cell = setting.controlEl.createSpan({ cls: "lam-col-label", text });
+				if (help === undefined) return;
+				const block = createDiv({ cls: "lam-help-text", text: help });
+				setting.settingEl.appendChild(block);
+				cell.appendChild(helpButton(block));
+			};
+			label("Colour");
+			label("Show", SHOW_HELP);
+			label("Due", DUE_HELP);
+		});
+	}
+
+	/** One calendar as one row: its name, then the swatch, Show and Due columns. */
 	private calendarBlock(group: SettingGroup, entry: CalendarEntry): void {
-		const block: DeadlineBlock = { row: null, toggle: null };
+		const save = async (change: (calendar: CalendarSettings) => void): Promise<void> => {
+			const calendar = this.plugin.settings.calendars[entry.path];
+			if (!calendar) return;
+			change(calendar);
+			await this.plugin.saveSettings();
+			this.plugin.renderViews();
+		};
 		group.addSetting((setting) => {
 			setting.setClass("lam-inline-row");
 			setting.setClass("lam-calendar-row");
 			setting.setName(entry.name).setDesc(entry.path);
 			setting.descEl.setAttribute("title", entry.path);
-			addHelp(setting, CALENDAR_ROW_HELP);
-			setting.addColorPicker((picker) => {
-				picker.setValue(entry.color).onChange(async (value) => {
-					const calendar = this.plugin.settings.calendars[entry.path];
-					if (!calendar) return;
-					calendar.color = value;
-					await this.plugin.saveSettings();
-					this.plugin.renderViews();
-				});
-				// The swatch carries no visible name: named for a screen reader.
-				setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
+			this.calendarColumns(setting, {
+				color: entry.color,
+				pickable: true,
+				show: entry.show,
+				due: this.plugin.settings.calendars[entry.path]?.deadline === true,
+				setColor: (value) => save((calendar) => { calendar.color = value; }),
+				setShow: (value) => save((calendar) => { calendar.show = value; }),
+				setDue: (value) => save((calendar) => { calendar.deadline = value; }),
 			});
-			this.showToggle(setting, entry.show, async (value) => {
-				const calendar = this.plugin.settings.calendars[entry.path];
-				if (!calendar) return;
-				calendar.show = value;
-				await this.plugin.saveSettings();
-				this.plugin.renderViews();
-			}, block);
 		});
-		group.addSetting((setting) =>
-			this.deadlineRow(setting, entry.path, { show: entry.show, block }),
-		);
 	}
 
-	/** One calendar's show switch: its own row's control, dimming the row under it. */
-	private showToggle(
-		setting: Setting,
-		show: boolean,
-		take: (value: boolean) => Promise<void>,
-		block: DeadlineBlock,
-	): void {
+	/**
+	 * A row's three controls, in the header's own columns: the swatch, then Show,
+	 * then Due — the last dimmed and inert while the calendar is hidden.
+	 */
+	private calendarColumns(setting: Setting, columns: CalendarColumns): void {
+		setting.controlEl.addClass("lam-calendar-controls");
+		let due: ToggleComponent | null = null;
+		setting.addColorPicker((picker) => {
+			picker.setValue(columns.color).onChange((value) => void columns.setColor(value));
+			// The swatch carries no visible name: named for a screen reader.
+			const swatch = setting.controlEl.querySelector('input[type="color"]');
+			swatch?.setAttribute("aria-label", "Colour");
+			if (!columns.pickable) picker.setDisabled(true);
+		});
 		setting.addToggle((toggle) => {
-			toggle.setTooltip("Show this calendar").setValue(show).onChange(async (value) => {
-				this.setDeadlineEnabled(block, value);
-				await take(value);
+			toggle.setTooltip("Show this calendar").setValue(columns.show).onChange(async (value) => {
+				due?.setDisabled(!value);
+				await columns.setShow(value);
 			});
 			toggle.toggleEl.setAttribute("aria-label", "Show calendar");
-			this.showWord(setting, toggle.toggleEl);
 		});
-	}
-
-	/** The muted word "Show" left of a switch — kept only while it fits the row. */
-	private showWord(setting: Setting, toggleEl: HTMLElement): void {
-		const word = createSpan({ cls: "lam-toggle-word", text: "Show" });
-		toggleEl.parentElement?.insertBefore(word, toggleEl);
-		// A row too narrow for the swatch, the word and the switch wraps one of them
-		// onto a line of its own — then the row's position and aria-label carry it.
-		window.requestAnimationFrame(() => {
-			if (!word.isConnected) return;
-			const control = setting.controlEl.getBoundingClientRect();
-			const row = setting.settingEl.getBoundingClientRect();
-			const w = word.getBoundingClientRect();
-			const t = toggleEl.getBoundingClientRect();
-			const beside = Math.abs(w.top + w.height / 2 - (t.top + t.height / 2)) <= 2;
-			if (!beside || control.right > row.right + 1) word.remove();
-		});
-	}
-
-	/** A calendar's second row, indented under it: events as due dates. */
-	private deadlineRow(
-		setting: Setting,
-		key: string,
-		options: { saved?: CalendarSettings; show: boolean; block?: DeadlineBlock },
-	): void {
-		const current = options.saved ?? this.plugin.settings.calendars[key];
-		setting.setClass("lam-inline-row");
-		setting.setClass("lam-deadline-row");
-		setting.setName("Events are deadlines");
-		addHelp(
-			setting,
-			"On: this calendar's events count as due dates. They read “Due” instead of a time, " +
-				"and turn overdue once the date has passed and you have not marked them done. " +
-				"Off: they are ordinary events that simply pass. " +
-				"Canvas assignments are always treated as deadlines.",
-		);
 		setting.addToggle((toggle) => {
-			toggle.setValue(current?.deadline === true).onChange(async (value) => {
-				const calendar = this.plugin.settings.calendars[key];
-				if (!calendar) return;
-				calendar.deadline = value;
-				await this.plugin.saveSettings();
-				this.plugin.renderViews();
-			});
+			due = toggle;
+			toggle.setValue(columns.due).onChange((value) => void columns.setDue(value));
 			toggle.toggleEl.setAttribute("aria-label", "Events are deadlines");
-			toggle.setDisabled(!options.show);
-			if (options.block) options.block.toggle = toggle;
+			toggle.setDisabled(!columns.show);
 		});
-		if (!options.show) setting.settingEl.addClass("is-disabled");
-		if (options.block) options.block.row = setting;
-	}
-
-	/** Row 2 follows row 1: a hidden calendar's deadline switch is dimmed and inert. */
-	private setDeadlineEnabled(block: DeadlineBlock, on: boolean): void {
-		block.toggle?.setDisabled(!on);
-		block.row?.settingEl.toggleClass("is-disabled", !on);
 	}
 
 	/* ---------------- Lam calendar ---------------- */
@@ -838,10 +828,11 @@ export class LamSettingTab extends PluginSettingTab {
 				),
 		);
 
+		if (rows.length > 0) this.calendarHeader(group);
 		for (const row of rows) this.serverCalendarBlock(group, server, row);
 	}
 
-	/** One server calendar as two rows, the same block a vault calendar gets. */
+	/** One server calendar as one row, the same block a vault calendar gets. */
 	private serverCalendarBlock(group: SettingGroup, server: CalDavServer, row: CalendarRow): void {
 		const key = caldavKey(server.id, row.path);
 		const known = this.plugin.settings.calendars[key];
@@ -861,8 +852,14 @@ export class LamSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const block: DeadlineBlock = { row: null, toggle: null };
 		const show = !!known && known.show;
+		const save = async (change: (calendar: CalendarSettings) => void): Promise<void> => {
+			const calendar = this.plugin.settings.calendars[key];
+			if (!calendar) return;
+			change(calendar);
+			await this.plugin.saveSettings();
+			this.plugin.renderViews();
+		};
 
 		group.addSetting((setting) => {
 			setting.setClass("lam-inline-row");
@@ -870,44 +867,34 @@ export class LamSettingTab extends PluginSettingTab {
 			setting.setName(row.name).setDesc(detail);
 			setting.descEl.setAttribute("title", detail);
 			if (!row.writable) setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
-			addHelp(setting, CALENDAR_ROW_HELP);
-
-			if (known) {
-				setting.addColorPicker((picker) => {
-					picker.setValue(known.color).onChange(async (value) => {
-						const calendar = this.plugin.settings.calendars[key];
-						if (!calendar) return;
-						calendar.color = value;
-						await this.plugin.saveSettings();
-						this.plugin.renderViews();
-					});
-					setting.controlEl.querySelector('input[type="color"]')?.setAttribute("aria-label", "Colour");
-				});
-			}
-
-			this.showToggle(setting, show, async (value) => {
-				if (value) {
-					this.plugin.settings.calendars[key] = {
-						color: known?.color || row.color || this.nextPaletteColor(),
-						show: true,
-						name: row.name,
-						writable: row.writable,
-						// Re-showing a calendar must not forget its switch: off unless stored `true`.
-						...(known?.deadline === true ? { deadline: true } : {}),
-					};
-				} else {
-					delete this.plugin.settings.calendars[key];
-					delete this.plugin.settings.cache[key];
-				}
-				await this.plugin.saveSettings();
-				await this.plugin.refreshCalendars();
-				this.display();
-			}, block);
+			this.calendarColumns(setting, {
+				color: known?.color || row.color || this.nextPaletteColor(),
+				// A calendar that is not shown yet has nowhere to store a colour.
+				pickable: known !== undefined,
+				show,
+				due: known?.deadline === true,
+				setColor: (value) => save((calendar) => { calendar.color = value; }),
+				setShow: async (value) => {
+					if (value) {
+						this.plugin.settings.calendars[key] = {
+							color: known?.color || row.color || this.nextPaletteColor(),
+							show: true,
+							name: row.name,
+							writable: row.writable,
+							// Re-showing a calendar must not forget its switch: off unless stored `true`.
+							...(known?.deadline === true ? { deadline: true } : {}),
+						};
+					} else {
+						delete this.plugin.settings.calendars[key];
+						delete this.plugin.settings.cache[key];
+					}
+					await this.plugin.saveSettings();
+					await this.plugin.refreshCalendars();
+					this.display();
+				},
+				setDue: (value) => save((calendar) => { calendar.deadline = value; }),
+			});
 		});
-
-		group.addSetting((setting) =>
-			this.deadlineRow(setting, key, { saved: known, show, block }),
-		);
 	}
 
 	/* ---------------- Lists ---------------- */

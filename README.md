@@ -279,10 +279,8 @@ say so — re-decided on every render, and on a minute tick while a view is open
   shows it.
 
 An event is a deadline when its UID starts with `event-assignment-` (a Canvas
-assignment feed) or when its calendar's **Events are deadlines** switch is on — a
-switch on its own row under the calendar, in *Settings → Lam → Sources*, off by
-default. A **?** beside that row's name, and beside the calendar's own name,
-expands one paragraph saying what the switch means.
+assignment feed) or when its calendar's **Due** switch is on — the third column of
+that calendar's row, in *Settings → Lam → Sources*, off by default.
 Marking a deadline done crosses it out; un-marking a passed event keeps it
 un-crossed.
 
@@ -292,9 +290,9 @@ names a day.
 
 ## Settings, briefly
 
-**Sources** — the calendar sources, the calendars they yield (each as two rows of
-its own: the calendar with its colour and *Show* switch, then *Events are
-deadlines*, and a **?** beside each of the two names that explains it), the Tasks
+**Sources** — the calendar sources, the calendars they yield (one row each under a
+*Colour* · *Show* · *Due* header: the calendar's name, then its colour, its *Show*
+switch and its *Due* switch; the header's **?** explains Show and Due), the Tasks
 colour. **Lam calendar** — the own calendar's file and the publish target.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
