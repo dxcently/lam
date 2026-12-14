@@ -4,7 +4,8 @@
  *  A repeating task is ONE open line; its future occurrences exist only as the
  *  rule's projections. Ticking one of those days cannot go through the Tasks
  *  plugin (that would advance the line's own date), so Lam writes a finished
- *  copy for that day above the repeating line and leaves the rule untouched. */
+ *  copy for that day above the repeating line and leaves the rule untouched.
+ *  A day is undone by deleting the finished line the tap was on, wherever it sits. */
 
 import { addDays, diffDays, isValidYmd } from "./dates";
 import { expandOccurrences, parseRecurrence } from "./recur";
@@ -258,7 +259,7 @@ export function completeRepeatingTask(input: CompleteRepeat): CompletedRepeat {
 
 /** The line the day's copy sits on: a finished, non-repeating line in the note
  *  with the same description and time of day and the same reference date, the
- *  nearest one above the repeating line. `-1` when the note holds none. */
+ *  nearest one above OR below the repeating line. `-1` when the note holds none. */
 export function findFinishedCopy(
 	lines: readonly string[],
 	parentIndex: number,
@@ -269,14 +270,20 @@ export function findFinishedCopy(
 	if (!parent || !parent.recurrence) return -1;
 	const text = normalisedText(parent.text);
 	const time = timeKey(parent.time);
-	for (let index = Math.min(parentIndex, lines.length) - 1; index >= 0; index--) {
+	const isCopyOf = (index: number): boolean => {
 		const parsed = parseTaskLine(lines[index], statuses);
-		if (!parsed || parsed.recurrence) continue;
-		if (!isDone({ statusType: parsed.statusType, doneDate: parsed.doneDate })) continue;
-		if (normalisedText(parsed.text) !== text) continue;
-		if (timeKey(parsed.time) !== time) continue;
-		if (referenceDate(parsed) !== day) continue;
-		return index;
+		if (!parsed || parsed.recurrence) return false;
+		if (!isDone({ statusType: parsed.statusType, doneDate: parsed.doneDate })) return false;
+		if (normalisedText(parsed.text) !== text) return false;
+		if (timeKey(parsed.time) !== time) return false;
+		return referenceDate(parsed) === day;
+	};
+	// Nearest first, either side: a copy the note holds below the line counts too.
+	for (let distance = 1; distance < lines.length; distance++) {
+		const above = parentIndex - distance;
+		if (above >= 0 && isCopyOf(above)) return above;
+		const below = parentIndex + distance;
+		if (below < lines.length && isCopyOf(below)) return below;
 	}
 	return -1;
 }
@@ -339,4 +346,15 @@ export function locateTaskLine(lines: readonly string[], line: number, raw: stri
  *  IN_PROGRESS one means "open", which is a removal rather than a copy. */
 export function isOpenSymbol(statuses: readonly TaskStatus[], symbol: string): boolean {
 	return isOpenType(statusOf(statuses, symbol).type);
+}
+
+/** The note's lines with the tapped finished line removed: that line itself, at its
+ *  stored position and text — never a copy searched for near another line. `null`
+ *  when the note no longer holds it. */
+export function removeTappedLine(lines: readonly string[], task: { line: number; raw: string }): string[] | null {
+	const index = locateTaskLine(lines, task.line, task.raw);
+	if (index < 0) return null;
+	const out = [...lines];
+	out.splice(index, 1);
+	return out;
 }

@@ -184,7 +184,8 @@ status's own character (`/`, `-`, `>`, …) drawn in it. One mark, one box.
 A repeating task is *one* open line and a rule, so ticking one of its later days
 does not move the line. Lam writes a finished line for that day instead, directly
 above the repeating line: the same text, the rule dropped, the dates shifted to
-that day, and today's done date on it. Unticking that day removes the line again.
+that day, and today's done date on it. Unticking that day removes the line again —
+the finished line the tap was on, wherever it sits relative to the repeating line.
 When the day arrives the line is already there and Tasks still creates its own
 open occurrence as it would; Lam draws the finished line for the day. A long press
 on a later occurrence offers only the finished statuses, and **Open**, which

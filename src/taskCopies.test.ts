@@ -12,6 +12,7 @@ import {
 	normalisedText,
 	nextOccurrenceDate,
 	referenceDate,
+	removeTappedLine,
 	repeatingParent,
 	rewrittenCopyLine,
 	writtenFormat,
@@ -197,11 +198,22 @@ describe("findFinishedCopy", () => {
 		expect(findFinishedCopy(lines, 3, "2026-12-16", DEFAULT_STATUSES)).toBe(0);
 	});
 
-	it("ignores a copy below the repeating line, and a non-finished one", () => {
+	it("finds a copy below the repeating line too, and never a non-finished one", () => {
 		const below = [parent, "- [x] Water plants 📅 2026-12-16 ✅ 2026-12-13"];
-		expect(findFinishedCopy(below, 0, "2026-12-16", DEFAULT_STATUSES)).toBe(-1);
+		expect(findFinishedCopy(below, 0, "2026-12-16", DEFAULT_STATUSES)).toBe(1);
 		const open = ["- [ ] Water plants 📅 2026-12-16", parent];
 		expect(findFinishedCopy(open, 1, "2026-12-16", DEFAULT_STATUSES)).toBe(-1);
+	});
+
+	it("takes the nearest copy when both sides hold one", () => {
+		const lines = [
+			"- [x] Water plants 📅 2026-12-16 ✅ 2026-12-13",
+			"- [ ] other thing 📅 2026-12-16",
+			parent,
+			"- [x] Water plants 📅 2026-12-16 ✅ 2026-12-14",
+		];
+		expect(findFinishedCopy(lines, 2, "2026-12-16", DEFAULT_STATUSES)).toBe(3);
+		expect(findFinishedCopy(lines, 0, "2026-12-16", DEFAULT_STATUSES)).toBe(-1);
 	});
 
 	it("wants the same time of day and the same day", () => {
@@ -244,6 +256,12 @@ describe("repeatingParent", () => {
 		const nearby = task("- [x] Water plants 📅 2026-12-16 ✅ 2026-12-13", 0);
 		expect(repeatingParent([nearby, otherFile], nearby)).toBeNull();
 	});
+
+	it("takes a parent below the copy as readily as one above it", () => {
+		const parent = task("- [ ] Water plants 🔁 every day 📅 2026-12-15", 44);
+		const copyTask = task("- [x] Water plants 📅 2026-12-17 ✅ 2026-12-13", 45);
+		expect(repeatingParent([parent, copyTask], copyTask)).toBe(parent);
+	});
 });
 
 describe("locateTaskLine", () => {
@@ -260,6 +278,32 @@ describe("locateTaskLine", () => {
 
 	it("answers -1 when the text is gone", () => {
 		expect(locateTaskLine(["a", "b"], 0, raw)).toBe(-1);
+	});
+});
+
+/** The five lines a device test left behind: two open repeating lines (44, 46), a
+ *  finished day copy above the repeating line Lam picked (42, 43) and one below it (45). */
+const BUG_NOTE = [
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-23] [completion:: 2026-12-13]",
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-24] [completion:: 2026-12-13]",
+	"- [ ] Demo: repeats every day #demo  [repeat:: every day]  [scheduled:: 2026-12-15]",
+	"- [x] Demo: repeats every day #demo  [scheduled:: 2026-12-17] [completion:: 2026-12-13]",
+	"- [ ] Demo: repeats every day #demo  [repeat:: every day]  [scheduled:: 2026-12-14]",
+];
+
+describe("removeTappedLine", () => {
+	it("removes the tapped line itself, and leaves the other four byte for byte", () => {
+		// Line 45, the copy that sits below the repeating line Lam tied it to.
+		const removed = removeTappedLine(BUG_NOTE, { line: 3, raw: BUG_NOTE[3] });
+		expect(removed).toEqual([BUG_NOTE[0], BUG_NOTE[1], BUG_NOTE[2], BUG_NOTE[4]]);
+		// Line 42, the copy that sits above both repeating lines.
+		const first = removeTappedLine(BUG_NOTE, { line: 0, raw: BUG_NOTE[0] });
+		expect(first).toEqual(BUG_NOTE.slice(1));
+	});
+
+	it("takes the stored line when it still matches, and answers null when it is gone", () => {
+		expect(removeTappedLine(BUG_NOTE, { line: 3, raw: BUG_NOTE[3] })?.length).toBe(4);
+		expect(removeTappedLine(BUG_NOTE, { line: 0, raw: "- [x] not here" })).toBeNull();
 	});
 });
 

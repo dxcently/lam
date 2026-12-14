@@ -22,6 +22,7 @@ import {
 	isProjectedDay,
 	locateTaskLine,
 	referenceDate,
+	removeTappedLine,
 	repeatingParent,
 	rewrittenCopyLine,
 } from "./taskCopies";
@@ -423,23 +424,35 @@ async function writeDayCopy(
 	await afterTaskWrite(plugin, file, text);
 }
 
-/** Remove the finished line that holds `day` — the nearest one above the
- *  repeating line. Nothing is written when there is none to find. */
-async function removeDayCopy(plugin: LamPlugin, parent: VaultTask, day: string): Promise<void> {
-	const file = taskFile(plugin, parent);
+/** Remove the finished line that holds a day. The tapped line is itself the copy
+ *  whenever it is a real finished line of the note, so that line goes, wherever it
+ *  sits; only a row that is not the copy (a projected day) searches for that day's
+ *  copy, nearest the repeating line above or below. Nothing is written when there
+ *  is none to find. */
+async function removeFinishedDay(
+	plugin: LamPlugin,
+	task: VaultTask,
+	day: string,
+	parent?: VaultTask,
+): Promise<void> {
+	const file = taskFile(plugin, task);
 	if (!file) return;
 	let failure: string | null = null;
 
 	const text = await plugin.app.vault.process(file, (data) => {
 		const lines = data.split("\n");
-		const index = locateTaskLine(lines, parent.line, parent.raw);
+		const own = parent ? removeTappedLine(lines, task) : null;
+		if (own) return own.join("\n");
+		// A projected day of the repeating row itself: find that day's copy near it.
+		const anchor = parent ?? task;
+		const index = locateTaskLine(lines, anchor.line, anchor.raw);
 		if (index < 0) {
 			failure = "Lam: that repeating task has changed — re-open it from the note.";
 			return data;
 		}
 		const copy = findFinishedCopy(lines, index, day, plugin.statuses);
 		if (copy < 0) {
-			failure = `Lam: no finished copy of ${day} sits above that repeating line.`;
+			failure = `Lam: no finished copy of ${day} sits near that repeating line.`;
 			return data;
 		}
 		lines.splice(copy, 1);
@@ -464,7 +477,7 @@ export async function setTaskStatusOn(
 ): Promise<void> {
 	if (isProjectedDay(task, day)) {
 		if (isOpenType(statusOf(plugin.statuses, symbol).type)) {
-			await removeDayCopy(plugin, task, day);
+			await removeFinishedDay(plugin, task, day);
 			return;
 		}
 		await writeDayCopy(plugin, task, day, symbol);
@@ -491,7 +504,7 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 	const parent = isDone(task) ? repeatingParent(plugin.tasks, task) : null;
 	if (parent) {
 		if (isOpenType(statusOf(plugin.statuses, symbol).type)) {
-			await removeDayCopy(plugin, parent, referenceDate(task));
+			await removeFinishedDay(plugin, task, referenceDate(task), parent);
 			return;
 		}
 		let failure: string | null = null;
@@ -576,7 +589,7 @@ export async function toggleTask(plugin: LamPlugin, task: VaultTask): Promise<vo
 	// unticking it deletes that line and leaves the repeating line untouched.
 	const parent = isDone(task) ? repeatingParent(plugin.tasks, task) : null;
 	if (parent) {
-		await removeDayCopy(plugin, parent, referenceDate(task));
+		await removeFinishedDay(plugin, task, referenceDate(task), parent);
 		return;
 	}
 
