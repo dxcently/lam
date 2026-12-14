@@ -1,6 +1,7 @@
 /** The settings tab. */
 
 import {
+	getIconIds,
 	Notice,
 	PluginSettingTab,
 	SecretComponent,
@@ -101,6 +102,56 @@ interface CalendarRow {
 interface DeadlineBlock {
 	row: Setting | null;
 	toggle: ToggleComponent | null;
+}
+
+/** What a calendar row's "?" says: the same words for a vault and a server calendar. */
+const CALENDAR_ROW_HELP =
+	"The switch shows or hides this calendar everywhere in Lam. Hiding it does not " +
+	"remove the calendar or its file. The colour is used for its markers and its edge in lists.";
+
+/** Lucide's help icon, under the name this Obsidian build carries it by. */
+let helpIcon: string | null = null;
+function helpIconName(): string {
+	if (helpIcon === null) {
+		const ids = getIconIds();
+		helpIcon = ids.includes("circle-help") ? "circle-help" : "help-circle";
+	}
+	return helpIcon;
+}
+
+/**
+ * A "?" after a setting's name that expands one explanation under it: collapsed
+ * until tapped, and a tap never reaches the row's own control.
+ */
+function addHelp(setting: Setting, text: string): void {
+	const nameEl = setting.nameEl;
+	nameEl.addClass("lam-has-help");
+	// The name's own box, so a long name still ellipsises beside the "?".
+	let label = nameEl.querySelector<HTMLElement>(":scope > .lam-setting-name-text");
+	if (!label) {
+		label = createSpan({ cls: "lam-setting-name-text" });
+		while (nameEl.firstChild) label.appendChild(nameEl.firstChild);
+		nameEl.appendChild(label);
+	}
+	const help = createDiv({ cls: "lam-help-text", text });
+	const button = createEl("button", {
+		cls: "clickable-icon lam-help",
+		attr: {
+			type: "button",
+			"aria-label": "What does this do?",
+			"aria-expanded": "false",
+		},
+	});
+	setIcon(button, helpIconName());
+	nameEl.appendChild(button);
+	setting.infoEl.appendChild(help);
+	button.addEventListener("click", (event) => {
+		event.preventDefault();
+		event.stopPropagation();
+		const open = help.classList.toggle("is-open");
+		button.classList.toggle("is-active", open);
+		button.setAttribute("aria-expanded", open ? "true" : "false");
+	});
 }
 
 function looksLikeSecretId(value: string): boolean {
@@ -340,6 +391,7 @@ export class LamSettingTab extends PluginSettingTab {
 			setting.setClass("lam-calendar-row");
 			setting.setName(entry.name).setDesc(entry.path);
 			setting.descEl.setAttribute("title", entry.path);
+			addHelp(setting, CALENDAR_ROW_HELP);
 			setting.addColorPicker((picker) => {
 				picker.setValue(entry.color).onChange(async (value) => {
 					const calendar = this.plugin.settings.calendars[entry.path];
@@ -408,6 +460,13 @@ export class LamSettingTab extends PluginSettingTab {
 		setting.setClass("lam-inline-row");
 		setting.setClass("lam-deadline-row");
 		setting.setName("Events are deadlines");
+		addHelp(
+			setting,
+			"On: this calendar's events count as due dates. They read “Due” instead of a time, " +
+				"and turn overdue once the date has passed and you have not marked them done. " +
+				"Off: they are ordinary events that simply pass. " +
+				"Canvas assignments are always treated as deadlines.",
+		);
 		setting.addToggle((toggle) => {
 			toggle.setValue(current?.deadline === true).onChange(async (value) => {
 				const calendar = this.plugin.settings.calendars[key];
@@ -811,6 +870,7 @@ export class LamSettingTab extends PluginSettingTab {
 			setting.setName(row.name).setDesc(detail);
 			setting.descEl.setAttribute("title", detail);
 			if (!row.writable) setting.nameEl.createSpan({ cls: "lam-readonly-tag", text: "read-only" });
+			addHelp(setting, CALENDAR_ROW_HELP);
 
 			if (known) {
 				setting.addColorPicker((picker) => {

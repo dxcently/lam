@@ -2465,3 +2465,65 @@ body:not(.is-phone) .lam-modal-buttons {
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-normal);
 }
+
+/* ---------------- settings: the "?" help ---------------- */
+
+/* A row's name and its "?" share one line: the name ellipsises, the "?" keeps
+   its own box at the end of the name. */
+.lam-settings .lam-inline-row .setting-item-name.lam-has-help,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .setting-item-name.lam-has-help {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+.lam-settings .lam-inline-row .setting-item-name.lam-has-help .lam-setting-name-text,
+.is-phone .modal .lam-settings .setting-item.lam-inline-row .setting-item-name.lam-has-help .lam-setting-name-text {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+
+/* A 28px tap target around a 14px glyph: the padding and negative margin give
+   the thumb its size without growing the row. */
+.lam-settings .lam-help,
+.is-phone .modal .lam-settings .lam-help {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: -7px 0;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+}
+
+.lam-settings .lam-help .svg-icon,
+.is-phone .modal .lam-settings .lam-help .svg-icon {
+	width: 14px;
+	height: 14px;
+}
+
+/* The explanation opens under the name — in the label cell, which keeps
+   shrinking, so the switch stays on the row. */
+.lam-settings .lam-help-text,
+.is-phone .modal .lam-settings .lam-help-text {
+	display: none;
+	margin-top: var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.lam-settings .lam-help-text.is-open,
+.is-phone .modal .lam-settings .lam-help-text.is-open {
+	display: block;
+}
