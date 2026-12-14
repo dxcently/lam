@@ -1,10 +1,11 @@
-/** The shared vault-path picker, for folders and for `.ics` files. */
+/** The shared vault-path picker, for folders, `.ics` files and Markdown notes. */
 
 import { AbstractInputSuggest, FuzzySuggestModal, prepareFuzzySearch, TFolder, type App } from "obsidian";
 import { rankPaths } from "../paths";
 
-/** What a picker offers: the vault's folders, or its `.ics` files and folders. */
-export type PathKind = "folder" | "ics" | "icsFile";
+/** What a picker offers: the vault's folders, its `.ics` files and folders, or
+ *  its Markdown notes and folders. */
+export type PathKind = "folder" | "ics" | "icsFile" | "markdown";
 
 /** Every folder in the vault, sorted by path; the root ("/") is left out. */
 export function vaultFolders(app: App): string[] {
@@ -44,8 +45,18 @@ async function walkForIcs(app: App, folder = "/"): Promise<string[]> {
 	return out;
 }
 
+/** Every Markdown note in the vault, sorted by path. */
+export function vaultNotes(app: App): string[] {
+	return app.vault
+		.getFiles()
+		.map((file) => file.path)
+		.filter((path) => path.toLowerCase().endsWith(".md"))
+		.sort((a, b) => a.localeCompare(b));
+}
+
 export async function pathItems(app: App, kind: PathKind): Promise<string[]> {
 	if (kind === "folder") return vaultFolders(app);
+	if (kind === "markdown") return [...vaultNotes(app), ...vaultFolders(app)].sort((a, b) => a.localeCompare(b));
 	const files = await vaultIcsFiles(app);
 	const items = kind === "icsFile" ? files : [...files, ...vaultFolders(app)];
 	return items.sort((a, b) => a.localeCompare(b));

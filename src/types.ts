@@ -71,6 +71,8 @@ export interface LamData {
 	overdueOnToday: boolean;
 	deadlineWarningDays: number;
 	upcomingRangeDays: number;
+	/** Folders and notes no task is read from: an entry is a folder path, or
+	 *  the path of one `.md` note. The stored key stays `excludedFolders`. */
 	excludedFolders: string[];
 }
 

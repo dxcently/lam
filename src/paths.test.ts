@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addExcludedFolder, hasFolder, rankPaths, removeExcludedFolder } from "./paths";
+import { addExcludedFolder, hasFolder, isExcludedPath, rankPaths, removeExcludedFolder } from "./paths";
 
 /** A stand-in for Obsidian's fuzzy matcher: every query letter, in order. */
 function fuzzy(query: string) {
@@ -114,5 +114,41 @@ describe("removeExcludedFolder", () => {
 
 	it("leaves the list alone when the folder is not in it", () => {
 		expect(removeExcludedFolder(["templates"], "archive")).toEqual(["templates"]);
+	});
+});
+
+describe("isExcludedPath (0.6.31)", () => {
+	const list = ["Archive", "03 Resources/Lam", "Notes/Todo.md"];
+
+	it("excludes every note inside an excluded folder, nested ones too", () => {
+		expect(isExcludedPath("Archive/2019/old.md", list)).toBe(true);
+		expect(isExcludedPath("Archive/old.md", list)).toBe(true);
+		expect(isExcludedPath("03 Resources/Lam/tasks/2026.md", list)).toBe(true);
+	});
+
+	it("excludes the note it names, and only that note", () => {
+		expect(isExcludedPath("Notes/Todo.md", list)).toBe(true);
+		expect(isExcludedPath("Notes/Todo.md.bak.md", list)).toBe(false);
+		expect(isExcludedPath("Notes/Other.md", list)).toBe(false);
+	});
+
+	it("does not exclude a note whose name merely starts with a folder's name", () => {
+		expect(isExcludedPath("Archive-old.md", list)).toBe(false);
+		expect(isExcludedPath("Archives/one.md", list)).toBe(false);
+		expect(isExcludedPath("Notes/Todolist.md", list)).toBe(false);
+	});
+
+	it("tolerates the slashes around a stored entry", () => {
+		expect(isExcludedPath("Archive/old.md", ["/Archive/"])).toBe(true);
+		expect(isExcludedPath("Notes/Todo.md", [" /Notes/Todo.md "])).toBe(true);
+	});
+
+	it("excludes nothing for an empty list or a blank entry", () => {
+		expect(isExcludedPath("Archive/old.md", [])).toBe(false);
+		expect(isExcludedPath("Archive/old.md", ["", "/"])).toBe(false);
+	});
+
+	it("keeps a note entry stored exactly as it was picked", () => {
+		expect(addExcludedFolder([], "Notes/Todo.md")).toEqual(["Notes/Todo.md"]);
 	});
 });

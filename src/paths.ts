@@ -1,4 +1,4 @@
-/** Vault path rules: fuzzy ranking, and the excluded-folder helpers. */
+/** Vault path rules: fuzzy ranking, and the excluded folders-and-notes helpers. */
 
 import { normalizeFolder } from "./icsFiles";
 
@@ -20,6 +20,19 @@ export function rankPaths(paths: readonly string[], query: string, match: PathMa
 	}
 	hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
 	return hits.map((hit) => hit.path);
+}
+
+/** True when a stored entry excludes `path` — the note itself, or anything
+ *  inside the folder it names. A note merely sharing a folder's prefix is not
+ *  excluded, and the slashes around a stored entry are ignored. */
+export function isExcludedPath(path: string, entries: readonly string[]): boolean {
+	const target = path.replace(/^\/+/, "");
+	for (const entry of entries) {
+		const excluded = normalizeFolder(entry);
+		if (excluded === "") continue;
+		if (target === excluded || target.startsWith(`${excluded}/`)) return true;
+	}
+	return false;
 }
 
 export function addExcludedFolder(list: readonly string[], folder: string): string[] {

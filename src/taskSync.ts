@@ -4,6 +4,7 @@ import { Notice, TFile, type OpenViewState } from "obsidian";
 import { addMonths, firstOfMonth, lastOfMonth, monthKey, todayYmd } from "./dates";
 import { buildTaskIndex } from "./model";
 import { doneSymbol, isDoneType, isOpenType, nextSymbol, normaliseStatuses, statusOf } from "./statuses";
+import { isExcludedPath } from "./paths";
 import { tasksShown } from "./sources";
 import { readTasksSettings } from "./taskSettings";
 import {
@@ -54,7 +55,7 @@ export async function rebuildTasks(plugin: LamPlugin): Promise<void> {
 	const tasks: VaultTask[] = [];
 
 	for (const file of plugin.app.vault.getMarkdownFiles()) {
-		if (isExcluded(file.path, excluded)) continue;
+		if (isExcludedPath(file.path, excluded)) continue;
 		const cache = plugin.app.metadataCache.getFileCache(file);
 		const listItems = cache?.listItems;
 		if (!listItems || !listItems.some((item) => item.task)) {
@@ -519,12 +520,4 @@ function sameStatuses(a: readonly TaskStatus[], b: readonly TaskStatus[]): boole
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
 function sameSymbol(a: string, b: string): boolean {
 	return a === b || a.toLowerCase() === b.toLowerCase();
-}
-
-function isExcluded(path: string, folders: string[]): boolean {
-	for (const folder of folders) {
-		if (folder === "") continue;
-		if (path === folder || path.startsWith(`${folder}/`)) return true;
-	}
-	return false;
 }
