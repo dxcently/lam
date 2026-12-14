@@ -204,7 +204,10 @@ it otherwise. A rule Lam cannot read writes nothing at all, and says so.
 A task is drawn only under its own day: no deadline warning repeats it on today,
 and the window's days only highlight the day headings. A priority is a small
 arrow before the title — red `chevrons-up` for 🔺, orange `chevron-up` for ⏫, a
-muted pointer for the rest.
+muted pointer for the rest. A repeating line carries a small `repeat` icon after
+its title, and so do its projected days and a finished day copy Lam ties back to
+it; its tooltip and label read `Repeats: every week on Monday, Wednesday`. The
+grid's chips and blocks are unchanged, and it is not a setting.
 
 The Tasks format has no time of day, so a task's time is read from the START of
 its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
