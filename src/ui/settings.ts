@@ -86,6 +86,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
 	migrations: [],
+	/** No title is rewritten until a rule exists. */
+	titleRules: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */

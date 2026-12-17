@@ -3,7 +3,8 @@
 import { calendarName, isCoveredCalendar } from "./icsFiles";
 import { IcsCalendar } from "./ics";
 import { isOwnFile } from "./own";
-import type { CalendarEvent } from "./types";
+import { applyTitleRules } from "./titleRules";
+import type { CalendarEvent, TitleRule } from "./types";
 
 /** What one `.ics` path asks the full panel to show. */
 type IcsOpenTarget =
@@ -42,10 +43,16 @@ export interface SessionCalendar {
 	calendar: IcsCalendar;
 }
 
-export function sessionEvents(session: SessionCalendar, from: string, to: string): CalendarEvent[] {
+export function sessionEvents(
+	session: SessionCalendar,
+	from: string,
+	to: string,
+	rules: readonly TitleRule[] = [],
+): CalendarEvent[] {
 	return session.calendar.occurrences(from, to).map((occurrence) => ({
 		uid: occurrence.uid,
-		title: occurrence.title,
+		title: applyTitleRules(occurrence.title, session.path, rules),
+		rawTitle: occurrence.title,
 		allDay: occurrence.allDay,
 		start: occurrence.start,
 		end: occurrence.end,

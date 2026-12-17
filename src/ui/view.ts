@@ -1148,6 +1148,10 @@ class EventModal extends Modal {
 		if (this.event.location) facts.push(["Where", this.event.location]);
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
+		// A title a rule rewrote keeps the calendar's own spelling under "Show more".
+		if (this.event.rawTitle !== undefined && this.event.rawTitle !== this.event.title) {
+			this.renderRow(rows, "Original title", this.event.rawTitle, true);
+		}
 
 		if (this.event.description.trim() !== "") {
 			// One grid row for the description and its link: the gap between them is

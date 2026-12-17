@@ -63,6 +63,12 @@ describe("matchesEvent", () => {
 		expect(matchesEvent(query("standup") , event({ title: "Standup" }))).toBe(true);
 	});
 
+	it("matches the title a rule rewrote AND the calendar's own title", () => {
+		const shown = event({ title: "Quiz", rawTitle: "Quiz [ISM4220 100 19691]" });
+		expect(matchesEvent(query("quiz"), shown)).toBe(true);
+		expect(matchesEvent(query("ism4220"), shown)).toBe(true);
+	});
+
 	it("matches the location, the description and the calendar name", () => {
 		expect(matchesEvent(query("kitchen"), event())).toBe(true);
 		expect(matchesEvent(query("daily"), event())).toBe(true);

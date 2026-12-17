@@ -8,6 +8,7 @@ import { clampMarkersPerDay, readMarkerStyle } from "./marks";
 import { clampUpcomingRange } from "./model";
 import { migrateTasksPublishOff, readMigrations } from "./migrations";
 import { newServerId, withTasksCalendar } from "./sources";
+import { readTitleRules } from "./titleRules";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
 import { clampHourHeight } from "./zoom";
 import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
@@ -82,6 +83,8 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 			? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 			: [],
 		migrations: readMigrations(stored.migrations),
+		// Display only: a missing or malformed list is no rules at all.
+		titleRules: readTitleRules(stored.titleRules),
 	};
 
 	const migration = migrateTasksPublishOff({

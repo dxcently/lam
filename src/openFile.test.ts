@@ -151,4 +151,14 @@ describe("a session-parsed calendar file", () => {
 	it("yields nothing outside the window", () => {
 		expect(sessionEvents(session, "2026-03-01", "2026-03-31")).toEqual([]);
 	});
+
+	it("rewrites the title a rule covers, and keeps the original beside it", () => {
+		const rules = [{ match: "Work", replace: "Office", calendar: "Elsewhere/Work.ics" }];
+		const [event] = sessionEvents(session, "2026-01-01", "2026-01-31", rules);
+		expect(event).toMatchObject({ title: "Office day", rawTitle: "Work day" });
+		// A rule scoped to another calendar leaves this one's title alone.
+		const elsewhere = [{ match: "Work", replace: "Office", calendar: "Elsewhere/Other.ics" }];
+		const [untouched] = sessionEvents(session, "2026-01-01", "2026-01-31", elsewhere);
+		expect(untouched).toMatchObject({ title: "Work day", rawTitle: "Work day" });
+	});
 });

@@ -88,12 +88,17 @@ export interface LamData {
 	excludedFolders: string[];
 	/** One-time data migrations already applied, by name (`migrations.ts`). */
 	migrations: string[];
+	/** Find-and-replace rules applied to event titles for display only. */
+	titleRules: TitleRule[];
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */
 export interface CalendarEvent {
 	uid: string;
+	/** What the views draw: the calendar's title with the title rules applied. */
 	title: string;
+	/** The title as the calendar wrote it — what a note, a write or a publish uses. */
+	rawTitle?: string;
 	allDay: boolean;
 	/** All-day: `YYYY-MM-DD` (inclusive). Timed: local `YYYY-MM-DDTHH:mm`. */
 	start: string;

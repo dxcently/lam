@@ -12,6 +12,7 @@ import {
 } from "./icsFiles";
 import { OWN_CALENDAR_NAME, conflictCopyKind, isOwnFile } from "./own";
 import { isPublishedTask } from "./publishTasks";
+import { applyTitleRules } from "./titleRules";
 import {
 	caldavKeyParts,
 	dedupeEvents,
@@ -123,6 +124,12 @@ async function readCalendar(plugin: LamPlugin, path: string): Promise<IcsCalenda
 export function buildEvents(plugin: LamPlugin, from: string, to: string): CalendarEvent[] {
 	const out: CalendarEvent[] = [];
 	if (!plugin.settings.showEvents) return out;
+	// The title every view draws, and the one the calendar wrote — computed once,
+	// here, so a rule costs one pass per event rather than one per view.
+	const shown = (title: string, key: string): { title: string; rawTitle: string } => ({
+		title: applyTitleRules(title, key, plugin.settings.titleRules),
+		rawTitle: title,
+	});
 	for (const [path, file] of plugin.calendars) {
 		const settings = plugin.settings.calendars[path];
 		if (!file.calendar || settings?.show === false) continue;
@@ -132,7 +139,7 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 			if (isPublishedTask(occurrence)) continue;
 			out.push({
 				uid: occurrence.uid,
-				title: occurrence.title,
+				...shown(occurrence.title, path),
 				allDay: occurrence.allDay,
 				start: occurrence.start,
 				end: occurrence.end,
@@ -157,7 +164,8 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 			if (isPublishedTask(occurrence)) continue;
 			out.push({
 				uid: occurrence.uid,
-				title: occurrence.title,
+				// The own calendar's rules are scoped by its settings key, not its path.
+				...shown(occurrence.title, OWN_KEY),
 				allDay: occurrence.allDay,
 				start: occurrence.start,
 				end: occurrence.end,
@@ -188,7 +196,7 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 			if (isPublishedTask(occurrence)) continue;
 			out.push({
 				uid: occurrence.uid,
-				title: occurrence.title,
+				...shown(occurrence.title, key),
 				allDay: occurrence.allDay,
 				start: occurrence.start,
 				end: occurrence.end,
