@@ -48,6 +48,7 @@ import { isDone } from "../tasks";
 import { checkboxLook, isDoneType } from "../statuses";
 import { ownFilePath } from "../own";
 import { repeatLabel } from "../repeatMark";
+import { todayMark } from "../todayMark";
 import type {
 	CalendarEvent,
 	EventSeed,
@@ -885,12 +886,46 @@ function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = 
 	}
 }
 
-/** The dot and the letter are one span, so the dot cannot take a different colour.
- *  One letter stands in for "Today" to save room; the label still announces it. */
+const TODAY_CLASS = "lam-heading-today";
+
+/** The dot and the word are one span, so the dot cannot take a different colour.
+ *  The whole word is drawn; the caller fits it once the heading is laid out. */
 function todaySuffix(parent: HTMLElement, lead = ""): void {
-	const span = headingUnit(parent, "lam-heading-today", "T", lead);
+	const span = headingUnit(parent, TODAY_CLASS, todayMark(true), lead);
 	span.setAttribute("aria-label", "Today");
 	span.title = "Today";
+}
+
+/** Whether the heading's units all sit on the line the date starts on. */
+function todayFitsHeading(heading: HTMLElement): boolean {
+	const first = heading.firstElementChild;
+	const mark = heading.querySelector<HTMLElement>(`.${TODAY_CLASS}`);
+	if (!(first instanceof HTMLElement) || !mark) return true;
+	const line = mark.getBoundingClientRect().height;
+	const height = heading.getBoundingClientRect().height;
+	return height <= line * 1.5 && mark.getBoundingClientRect().top - first.getBoundingClientRect().top < line / 2;
+}
+
+/** "· Today" when that leaves the heading on one line, "· T" when it does not —
+ *  measured with the whole word in place each time, so it cannot flap. */
+function fitTodayMark(mark: HTMLElement): void {
+	const heading = mark.parentElement;
+	const lead = dayHeadingSeparator();
+	mark.setText(`${lead}${todayMark(true)}`);
+	if (!heading) return;
+	mark.setText(`${lead}${todayMark(todayFitsHeading(heading))}`);
+}
+
+/** Fit every today marker under `root` and answer the headings that carry one, so a
+ *  view can watch them as the phone folds and the panel is dragged narrow. */
+export function fitTodayMarks(root: HTMLElement): HTMLElement[] {
+	const headings: HTMLElement[] = [];
+	for (const mark of Array.from(root.querySelectorAll<HTMLElement>(`.${TODAY_CLASS}`))) {
+		fitTodayMark(mark);
+		const heading = mark.parentElement;
+		if (heading) headings.push(heading);
+	}
+	return headings;
 }
 
 export function renderHighPrioritySection(
@@ -1400,6 +1435,9 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
 	private resizeObserver: ResizeObserver | null = null;
+	/** Re-measures today's marker(s) when their headings change size — one per view. */
+	private todayObserver: ResizeObserver | null = null;
+	private readonly watchedHeadings = new Set<HTMLElement>();
 	/** The "When" choice on screen — never written to settings. */
 	private whenChoice: WhenFilter = "all";
 	/** The states the last render drew — what the minute tick compares against. */
@@ -1475,6 +1513,26 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	async onClose(): Promise<void> {
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
+		this.todayObserver?.disconnect();
+		this.todayObserver = null;
+		this.watchedHeadings.clear();
+	}
+
+	/** Fit today's marker(s) now, and watch the headings from here on: a fold, a
+	 *  rotation or a dragged panel re-asks whether the whole word fits. */
+	private fitToday(): void {
+		const headings = fitTodayMarks(this.contentEl);
+		const observer = (this.todayObserver ??= new ResizeObserver(() => this.fitToday()));
+		for (const heading of Array.from(this.watchedHeadings)) {
+			if (heading.isConnected) continue;
+			observer.unobserve(heading);
+			this.watchedHeadings.delete(heading);
+		}
+		for (const heading of headings) {
+			if (this.watchedHeadings.has(heading)) continue;
+			this.watchedHeadings.add(heading);
+			observer.observe(heading);
+		}
 	}
 
 	redraw(): void {
@@ -1488,6 +1546,11 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		this.renderView(root);
 		// What was just drawn is what the next minute compares against.
 		this.stateFingerprint = this.stateSignature();
+		// The today marker's word is a question about layout, and these boxes have
+		// none until the next frame.
+		window.requestAnimationFrame(() => {
+			if (this.contentEl.isConnected) this.fitToday();
+		});
 	}
 
 	/** The days currently on screen, so the plugin can keep its cache covering them. */
@@ -1525,7 +1588,11 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	// A block shows one day, so that day is always the first of its week.
 	dayHeadingNotes(host, head, day, true, " ");
-	if (day === todayYmd()) todaySuffix(head, " ");
+	if (day === todayYmd()) {
+		todaySuffix(head, " ");
+		// A block has no view to watch it; it is fitted once, when it is laid out.
+		window.requestAnimationFrame(() => fitTodayMarks(head));
+	}
 
 	host.ensureRange({ from: day, to: day });
 	const events = host.getEventIndex({ from: day, to: day });

@@ -130,6 +130,10 @@ A day's double click — or a press-and-hold on a phone — makes an all-day eve
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
 date**, and the search icon opens a field that narrows what is on screen.
 
+A day heading names today with a coloured **· Today**: the whole word whenever
+the heading still fits on one line, and **· T** only when it would wrap (it goes
+back to the whole word as soon as there is room again).
+
 ## The event popup
 
 Tap an event — a row, a block, a chip — and it opens: the title in full (it wraps,
