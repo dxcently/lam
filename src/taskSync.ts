@@ -27,7 +27,7 @@ import {
 	rewrittenCopyLine,
 	undoCompletedRepeat,
 } from "./taskCopies";
-import { makeTask, isDone, setStatusChar, statusChar, toggleTaskLine } from "./tasks";
+import { makeTask, isDone, setStatusChar, statusChar, toggleTaskLine, withTaskIcon } from "./tasks";
 import type { TaskFormat, TaskInstance, TaskStatus, VaultTask } from "./types";
 import type LamPlugin from "./main";
 
@@ -609,6 +609,34 @@ export async function setTaskStatus(plugin: LamPlugin, task: VaultTask, symbol: 
 		return lines.join("\n");
 	});
 
+	if (failure) {
+		new Notice(failure);
+		return;
+	}
+	await afterTaskWrite(plugin, file, text);
+}
+
+/** Set or clear one task's emoji (`""` clears it) — the line's own field, written in
+ *  the line's own notation, so a day copy and the next occurrence keep it. */
+export async function setTaskIcon(plugin: LamPlugin, task: VaultTask, icon: string): Promise<void> {
+	const file = taskFile(plugin, task);
+	if (!file) return;
+	let failure: string | null = null;
+	const text = await plugin.app.vault.process(file, (data) => {
+		const lines = data.split("\n");
+		const index = locateTaskLine(lines, task.line, task.raw);
+		if (index < 0) {
+			failure = "Lam: that task line has changed — re-open the task from the note.";
+			return data;
+		}
+		const written = withTaskIcon(lines[index], icon, plugin.statuses);
+		if (written === null) {
+			failure = "Lam: that line is no longer a task.";
+			return data;
+		}
+		lines[index] = written;
+		return lines.join("\n");
+	});
 	if (failure) {
 		new Notice(failure);
 		return;

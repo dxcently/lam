@@ -88,6 +88,9 @@ export const DEFAULT_SETTINGS: LamData = {
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
 	migrations: [],
+	/** No event wears an emoji, and the picker has nothing recent, until set. */
+	eventIcons: {},
+	recentIcons: [],
 	/** No title is rewritten until a rule exists. */
 	titleRules: [],
 };

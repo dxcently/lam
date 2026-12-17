@@ -24,6 +24,7 @@ import {
 	renameNoteInIcs,
 	renameNoteInOwnCalendar,
 	serializeOwnCalendar,
+	setIconInIcs,
 	updateEventInCalendar,
 	upsertOwnEvent,
 	OWN_FILE_NAME,
@@ -925,5 +926,50 @@ describe("editing a zoned event from a device that is not on UTC", () => {
 		const loaded = parseOwnEvent(ZONED_SERIES) as OwnEventDraft;
 		const edited = updateEventInCalendar(ZONED_SERIES, { ...loaded, title: "Standup (renamed)" }, VAULT);
 		expect(properties(edited ?? "")["DTSTART;TZID=Europe/Berlin"]).toEqual(["20260105T140000"]);
+	});
+});
+
+describe("an own event's emoji", () => {
+	const source = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//lam//EN
+BEGIN:VEVENT
+UID:other@example.com
+SUMMARY:Other
+DTSTART:20260105T090000Z
+DTEND:20260105T100000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:${draft().uid}
+SUMMARY:Dentist
+DTSTART:20260105T101530Z
+DTEND:20260105T111530Z
+END:VEVENT
+END:VCALENDAR`;
+
+	it("is written as X-LAM-ICON on the one event, and read back into its draft", () => {
+		const body = setIconInIcs(source, draft().uid, "🎂");
+		expect(body).not.toBeNull();
+		expect(body).toContain("X-LAM-ICON:🎂");
+		// The other event is untouched.
+		expect(ownDraftFor(body!, "other@example.com")?.icon).toBeUndefined();
+		expect(ownDraftFor(body!, draft().uid)?.icon).toBe("🎂");
+		// Its revision moved, like any other edit.
+		expect(parseOwnEvent(eventIcs(body!, draft().uid) ?? "")?.icon).toBe("🎂");
+	});
+
+	it("is removed by clearing it, and an event Lam cannot find writes nothing", () => {
+		const written = setIconInIcs(source, draft().uid, "🎂")!;
+		const cleared = setIconInIcs(written, draft().uid, "")!;
+		expect(cleared).not.toContain("X-LAM-ICON");
+		expect(setIconInIcs(source, "missing@example.com", "🎂")).toBeNull();
+	});
+
+	it("is part of the draft the form edits and the file it writes", () => {
+		const ics = createEventIcs({ ...draft(), icon: "🎉" }, VAULT);
+		expect(ics).toContain("X-LAM-ICON:🎉");
+		expect(parseOwnEvent(ics)?.icon).toBe("🎉");
+		// Saving the form without one takes the property away again.
+		expect(updateEventInCalendar(ics, { ...draft(), icon: "" }, VAULT)).not.toContain("X-LAM-ICON");
 	});
 });

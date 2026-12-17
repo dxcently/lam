@@ -2,6 +2,7 @@
 
 import ICAL from "ical.js";
 import { addDays, formatLocalDateTime, isValidYmd, pad2, parseLocalDateTime } from "./dates";
+import { readIcon } from "./icon";
 
 /** The name the own calendar shows up under in the calendar list. */
 export const OWN_CALENDAR_NAME = "Lam";
@@ -16,6 +17,9 @@ const OWN_FOLDER_NAME = "lam";
 
 /** The property carrying a linked note's vault path — what Lam reads back. */
 const NOTE_PROPERTY = "x-lam-note";
+
+/** The property carrying an event's emoji: on the master, so every occurrence has it. */
+const ICON_PROPERTY = "x-lam-icon";
 
 /** One own event, in the shape the form edits and the file is written from. */
 export interface OwnEventDraft {
@@ -32,6 +36,8 @@ export interface OwnEventDraft {
 	/** Vault-relative paths of the notes this event links to. */
 	notes: string[];
 	recurring: boolean;
+	/** A single emoji, written as `X-LAM-ICON`; empty or absent means none. */
+	icon?: string;
 }
 
 export function ownFilePath(ownCalendarFile: string): string {
@@ -156,6 +162,7 @@ function draftOf(component: ICAL.Component): OwnEventDraft | null {
 			description: textOf(component, "description"),
 			notes: notesOf(component),
 			recurring,
+			icon: readIcon(textOf(component, ICON_PROPERTY)),
 		};
 	}
 
@@ -181,6 +188,7 @@ function draftOf(component: ICAL.Component): OwnEventDraft | null {
 		description: textOf(component, "description"),
 		notes: notesOf(component),
 		recurring,
+		icon: readIcon(textOf(component, ICON_PROPERTY)),
 	};
 }
 
@@ -309,6 +317,7 @@ function applyDraft(component: ICAL.Component, draft: OwnEventDraft, vaultName: 
 
 	setOrRemove(component, "location", draft.location);
 	setOrRemove(component, "description", draft.description);
+	setOrRemove(component, ICON_PROPERTY, readIcon(draft.icon ?? "") ?? "");
 
 	// Note links are Lam's own: drop the X- properties and only the ATTACHes that
 	// are obsidian:// links, so another app's attachment survives an edit.
@@ -377,6 +386,29 @@ export function updateEventInCalendar(
 	const previous = Number(vevent.getFirstPropertyValue("sequence") ?? 0);
 	const sequence = (Number.isFinite(previous) && previous >= 0 ? previous : 0) + 1;
 	applyDraft(vevent, draft, vaultName, sequence);
+	return root.toString();
+}
+
+/** One event's emoji, set or cleared on the master `VEVENT` of a calendar body —
+ *  the property every occurrence of the UID reads. `null` when the UID is not there. */
+export function setIconInIcs(source: string, uid: string, icon: string): string | null {
+	let root: ICAL.Component;
+	try {
+		root = new ICAL.Component(ICAL.parse(source));
+	} catch {
+		return null;
+	}
+	const events = root.getAllSubcomponents("vevent") ?? [];
+	const master = events.find(
+		(component) =>
+			textOf(component, "uid") === uid && component.getFirstPropertyValue("recurrence-id") == null,
+	);
+	if (!master) return null;
+	setOrRemove(master, ICON_PROPERTY, readIcon(icon) ?? "");
+	// The body changed, so it is a new revision of the event like any other edit.
+	const previous = Number(master.getFirstPropertyValue("sequence") ?? 0);
+	master.updatePropertyWithValue("sequence", (Number.isFinite(previous) && previous >= 0 ? previous : 0) + 1);
+	master.updatePropertyWithValue("dtstamp", ICAL.Time.fromJSDate(new Date(), true));
 	return root.toString();
 }
 

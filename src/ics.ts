@@ -2,6 +2,7 @@
 
 import ICAL from "ical.js";
 import { addDays, diffDays, formatLocalDateTime, isValidYmd, pad2, parseYmd } from "./dates";
+import { readIcon } from "./icon";
 import type { EventStatus } from "./types";
 
 export interface IcsOccurrence {
@@ -20,6 +21,8 @@ export interface IcsOccurrence {
 	recurring: boolean;
 	override: boolean;
 	lamTask?: boolean;
+	/** `X-LAM-ICON`: a single emoji this event wears in place of its marker. */
+	icon?: string;
 }
 
 /** Safety valve: never walk more than this many instances of one event. */
@@ -190,6 +193,11 @@ function isPublishedTaskProperty(event: ICAL.Event): boolean {
 	return event.component.getFirstProperty("x-lam-task") != null;
 }
 
+/** `X-LAM-ICON` as a usable emoji: anything else on the property is ignored. */
+function iconOf(event: ICAL.Event): string | undefined {
+	return readIcon(textOf(event, "x-lam-icon"));
+}
+
 function statusOf(event: ICAL.Event): EventStatus {
 	const value = textOf(event, "status").trim().toUpperCase();
 	if (value === "CANCELLED") return "cancelled";
@@ -249,6 +257,7 @@ function makeOccurrence(
 			recurring,
 			override,
 			lamTask: isPublishedTaskProperty(event),
+			icon: iconOf(event),
 		};
 	}
 
@@ -282,6 +291,7 @@ function makeOccurrence(
 		recurring,
 		override,
 		lamTask: isPublishedTaskProperty(event),
+		icon: iconOf(event),
 	};
 }
 
@@ -412,16 +422,21 @@ export class IcsCalendar {
 		for (const [uid, group] of this.groups) {
 			// Overrides stand on their own: the master's instance at the same
 			// RECURRENCE-ID is dropped below.
+			const master = group.master;
+			// An emoji is kept on the master, so every occurrence of the UID reads it
+			// — an override of one day included, unless it carries one of its own.
+			const masterIcon = master ? iconOf(master) : undefined;
 			const overriddenStarts = new Set<string>();
 			for (const exception of group.exceptions) {
 				const recurrenceId = exception.component.getFirstPropertyValue("recurrence-id") as ICAL.Time | null;
 				const key = instanceKey(recurrenceId);
 				if (key !== null) overriddenStarts.add(key);
 				const occurrence = makeOccurrence(exception, uid, true, from, to, undefined, undefined, true);
-				if (occurrence) out.push(occurrence);
+				if (!occurrence) continue;
+				if (occurrence.icon === undefined) occurrence.icon = masterIcon;
+				out.push(occurrence);
 			}
 
-			const master = group.master;
 			if (!master) continue;
 
 			let recurring: boolean;

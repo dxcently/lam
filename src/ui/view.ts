@@ -32,6 +32,7 @@ import {
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
+import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
 	MARK_SLOTS,
@@ -48,6 +49,7 @@ import { isDone } from "../tasks";
 import { checkboxLook, isDoneType } from "../statuses";
 import { ownFilePath } from "../own";
 import { repeatLabel } from "../repeatMark";
+import { todayMark } from "../todayMark";
 import type {
 	CalendarEvent,
 	EventSeed,
@@ -92,6 +94,14 @@ export interface LamHost {
 	eventState(event: CalendarEvent): EventState;
 	isEventDone(event: CalendarEvent): boolean;
 	toggleEventDone(event: CalendarEvent): Promise<void>;
+	/** Set (or clear, with `""`) one event's emoji, wherever that event can hold it. */
+	setEventIcon(event: CalendarEvent, icon: string): Promise<void>;
+	/** The emoji an event wears right now — its own property, else Lam's data. */
+	eventIcon(event: CalendarEvent): string;
+	/** Remember an emoji in the picker's recent list. */
+	rememberIcon(icon: string): Promise<void>;
+	/** Set (or clear, with `""`) one task line's `[icon:: …]` field. */
+	setTaskIcon(task: VaultTask, icon: string): Promise<void>;
 	taskStatuses(): TaskStatus[];
 	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
 	/** Set the status of one day; `""` (open) removes that day's finished copy. */
@@ -277,6 +287,68 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
 
 const LONG_PRESS_GRACE_MS = 700;
+
+/** A horizontal drag shorter than this does not count as a swipe (px). */
+const SWIPE_MIN = 40;
+
+/** A swipe must also be this much more sideways than up-or-down. */
+const SWIPE_RATIO = 1.5;
+
+/** How long after a swipe the click it ends with is swallowed (ms). */
+const SWIPE_TAP_MS = 400;
+
+/** Left/right swipe on `target`: a mostly sideways drag past `SWIPE_MIN` steps one
+ *  whole unit, and the click that ends it is swallowed — a swipe is not a tap. */
+export function attachSwipe(target: HTMLElement, onSwipe: (delta: number) => void): void {
+	let startX = 0;
+	let startY = 0;
+	let tracking = false;
+	let swallowUntil = 0;
+	target.addEventListener(
+		"touchstart",
+		(evt) => {
+			const touch = evt.touches[0];
+			tracking = evt.touches.length === 1 && touch !== undefined;
+			if (!tracking || !touch) return;
+			startX = touch.clientX;
+			startY = touch.clientY;
+		},
+		{ passive: true },
+	);
+	target.addEventListener(
+		"touchend",
+		(evt) => {
+			if (!tracking) return;
+			tracking = false;
+			const touch = evt.changedTouches[0];
+			if (!touch) return;
+			const dx = touch.clientX - startX;
+			const dy = touch.clientY - startY;
+			if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
+			swallowUntil = Date.now() + SWIPE_TAP_MS;
+			onSwipe(dx < 0 ? 1 : -1);
+		},
+		{ passive: true },
+	);
+	// The gesture still ends with a click on the cell it started over; it must not
+	// also select that day or drop an hour.
+	target.addEventListener(
+		"click",
+		(evt) => {
+			if (Date.now() >= swallowUntil) return;
+			evt.stopPropagation();
+			evt.preventDefault();
+		},
+		true,
+	);
+}
+
+/** Obsidian's mobile drawer opens on a sideways swipe unless an ancestor opts out —
+ *  the undocumented `data-ignore-swipe` its own sliders and drag handles wear. A grid
+ *  whose swipes are Lam's says so, and nothing else in the view does. */
+export function ignoreSwipe(target: HTMLElement): void {
+	target.setAttribute("data-ignore-swipe", "true");
+}
 
 export function todayIcon(): string {
 	let ids: string[] = [];
@@ -680,6 +752,17 @@ function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: numb
 				.onClick(() => void host.setTaskStatus(task, status.symbol)),
 		);
 	}
+	menu.addSeparator();
+	menu.addItem((item) =>
+		item.setTitle("Set emoji…").onClick(() =>
+			openIconPicker(host, task.icon ?? "", (icon) => void host.setTaskIcon(task, icon)),
+		),
+	);
+	if (task.icon) {
+		menu.addItem((item) =>
+			item.setTitle("Remove emoji").onClick(() => void host.setTaskIcon(task, "")),
+		);
+	}
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
 }
 
@@ -776,6 +859,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		prio.title = mark.label;
 	}
 
+	if (task.icon) el(main, "span", "lam-icon", task.icon);
 	const title = el(main, "span", "lam-row-title", task.text);
 	// A repeating line — its own day, a projected one, or a day's finished copy —
 	// carries a small repeat icon after its title, so it is told apart at a glance.
@@ -831,6 +915,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	rowTime(lead, eventTimeRange(event), target);
 
 	const main = el(row, "span", MAIN_CLASS);
+	if (event.icon) el(main, "span", "lam-icon", event.icon);
 	const title = el(main, "span", "lam-row-title", event.title);
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
@@ -885,12 +970,46 @@ function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = 
 	}
 }
 
-/** The dot and the letter are one span, so the dot cannot take a different colour.
- *  One letter stands in for "Today" to save room; the label still announces it. */
+const TODAY_CLASS = "lam-heading-today";
+
+/** The dot and the word are one span, so the dot cannot take a different colour.
+ *  The whole word is drawn; the caller fits it once the heading is laid out. */
 function todaySuffix(parent: HTMLElement, lead = ""): void {
-	const span = headingUnit(parent, "lam-heading-today", "T", lead);
+	const span = headingUnit(parent, TODAY_CLASS, todayMark(true), lead);
 	span.setAttribute("aria-label", "Today");
 	span.title = "Today";
+}
+
+/** Whether the heading's units all sit on the line the date starts on. */
+function todayFitsHeading(heading: HTMLElement): boolean {
+	const first = heading.firstElementChild;
+	const mark = heading.querySelector<HTMLElement>(`.${TODAY_CLASS}`);
+	if (!(first instanceof HTMLElement) || !mark) return true;
+	const line = mark.getBoundingClientRect().height;
+	const height = heading.getBoundingClientRect().height;
+	return height <= line * 1.5 && mark.getBoundingClientRect().top - first.getBoundingClientRect().top < line / 2;
+}
+
+/** "· Today" when that leaves the heading on one line, "· T" when it does not —
+ *  measured with the whole word in place each time, so it cannot flap. */
+function fitTodayMark(mark: HTMLElement): void {
+	const heading = mark.parentElement;
+	const lead = dayHeadingSeparator();
+	mark.setText(`${lead}${todayMark(true)}`);
+	if (!heading) return;
+	mark.setText(`${lead}${todayMark(todayFitsHeading(heading))}`);
+}
+
+/** Fit every today marker under `root` and answer the headings that carry one, so a
+ *  view can watch them as the phone folds and the panel is dragged narrow. */
+export function fitTodayMarks(root: HTMLElement): HTMLElement[] {
+	const headings: HTMLElement[] = [];
+	for (const mark of Array.from(root.querySelectorAll<HTMLElement>(`.${TODAY_CLASS}`))) {
+		fitTodayMark(mark);
+		const heading = mark.parentElement;
+		if (heading) headings.push(heading);
+	}
+	return headings;
 }
 
 export function renderHighPrioritySection(
@@ -1030,6 +1149,7 @@ export function renderDayChips(
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
+		if (event.icon) el(chip, "span", "lam-icon", event.icon);
 		el(chip, "span", "lam-chip-title", event.title);
 		chip.toggleClass("is-done", host.isEventDone(event));
 		shown++;
@@ -1043,6 +1163,7 @@ export function renderDayChips(
 		const box = el(chip, "span", "lam-box");
 		// A chip is a shortcut to the note, so its box is a picture of the status.
 		taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType).tabIndex = -1;
+		if (instance.task.icon) el(chip, "span", "lam-icon", instance.task.icon);
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
 		chip.toggleClass("is-overdue", instance.overdue);
@@ -1073,16 +1194,29 @@ export function renderDayMarks(
 	tasksColor: string,
 	done?: (event: CalendarEvent) => boolean,
 	cap: number = MARK_SLOTS,
+	icons = false,
 ): void {
 	const plan = dayMarkPlan(events.length, tasks.length, cap);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	for (const event of events.slice(0, plan.events)) {
+		// A month grid draws an item's own emoji in its place; the week strip's
+		// slots are smaller than one and keep their marks.
+		if (icons && event.icon) {
+			const mark = el(dots, "span", "lam-icon-mark", event.icon);
+			mark.toggleClass("is-done", done?.(event) === true);
+			continue;
+		}
 		const dot = el(dots, "span", "lam-dot");
 		dot.style.backgroundColor = event.color;
 		dot.toggleClass("is-done", done?.(event) === true);
 	}
 	for (const instance of tasks.slice(0, plan.tasks)) {
+		if (icons && instance.task.icon) {
+			const mark = el(dots, "span", "lam-icon-mark", instance.task.icon);
+			mark.toggleClass("is-done", isDone(instance.task));
+			continue;
+		}
 		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
 	}
 	// The day holds more than the cell drew: the last place says so, quietly.
@@ -1175,6 +1309,7 @@ class EventModal extends Modal {
 			const buttons = el(contentEl, "div", "lam-modal-buttons");
 			if (editable) this.renderActions(buttons, cancelled);
 			else this.renderDoneAction(buttons);
+			this.renderIconAction(buttons);
 		}
 		// After the content: the card is sized from JS, not from a stylesheet rule.
 		fitModal(this);
@@ -1190,6 +1325,8 @@ class EventModal extends Modal {
 		const color = markerColor(this.event.color);
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
 		marker.setAttribute("aria-hidden", "true");
+		const icon = this.host.eventIcon(this.event);
+		if (icon !== "") el(line, "span", "lam-icon", icon);
 		el(line, "span", "lam-modal-title", this.event.title);
 		// The phone's stylesheets centre the title; the left edge is set inline.
 		stretchModalTitle(this, titleEl);
@@ -1287,6 +1424,19 @@ class EventModal extends Modal {
 		const file = this.app.vault.getAbstractFileByPath(note);
 		if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
 		else void this.app.workspace.openLinkText(note, "", false);
+	}
+
+	/** The Emoji button: any event may wear one, even one Lam may not write — a
+	 *  read-only calendar's emoji is kept in Lam's own data instead. */
+	private renderIconAction(actions: HTMLElement): void {
+		const button = el(actions, "button", "", "Emoji");
+		button.type = "button";
+		button.addEventListener("click", () => {
+			openIconPicker(this.host, this.host.eventIcon(this.event), (icon) => {
+				this.close();
+				void this.host.setEventIcon(this.event, icon);
+			});
+		});
 	}
 
 	private renderDoneAction(actions: HTMLElement): void {
@@ -1400,6 +1550,9 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
 	private resizeObserver: ResizeObserver | null = null;
+	/** Re-measures today's marker(s) when their headings change size — one per view. */
+	private todayObserver: ResizeObserver | null = null;
+	private readonly watchedHeadings = new Set<HTMLElement>();
 	/** The "When" choice on screen — never written to settings. */
 	private whenChoice: WhenFilter = "all";
 	/** The states the last render drew — what the minute tick compares against. */
@@ -1475,6 +1628,26 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	async onClose(): Promise<void> {
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
+		this.todayObserver?.disconnect();
+		this.todayObserver = null;
+		this.watchedHeadings.clear();
+	}
+
+	/** Fit today's marker(s) now, and watch the headings from here on: a fold, a
+	 *  rotation or a dragged panel re-asks whether the whole word fits. */
+	private fitToday(): void {
+		const headings = fitTodayMarks(this.contentEl);
+		const observer = (this.todayObserver ??= new ResizeObserver(() => this.fitToday()));
+		for (const heading of Array.from(this.watchedHeadings)) {
+			if (heading.isConnected) continue;
+			observer.unobserve(heading);
+			this.watchedHeadings.delete(heading);
+		}
+		for (const heading of headings) {
+			if (this.watchedHeadings.has(heading)) continue;
+			this.watchedHeadings.add(heading);
+			observer.observe(heading);
+		}
 	}
 
 	redraw(): void {
@@ -1488,6 +1661,11 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		this.renderView(root);
 		// What was just drawn is what the next minute compares against.
 		this.stateFingerprint = this.stateSignature();
+		// The today marker's word is a question about layout, and these boxes have
+		// none until the next frame.
+		window.requestAnimationFrame(() => {
+			if (this.contentEl.isConnected) this.fitToday();
+		});
 	}
 
 	/** The days currently on screen, so the plugin can keep its cache covering them. */
@@ -1525,7 +1703,11 @@ export function renderLamBlock(host: LamHost, container: HTMLElement, source: st
 	el(head, "span", "lam-block-title", longDayLabel(day));
 	// A block shows one day, so that day is always the first of its week.
 	dayHeadingNotes(host, head, day, true, " ");
-	if (day === todayYmd()) todaySuffix(head, " ");
+	if (day === todayYmd()) {
+		todaySuffix(head, " ");
+		// A block has no view to watch it; it is fitted once, when it is laid out.
+		window.requestAnimationFrame(() => fitTodayMarks(head));
+	}
 
 	host.ensureRange({ from: day, to: day });
 	const events = host.getEventIndex({ from: day, to: day });

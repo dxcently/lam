@@ -21,6 +21,7 @@ import {
 	HeaderSearch,
 	VIEW_TYPE_LAM,
 	LamViewBase,
+	attachSwipe,
 	clickable,
 	dayHasRows,
 	dayHeadingNotes,
@@ -28,6 +29,7 @@ import {
 	el,
 	headerRow,
 	iconButton,
+	ignoreSwipe,
 	listTasks,
 	renderDayMarks,
 	renderDayRows,
@@ -209,6 +211,10 @@ export class LamSidebarView extends LamViewBase {
 		}
 
 		const grid = el(parent, "div", "lam-month-grid lam-compact-grid");
+		// A swipe over the cells is Lam's, not Obsidian's: the grid steps a month, and
+		// swiping the heading or the agenda still opens the drawers.
+		ignoreSwipe(grid);
+		attachSwipe(grid, (delta) => this.step(delta));
 		const days = monthGrid(this.month, weekStart);
 		days.forEach((day, index) => {
 			if (weekColumn && index % 7 === 0) {
@@ -236,6 +242,7 @@ export class LamSidebarView extends LamViewBase {
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
 				this.host.settings.markersPerDay,
+				true,
 			);
 
 			// Tapping a day ONLY changes the agenda below it.

@@ -10,6 +10,7 @@ import {
 	setStatusChar,
 	statusChar,
 	toggleTaskLine,
+	withTaskIcon,
 } from "./tasks";
 import type { TaskFormat } from "./types";
 import { expandOccurrences } from "./recur";
@@ -576,5 +577,68 @@ describe("makeTask, Dataview notation (0.6.31)", () => {
 			text: "Call bank",
 			format: "dataview",
 		});
+	});
+});
+
+describe("the icon field", () => {
+	it("is read in the emoji notation and in the Dataview one", () => {
+		const emoji = parseTaskLine("- [ ] Buy cake 📅 2026-01-12 [icon:: 🎂]");
+		expect(emoji?.icon).toBe("🎂");
+		expect(emoji?.text).toBe("Buy cake");
+		// The field is Lam's own: it never flips the line into Dataview notation.
+		expect(emoji?.format).toBe("emoji");
+		const dataview = parseTaskLine("- [ ] Buy cake  [due:: 2026-01-12]  [icon:: 🎂]");
+		expect(dataview?.icon).toBe("🎂");
+		expect(dataview?.due).toBe("2026-01-12");
+		expect(dataview?.format).toBe("dataview");
+	});
+
+	it("ignores a value that is not one emoji", () => {
+		expect(parseTaskLine("- [ ] Cake [icon:: cake]")?.icon).toBeUndefined();
+		expect(parseTaskLine("- [ ] Cake [icon:: 🎂🎉]")?.icon).toBeUndefined();
+	});
+
+	it("is written back with the line's own spacing", () => {
+		const emoji = parseTaskLine("- [ ] Buy cake 📅 2026-01-12");
+		expect(
+			serialiseTaskLine({
+				indent: emoji!.indent,
+				marker: emoji!.marker,
+				symbol: emoji!.status,
+				description: emoji!.description,
+				due: emoji!.due,
+				icon: "🎂",
+				format: emoji!.format,
+			}),
+		).toBe("- [ ] Buy cake 📅 2026-01-12 [icon:: 🎂]");
+		const dataview = parseTaskLine("- [ ] Buy cake  [due:: 2026-01-12]");
+		expect(
+			serialiseTaskLine({
+				indent: dataview!.indent,
+				marker: dataview!.marker,
+				symbol: dataview!.status,
+				description: dataview!.description,
+				due: dataview!.due,
+				icon: "🎂",
+				format: dataview!.format,
+			}),
+		).toBe("- [ ] Buy cake  [due:: 2026-01-12]  [icon:: 🎂]");
+	});
+
+	it("is set and cleared in place, leaving the rest of the line alone", () => {
+		expect(withTaskIcon("- [ ] Buy cake 📅 2026-01-12", "🎂")).toBe(
+			"- [ ] Buy cake 📅 2026-01-12 [icon:: 🎂]",
+		);
+		expect(withTaskIcon("- [ ] Buy cake  [due:: 2026-01-12]", "🎂")).toBe(
+			"- [ ] Buy cake  [due:: 2026-01-12]  [icon:: 🎂]",
+		);
+		// A second set replaces the first, and so does one in the other bracket style.
+		expect(withTaskIcon("- [ ] Buy cake [icon:: 🎂]", "🎉")).toBe("- [ ] Buy cake [icon:: 🎉]");
+		expect(withTaskIcon("- [ ] Buy cake (icon:: 🎂) 📅 2026-01-12", "🎉")).toBe(
+			"- [ ] Buy cake 📅 2026-01-12 [icon:: 🎉]",
+		);
+		expect(withTaskIcon("- [ ] Buy cake [icon:: 🎂]", "")).toBe("- [ ] Buy cake");
+		expect(withTaskIcon("- [ ] Buy cake", "")).toBe("- [ ] Buy cake");
+		expect(withTaskIcon("not a task", "🎂")).toBeNull();
 	});
 });

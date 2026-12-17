@@ -50,6 +50,8 @@ function defaults(): LamData {
 		upcomingRangeDays: 14,
 		excludedFolders: [],
 		migrations: [],
+		eventIcons: {},
+		recentIcons: [],
 		titleRules: [],
 	};
 }

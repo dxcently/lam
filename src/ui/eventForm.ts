@@ -4,6 +4,7 @@ import { FuzzySuggestModal, Modal, Notice, Setting, TFile, type App } from "obsi
 import { formatLocalDateTime, isValidYmd, parseLocalDateTime, todayYmd } from "../dates";
 import type { OwnEventDraft } from "../own";
 import { eventNoteFrontmatter } from "../eventNote";
+import { isSingleEmoji } from "../icon";
 import { OWN_KEY } from "../sources";
 import type { CalendarEvent } from "../types";
 import { confirmDeleteEvent, lamModalShell } from "./view";
@@ -22,6 +23,9 @@ export interface CalendarChoice {
 }
 
 export type SaveOutcome = "saved" | "conflict" | "failed";
+
+/** What the form's Emoji row says under itself. */
+const ICON_HINT = "Shown before the title, in place of this event's marker.";
 
 /** What the form needs from the plugin. */
 export interface OwnCalendarHost {
@@ -78,6 +82,9 @@ export class EventFormModal extends Modal {
 	private calendarKey: string;
 
 	private titleInput: HTMLInputElement | null = null;
+	private iconInput: HTMLInputElement | null = null;
+	/** The Emoji row, whose hint says whether the field holds one emoji. */
+	private iconField: Setting | null = null;
 	private locationInput: HTMLInputElement | null = null;
 	private descriptionInput: HTMLTextAreaElement | null = null;
 	private startDate: HTMLInputElement | null = null;
@@ -193,6 +200,19 @@ export class EventFormModal extends Modal {
 				});
 		});
 
+		this.iconField = this.field(parent, "Emoji", ICON_HINT);
+		this.iconField.addText((text) => {
+			this.iconInput = text.inputEl;
+			this.input(text);
+			text
+				.setPlaceholder("Optional — one emoji")
+				.setValue(this.draft.icon ?? "")
+				.onChange((value) => {
+					this.draft.icon = value;
+					this.updateIconField();
+				});
+		});
+
 		// A small control, so it keeps Obsidian's row: the name on the left, the
 		// toggle on the right OF THAT ROW — not stranded on a line of its own.
 		new Setting(parent)
@@ -290,6 +310,13 @@ export class EventFormModal extends Modal {
 		const end = formatLocalDateTime(new Date(start.getTime() + 3600_000));
 		this.endDate.value = end.slice(0, 10);
 		this.endTime.value = end.slice(11, 16);
+	}
+
+	/** The Emoji row's hint says what the field wants once it holds something else. */
+	private updateIconField(): void {
+		const value = (this.iconInput?.value ?? "").trim();
+		const bad = value !== "" && !isSingleEmoji(value);
+		this.iconField?.setDesc(bad ? "One emoji only — or leave it empty for none." : ICON_HINT);
 	}
 
 	/* ---------------- linked notes ---------------- */
@@ -395,7 +422,11 @@ export class EventFormModal extends Modal {
 			this.draft.end = end;
 		}
 
+		const icon = (this.iconInput?.value ?? "").trim();
+		if (icon !== "" && !isSingleEmoji(icon)) return "the emoji is not one emoji.";
+
 		this.draft.title = title;
+		this.draft.icon = icon;
 		this.draft.location = (this.locationInput?.value ?? "").trim();
 		this.draft.description = (this.descriptionInput?.value ?? "").trim();
 		return null;

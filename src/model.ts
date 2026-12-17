@@ -170,6 +170,8 @@ export function taskEvent(instance: TaskInstance, color = ""): CalendarEvent | n
 		calendarName: "",
 		color,
 		source: "vault",
+		// The stand-in wears the task's own emoji: a block draws it before the title.
+		icon: instance.task.icon,
 		task: instance,
 	};
 }

@@ -349,3 +349,62 @@ END:VCALENDAR`;
 		expect(result[0].start.startsWith(from)).toBe(true);
 	});
 });
+
+describe("X-LAM-ICON", () => {
+	const withIcon = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Lam test//EN
+BEGIN:VEVENT
+UID:cake@example.com
+SUMMARY:Bake a cake
+DTSTART;VALUE=DATE:20260108
+DTEND;VALUE=DATE:20260109
+X-LAM-ICON:🎂
+END:VEVENT
+BEGIN:VEVENT
+UID:plain@example.com
+SUMMARY:Nothing special
+DTSTART;VALUE=DATE:20260108
+DTEND;VALUE=DATE:20260109
+X-LAM-ICON:cake
+END:VEVENT
+END:VCALENDAR`;
+
+	it("is read as the occurrence's emoji, and a value that is not one is ignored", () => {
+		const occurrences = parseCalendarData(withIcon, "2026-01-01", "2026-01-31");
+		expect(occurrences.find((item) => item.uid === "cake@example.com")?.icon).toBe("🎂");
+		expect(occurrences.find((item) => item.uid === "plain@example.com")?.icon).toBeUndefined();
+	});
+});
+
+describe("an emoji on a series", () => {
+	const series = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Lam test//EN
+BEGIN:VEVENT
+UID:weekly@example.com
+SUMMARY:Standup
+DTSTART:20260105T090000Z
+DTEND:20260105T100000Z
+RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3
+X-LAM-ICON:🎂
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly@example.com
+RECURRENCE-ID:20260112T090000Z
+SUMMARY:Standup (moved)
+DTSTART:20260112T140000Z
+DTEND:20260112T150000Z
+END:VEVENT
+END:VCALENDAR`;
+
+	it("is worn by every occurrence, the one moved by an override too", () => {
+		const occurrences = parseCalendarData(series, "2026-01-01", "2026-01-31");
+		expect(occurrences.map((item) => item.start)).toEqual([
+			"2026-01-05T09:00",
+			"2026-01-12T14:00",
+			"2026-01-19T09:00",
+		]);
+		expect(occurrences.every((item) => item.icon === "🎂")).toBe(true);
+	});
+});

@@ -10,6 +10,7 @@ import {
 	paletteColor,
 	reconcileCalendarSettings,
 } from "./icsFiles";
+import { eventIconAt } from "./icon";
 import { OWN_CALENDAR_NAME, conflictCopyKind, isOwnFile } from "./own";
 import { isPublishedTask } from "./publishTasks";
 import { applyTitleRules } from "./titleRules";
@@ -151,6 +152,8 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 				calendarName: name,
 				color,
 				source: "vault",
+				// A read-only file's emoji is Lam's own data; the event's own property wins.
+				icon: occurrence.icon ?? eventIconAt(plugin.settings.eventIcons, path, occurrence.uid),
 			});
 		}
 	}
@@ -177,6 +180,9 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 				calendarName: OWN_CALENDAR_NAME,
 				color: own?.color ?? paletteColor(0),
 				source: "own",
+				icon:
+					occurrence.icon ??
+					eventIconAt(plugin.settings.eventIcons, OWN_KEY, occurrence.uid),
 				notes: ownFile.drafts.get(occurrence.uid)?.notes ?? [],
 				recurring: occurrence.recurring,
 				recurrenceOverride: occurrence.override,
@@ -208,6 +214,7 @@ export function buildEvents(plugin: LamPlugin, from: string, to: string): Calend
 				calendarName: name,
 				color: settings.color,
 				source: "caldav",
+				icon: occurrence.icon ?? eventIconAt(plugin.settings.eventIcons, key, occurrence.uid),
 				// Note links live in the resource's own text, which is in memory
 				// for this calendar; a calendar Lam may not write gets none.
 				...(settings.writable === true ? { notes: resources?.get(occurrence.uid)?.notes ?? [] } : {}),

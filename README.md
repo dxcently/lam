@@ -128,7 +128,16 @@ overdue. The grids' chips and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
-date**, and the search icon opens a field that narrows what is on screen.
+date**, and the search icon opens a field that narrows what is on screen. A
+sideways swipe over either month grid does the same as the arrows — one month
+either way — and, on the panel, over the Week and Day hours it scrolls the
+columns rather than opening a drawer: only the grid takes the gesture, so a
+swipe on the headings, the agenda or a list still opens Obsidian's side drawers
+as it always did.
+
+A day heading names today with a coloured **· Today**: the whole word whenever
+the heading still fits on one line, and **· T** only when it would wrap (it goes
+back to the whole word as soon as there is room again).
 
 ## The event popup
 
@@ -143,8 +152,9 @@ bold, lists, `[[note]]` links and web links all behave as they do in a note.
 server, its account and the collection's path. It never prints a password or a
 secret id.
 
-Both buttons are about the event: **Mark done** writes Lam's own mark (never the
-calendar's), and **Edit** opens the form. **Delete** lives in the form, behind a
+The buttons are about the event: **Mark done** writes Lam's own mark (never the
+calendar's), **Edit** opens the form, and **Emoji** gives the event one emoji to
+wear in place of its marker — read-only calendars included. **Delete** lives in the form, behind a
 confirmation, not in the popup — a popup that only reads an event should not hold
 a destructive button one stray tap away.
 
@@ -177,6 +187,33 @@ A pattern that does not compile, is over 200 characters long, or matches an empt
 string is skipped and says why under its row; a title a rule would leave empty
 keeps the original. The popup's **Show more** lists the calendar's own **Original
 title** whenever a rule changed it, and search finds an event by either title.
+
+## Emoji
+
+Any event — even one in a calendar Lam may not write — and any task can wear one
+emoji instead of its marker. In the sidebar's month and in the panel's **Month**
+the emoji is drawn where the day's dot or ring would be, in the same slot order
+and under the same **Markers per day** cap; **Year** keeps its plain marks.
+Everywhere else — lists, chips, week and day blocks, the popup's title line — it
+sits before the title, a small gap away. It is never part of the title, so search,
+title rules and sorting still see the text alone.
+
+**Events.** **Emoji** in the popup opens a small picker: one field, where you type
+or paste one emoji (the phone's own emoji keyboard works), the last twelve you
+used to tap, **Save**, and **Remove** once one is set. Only a single emoji is
+accepted — a family, a skin tone, a flag and a keycap each count as one — and
+**Save** stays disabled with a quiet hint until the field holds one. An event Lam
+may write keeps its emoji on the event itself, as `X-LAM-ICON`, so every
+occurrence of a series wears it and publishing copies it along; a read-only
+event's emoji is kept in Lam's own data instead, keyed by its calendar and UID.
+The event form has the same field, where empty means none.
+
+**Tasks.** A task's emoji is a field on its line — `[icon:: 🎂]` — read in either
+notation and written in the line's own, with the two spaces the Dataview notation
+uses. A repeating task's day copies and its next occurrence keep it. In a note
+whose tasks are written in the emoji notation, the Tasks plugin itself shows this
+field as plain text in its own queries; Lam draws the emoji and leaves the field
+out of the title.
 
 ## Tasks
 
