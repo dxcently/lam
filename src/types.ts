@@ -88,6 +88,11 @@ export interface LamData {
 	excludedFolders: string[];
 	/** One-time data migrations already applied, by name (`migrations.ts`). */
 	migrations: string[];
+	/** Emoji for events Lam may not write, keyed `calendarKey\u0000uid` — every
+	 *  occurrence of that UID wears it. Writable events carry `X-LAM-ICON` instead. */
+	eventIcons: Record<string, string>;
+	/** The emoji the picker offers, most recently used first. */
+	recentIcons: string[];
 	/** Find-and-replace rules applied to event titles for display only. */
 	titleRules: TitleRule[];
 }
@@ -119,6 +124,8 @@ export interface CalendarEvent {
 	/** True when the occurrence came from a repeating series (`RRULE`/`RDATE`). */
 	recurring?: boolean;
 	recurrenceOverride?: boolean;
+	/** A single emoji drawn in place of this item's marker; not part of the title. */
+	icon?: string;
 	/** Set only on the stand-in event a timed task is drawn as — see `taskEvent`. */
 	task?: TaskInstance;
 }
@@ -213,4 +220,6 @@ export interface VaultTask {
 	priority?: Priority;
 	/** The notation the line's fields are written in, or `null` when it has none. */
 	format?: TaskFormat | null;
+	/** The task's own emoji, from its `[icon:: …]` field. */
+	icon?: string;
 }

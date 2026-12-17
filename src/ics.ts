@@ -2,6 +2,7 @@
 
 import ICAL from "ical.js";
 import { addDays, diffDays, formatLocalDateTime, isValidYmd, pad2, parseYmd } from "./dates";
+import { readIcon } from "./icon";
 import type { EventStatus } from "./types";
 
 export interface IcsOccurrence {
@@ -20,6 +21,8 @@ export interface IcsOccurrence {
 	recurring: boolean;
 	override: boolean;
 	lamTask?: boolean;
+	/** `X-LAM-ICON`: a single emoji this event wears in place of its marker. */
+	icon?: string;
 }
 
 /** Safety valve: never walk more than this many instances of one event. */
@@ -190,6 +193,11 @@ function isPublishedTaskProperty(event: ICAL.Event): boolean {
 	return event.component.getFirstProperty("x-lam-task") != null;
 }
 
+/** `X-LAM-ICON` as a usable emoji: anything else on the property is ignored. */
+function iconOf(event: ICAL.Event): string | undefined {
+	return readIcon(textOf(event, "x-lam-icon"));
+}
+
 function statusOf(event: ICAL.Event): EventStatus {
 	const value = textOf(event, "status").trim().toUpperCase();
 	if (value === "CANCELLED") return "cancelled";
@@ -249,6 +257,7 @@ function makeOccurrence(
 			recurring,
 			override,
 			lamTask: isPublishedTaskProperty(event),
+			icon: iconOf(event),
 		};
 	}
 
@@ -282,6 +291,7 @@ function makeOccurrence(
 		recurring,
 		override,
 		lamTask: isPublishedTaskProperty(event),
+		icon: iconOf(event),
 	};
 }
 

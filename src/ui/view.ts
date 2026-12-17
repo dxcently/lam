@@ -93,6 +93,14 @@ export interface LamHost {
 	eventState(event: CalendarEvent): EventState;
 	isEventDone(event: CalendarEvent): boolean;
 	toggleEventDone(event: CalendarEvent): Promise<void>;
+	/** Set (or clear, with `""`) one event's emoji, wherever that event can hold it. */
+	setEventIcon(event: CalendarEvent, icon: string): Promise<void>;
+	/** The emoji an event wears right now — its own property, else Lam's data. */
+	eventIcon(event: CalendarEvent): string;
+	/** Remember an emoji in the picker's recent list. */
+	rememberIcon(icon: string): Promise<void>;
+	/** Set (or clear, with `""`) one task line's `[icon:: …]` field. */
+	setTaskIcon(task: VaultTask, icon: string): Promise<void>;
 	taskStatuses(): TaskStatus[];
 	setTaskStatus(task: VaultTask, symbol: string): Promise<void>;
 	/** Set the status of one day; `""` (open) removes that day's finished copy. */

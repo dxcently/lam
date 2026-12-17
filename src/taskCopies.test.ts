@@ -615,3 +615,27 @@ describe("undoing a completed repeat (0.6.34)", () => {
 		expect(undo(["- [x] Buy stamps 📅 2026-12-13 ✅ 2026-12-13"], 0)).toBeNull();
 	});
 });
+
+describe("an emoji survives the copies", () => {
+	it("stays on a repeating task's day copy", () => {
+		expect(copy("- [ ] Water plants 🔁 every day 📅 2026-12-13 [icon:: 🎂] 📅 2026-12-13", "2026-12-15")).toBe(
+			"- [x] Water plants 📅 2026-12-15 ✅ 2026-12-13 [icon:: 🎂]",
+		);
+	});
+
+	it("stays on the next occurrence", () => {
+		const source = "- [ ] Water plants 🔁 every day 📅 2026-12-13 [icon:: 🎂]";
+		const lines = completeRepeatingTask({
+			// What Tasks hands back: the icon is part of the text it keeps.
+			result: "- [x] Water plants 📅 2026-12-13 [icon:: 🎂]",
+			source,
+			day: TODAY,
+			nextLineBelow: true,
+			statuses: DEFAULT_STATUSES,
+		}).lines;
+		expect(lines).toHaveLength(2);
+		expect(lines[0]).toContain("[icon:: 🎂]");
+		expect(lines[1]).toContain("[icon:: 🎂]");
+		expect(lines[1]).toContain("📅 2026-12-14");
+	});
+});

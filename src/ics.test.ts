@@ -349,3 +349,30 @@ END:VCALENDAR`;
 		expect(result[0].start.startsWith(from)).toBe(true);
 	});
 });
+
+describe("X-LAM-ICON", () => {
+	const withIcon = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Lam test//EN
+BEGIN:VEVENT
+UID:cake@example.com
+SUMMARY:Bake a cake
+DTSTART;VALUE=DATE:20260108
+DTEND;VALUE=DATE:20260109
+X-LAM-ICON:🎂
+END:VEVENT
+BEGIN:VEVENT
+UID:plain@example.com
+SUMMARY:Nothing special
+DTSTART;VALUE=DATE:20260108
+DTEND;VALUE=DATE:20260109
+X-LAM-ICON:cake
+END:VEVENT
+END:VCALENDAR`;
+
+	it("is read as the occurrence's emoji, and a value that is not one is ignored", () => {
+		const occurrences = parseCalendarData(withIcon, "2026-01-01", "2026-01-31");
+		expect(occurrences.find((item) => item.uid === "cake@example.com")?.icon).toBe("🎂");
+		expect(occurrences.find((item) => item.uid === "plain@example.com")?.icon).toBeUndefined();
+	});
+});

@@ -4,6 +4,7 @@ import { normalizeServerUrl } from "./caldav";
 import { todayYmd } from "./dates";
 import { pruneDoneEvents, readDoneEvents } from "./done";
 import { paletteColor, readSources } from "./icsFiles";
+import { readEventIcons, readRecentIcons } from "./icon";
 import { clampMarkersPerDay, readMarkerStyle } from "./marks";
 import { clampUpcomingRange } from "./model";
 import { migrateTasksPublishOff, readMigrations } from "./migrations";
@@ -83,6 +84,9 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 			? stored.excludedFolders.filter((value): value is string => typeof value === "string")
 			: [],
 		migrations: readMigrations(stored.migrations),
+		// Only single emoji are kept; the recent list is deduped and capped here.
+		eventIcons: readEventIcons(stored.eventIcons),
+		recentIcons: readRecentIcons(stored.recentIcons),
 		// Display only: a missing or malformed list is no rules at all.
 		titleRules: readTitleRules(stored.titleRules),
 	};

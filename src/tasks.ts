@@ -1,6 +1,7 @@
 /** Parsing and rewriting one Obsidian Tasks line. */
 
 import type { Priority, TaskFormat, TaskTime, TaskTimeKind, VaultTask } from "./types";
+import { readIcon } from "./icon";
 import { isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
@@ -91,6 +92,8 @@ interface ParsedTaskLine {
 	id?: string;
 	dependsOn?: string;
 	onCompletion?: string;
+	/** The task's own emoji, from its `[icon:: …]` field. */
+	icon?: string;
 }
 
 /** A field name Lam reads, whichever notation writes it. */
@@ -105,7 +108,8 @@ type FieldName =
 	| "priority"
 	| "id"
 	| "dependsOn"
-	| "onCompletion";
+	| "onCompletion"
+	| "icon";
 
 /** One field found on a line, in either notation, as offsets into the body. */
 interface FieldMark {
@@ -145,6 +149,9 @@ const DATAVIEW_FIELDS: Record<string, FieldName> = {
 	id: "id",
 	dependsOn: "dependsOn",
 	onCompletion: "onCompletion",
+	// Lam's own field, not Tasks': the emoji this task wears. It is written in the
+	// Dataview style in both notations, so this map is what reads it everywhere.
+	icon: "icon",
 };
 
 /** Fields whose value is free text: removing one takes its whole value with it. */
@@ -309,7 +316,9 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 	// so a `📅` before the text cannot be read as part of the title either.
 	const description = stripFields(body, marks);
 	const timed = leadingTaskTime(description);
-	const format = marks.some((mark) => mark.notation === "dataview")
+	// The icon field is Lam's own and is written the same way in both notations, so
+	// it never decides which notation a line is rewritten in.
+	const format = marks.some((mark) => mark.notation === "dataview" && mark.field !== "icon")
 		? "dataview"
 		: marks.length > 0
 			? "emoji"
@@ -339,6 +348,7 @@ export function parseTaskLine(line: string, statuses: readonly TaskStatus[] = DE
 		id: fieldValue(marks, "id"),
 		dependsOn: fieldValue(marks, "dependsOn"),
 		onCompletion: fieldValue(marks, "onCompletion"),
+		icon: readIcon(fieldValue(marks, "icon")),
 	};
 }
 
@@ -370,6 +380,7 @@ export function makeTask(
 		statusName: parsed.statusName,
 		priority: parsed.priority,
 		format: parsed.format,
+		icon: parsed.icon,
 	};
 }
 
@@ -394,6 +405,8 @@ export interface TaskLineParts {
 	id?: string;
 	dependsOn?: string;
 	onCompletion?: string;
+	/** The task's emoji: written as an `[icon:: …]` field whichever notation this is. */
+	icon?: string;
 	/** The notation to write in; emoji unless the line says Dataview. */
 	format?: TaskFormat | null;
 }
@@ -418,6 +431,7 @@ function emojiFields(parts: TaskLineParts): string[] {
 	if (parts.cancelledDate) fields.push(`❌ ${parts.cancelledDate}`);
 	if (parts.id) fields.push(`🆔 ${parts.id}`);
 	if (parts.dependsOn) fields.push(`⛔ ${parts.dependsOn}`);
+	if (parts.icon) fields.push(`[icon:: ${parts.icon}]`);
 	return fields;
 }
 
@@ -437,6 +451,7 @@ function dataviewFields(parts: TaskLineParts): string[] {
 		pair("completion", parts.doneDate),
 		pair("id", parts.id),
 		pair("dependsOn", parts.dependsOn),
+		pair("icon", parts.icon),
 	].filter((field): field is string => field !== undefined);
 }
 
@@ -454,6 +469,26 @@ export function serialiseTaskLine(parts: TaskLineParts): string {
 	const fields = dataviewFields(parts);
 	if (fields.length === 0) return `${out}${prefix}`;
 	return `${out}${prefix}${prefix === "" ? " " : "  "}${fields.join("  ")}`;
+}
+
+/** The `[icon:: …]` field on a line, either bracket style, with the space before it. */
+const ICON_FIELD = / ?\[icon::[^\]]*\]| ?\(icon::[^)]*\)/g;
+
+/** One task line with its emoji set — or cleared, when `icon` is empty — and every
+ *  other character left as it was. The field goes last, spaced as its notation spaces
+ *  fields; `null` when the line is not a task. */
+export function withTaskIcon(
+	line: string,
+	icon: string,
+	statuses: readonly TaskStatus[] = DEFAULT_STATUSES,
+): string | null {
+	const parsed = parseTaskLine(line, statuses);
+	if (!parsed) return null;
+	const without = line.replace(ICON_FIELD, "").replace(/\s+$/, "");
+	const value = readIcon(icon);
+	if (value === undefined) return without;
+	// Tasks writes two spaces before a Dataview field and one between emoji fields.
+	return `${without}${parsed.format === "dataview" ? "  " : " "}[icon:: ${value}]`;
 }
 
 /** `true` when the task's line renders as finished (DONE, CANCELLED or ✅). */

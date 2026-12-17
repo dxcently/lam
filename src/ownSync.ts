@@ -18,6 +18,7 @@ import {
 	queueOwnWrite,
 	removeOwnEvent,
 	renameNoteInOwnCalendar,
+	setIconInIcs,
 	upsertOwnEvent,
 	type OwnEventDraft,
 } from "./own";
@@ -306,6 +307,26 @@ export async function deleteOwnEvent(plugin: LamPlugin, event: CalendarEvent): P
 			await writeOwnBody(plugin, body);
 		} catch (error) {
 			new Notice(`Lam: could not delete the event — ${message(error)}`);
+			return "refused";
+		}
+		return "done";
+	});
+	if (outcome === "refused") return;
+	if (outcome === "gone") new Notice("Lam: that event is already gone.");
+	await plugin.syncCalendars(true);
+	plugin.schedulePublish();
+}
+
+/** Set or clear one own event's emoji on its master `VEVENT`, then read the file
+ *  again and republish — the same round any other own-calendar edit takes. */
+export async function setOwnEventIcon(plugin: LamPlugin, event: CalendarEvent, icon: string): Promise<void> {
+	const outcome = await changeOwnFile(plugin, async (source) => {
+		const body = setIconInIcs(source, event.uid, icon);
+		if (body === null) return "gone";
+		try {
+			await writeOwnBody(plugin, body);
+		} catch (error) {
+			new Notice(`Lam: could not save the emoji — ${message(error)}`);
 			return "refused";
 		}
 		return "done";

@@ -108,6 +108,7 @@ export function finishedCopyLine(input: FinishedCopy): string | null {
 		due: moved(parsed.due),
 		doneDate: type === "DONE" ? input.today : undefined,
 		cancelledDate: type === "CANCELLED" ? input.today : undefined,
+		icon: parsed.icon,
 		format: writtenFormat(parsed, input.format),
 	});
 }
@@ -136,6 +137,7 @@ export function rewrittenCopyLine(
 		due: parsed.due,
 		doneDate: type === "DONE" ? today : undefined,
 		cancelledDate: type === "CANCELLED" ? today : undefined,
+		icon: parsed.icon,
 		format: writtenFormat(parsed, format),
 	});
 }
@@ -170,6 +172,7 @@ export function stampFinished(
 		id: parsed.id,
 		dependsOn: parsed.dependsOn,
 		onCompletion: parsed.onCompletion,
+		icon: parsed.icon,
 		format: writtenFormat(parsed, format),
 	});
 }
@@ -265,6 +268,7 @@ export function undoCompletedRepeat(input: UndoRepeat): string[] | null {
 		id: parsed.id,
 		dependsOn: parsed.dependsOn,
 		onCompletion: parsed.onCompletion,
+		icon: parsed.icon,
 		format: writtenFormat(parsed, input.format),
 	});
 	return lines;
@@ -333,6 +337,7 @@ export function completeRepeatingTask(input: CompleteRepeat): CompletedRepeat {
 		startDate: moved(parsed.startDate),
 		scheduled: moved(parsed.scheduled),
 		due: moved(parsed.due),
+		icon: parsed.icon,
 		format,
 	});
 	return { unparsed: false, lines: input.nextLineBelow ? [done, ...rest, open] : [open, done, ...rest] };

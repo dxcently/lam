@@ -39,6 +39,7 @@ import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type L
 import * as calendarFiles from "./calendarFiles";
 import * as caldavEditing from "./caldavEditing";
 import * as doneMarks from "./doneMarks";
+import * as icons from "./eventIcon";
 import * as ownSync from "./ownSync";
 import * as publishing from "./publishing";
 import * as secrets from "./secrets";
@@ -64,6 +65,8 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		cache: {},
 		published: {},
 		doneEvents: {},
+		eventIcons: {},
+		recentIcons: [],
 	};
 
 	tasks: VaultTask[] = [];
@@ -374,6 +377,22 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 	async toggleEventDone(event: CalendarEvent): Promise<void> {
 		return doneMarks.toggleEventDone(this, event);
+	}
+
+	async setEventIcon(event: CalendarEvent, icon: string): Promise<void> {
+		await icons.setEventIcon(this, event, icon);
+	}
+
+	eventIcon(event: CalendarEvent): string {
+		return icons.eventIcon(this, event);
+	}
+
+	async rememberIcon(icon: string): Promise<void> {
+		await icons.rememberIcon(this, icon);
+	}
+
+	async setTaskIcon(task: VaultTask, icon: string): Promise<void> {
+		return taskSync.setTaskIcon(this, task, icon);
 	}
 
 	eventState(event: CalendarEvent): EventState {

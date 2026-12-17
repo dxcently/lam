@@ -14,6 +14,7 @@ import {
 	newUid,
 	parseOwnEvent,
 	renameNoteInIcs,
+	setIconInIcs,
 	updateEventInCalendar,
 	type OwnEventDraft,
 } from "./own";
@@ -136,6 +137,50 @@ export async function saveServerEvent(
 		target.password,
 	);
 	return sendWrite(plugin, request, calendarKey, uid, "Saving the event");
+}
+
+/** Set or clear one server event's emoji (`""` clears it) with a `PUT` that carries
+ *  the resource's `If-Match`, so a body changed elsewhere is never overwritten. */
+export async function setServerEventIcon(
+	plugin: LamPlugin,
+	event: CalendarEvent,
+	icon: string,
+): Promise<void> {
+	const refusal = serverWriteRefusal(
+		plugin.settings.calendars,
+		event.calendarPath,
+		publishing.publishKey(plugin),
+	);
+	if (refusal !== "") {
+		new Notice(`Lam: ${refusal}`);
+		return;
+	}
+	const target = serverCalendars.serverFor(plugin, event.calendarPath);
+	if (!target) {
+		new Notice("Lam: that calendar is not connected — check its server and password.");
+		return;
+	}
+	const resource = await serverCalendars.ensureResource(plugin, event.calendarPath, event.uid);
+	if (!resource) {
+		new Notice("Lam: could not find that event on the server.");
+		await serverCalendars.refreshServerCalendar(plugin, event.calendarPath);
+		return;
+	}
+	const body = setIconInIcs(resource.data, event.uid, icon);
+	if (body === null) {
+		new Notice("Lam: that event is not readable iCalendar — nothing was changed.");
+		return;
+	}
+	const request = updateEventRequest(
+		target.server.url,
+		resource.href,
+		body,
+		resource.etag,
+		target.server.username,
+		target.password,
+	);
+	// No UID: a conflict refreshes the calendar, it does not reopen a form.
+	await sendWrite(plugin, request, event.calendarPath, null, "Saving the emoji");
 }
 
 async function sendWrite(plugin: LamPlugin,
