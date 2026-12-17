@@ -9,7 +9,7 @@ import {
 	taskStateLine,
 	OPEN_EVENT_STATE,
 } from "./passed";
-import type { CalendarEvent, CalendarSettings, VaultTask } from "./types";
+import type { CalendarEvent, CalendarSettings, TaskTime, VaultTask } from "./types";
 
 /** A fixed "now": Wednesday 7 January 2026, 12:00 local (the tests run in UTC). */
 const NOW = new Date(Date.UTC(2026, 0, 7, 12, 0, 0));
@@ -220,6 +220,42 @@ describe("the popup's first row — date, time and length", () => {
 			OPEN_EVENT_STATE,
 		);
 		expect(row).toEqual({ label: "When", value: "Mon 14 Dec, 16:00" });
+	});
+
+	it("keeps the keyword a task's time was written with", () => {
+		const timedTask = (start: string, kind?: TaskTime["kind"]): CalendarEvent =>
+			event({
+				start: `2026-12-14T${start}`,
+				end: `2026-12-14T${start}`,
+				calendarPath: "",
+				calendarName: "Tasks",
+				task: {
+					date: "2026-12-14",
+					future: false,
+					overdue: false,
+					task: {
+						file: "Note.md",
+						line: 0,
+						raw: "- [ ] Task 📅 2026-12-14",
+						text: "Task",
+						time: { start, kind },
+						placement: "2026-12-14",
+						completed: false,
+						cancelled: false,
+						statusSymbol: " ",
+						statusType: "TODO",
+						statusName: "",
+					},
+				},
+			});
+		expect(eventDueRow(timedTask("09:30", "start"), calendars(), OPEN_EVENT_STATE).value).toBe(
+			"Mon 14 Dec, start 09:30",
+		);
+		expect(eventDueRow(timedTask("15:00", "end"), calendars(), OPEN_EVENT_STATE).value).toBe("Mon 14 Dec, end 15:00");
+		expect(eventDueRow(timedTask("23:59", "due"), calendars(), OPEN_EVENT_STATE).value).toBe(
+			"Mon 14 Dec, due 23:59",
+		);
+		expect(eventDueRow(timedTask("09:30"), calendars(), OPEN_EVENT_STATE).value).toBe("Mon 14 Dec, 09:30");
 	});
 
 	it("says `all day` for a single all-day event", () => {

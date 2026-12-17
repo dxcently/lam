@@ -221,6 +221,18 @@ its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
 `-`/`–`/`—`/`to`). The time leaves the title, and the task becomes timed: a time
 column in the list, a block in the Week/Day grid, a timed VEVENT when published.
 
+An optional keyword before a SINGLE time says what it means, in either case:
+
+- `start 9:30 Call` — the time it begins, exactly as a bare `9:30`.
+- `end 15:00 Call` — the time it must be finished by.
+- `due 23:59 Submit` — the time it is due.
+
+The keyword leaves the title with the time, shows muted before it in the row and
+after the date in the popup (`Mon 14 Dec, due 23:59`), and all three are timed
+items on the task's day like a bare time. Before a range a keyword is ignored
+(`start 9:00–10:00` is just a range), and without a valid time after it the
+keyword is plain title text.
+
 *Lists* holds the few knobs: how far **Upcoming** looks ahead, whether overdue
 tasks are pulled onto today, how many days the warning window covers, and
 **Excluded folders and notes** — an entry there is a folder whose notes are not

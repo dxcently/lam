@@ -1,6 +1,6 @@
 /** Parsing and rewriting one Obsidian Tasks line. */
 
-import type { Priority, TaskFormat, TaskTime, VaultTask } from "./types";
+import type { Priority, TaskFormat, TaskTime, TaskTimeKind, VaultTask } from "./types";
 import { isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
@@ -24,6 +24,9 @@ const CLOCK = "(?:[01]?\\d|2[0-3]):[0-5]\\d";
 /** A leading `HH:MM`, optionally a range — `-`, `–`, `—` or ` to ` between the two. */
 const LEADING_TIME = new RegExp(`^(${CLOCK})(?:\\s*(?:-|–|—|to)\\s*(${CLOCK}))?(?=\\s|$)`);
 
+/** A leading `start`, `end` or `due` keyword, case-insensitive, before one time. */
+const LEADING_TIME_KEYWORD = /^(start|end|due)\s+/i;
+
 /** The two digits each half of a clock value is written with. */
 const CLOCK_PARTS = /^(\d{1,2}):(\d{2})$/;
 
@@ -36,15 +39,21 @@ function clockValue(value: string): string | null {
 /** A time of day read from the START of a task's text, and the text without it.
  *  Untimed is the ordinary case, so this answers `null` for anything else. */
 export function leadingTaskTime(text: string): { time: TaskTime; text: string } | null {
-	const m = LEADING_TIME.exec(text);
+	// `start 9:30` names what the time means; a keyword before a range is ignored.
+	const keyword = LEADING_TIME_KEYWORD.exec(text);
+	const body = keyword ? text.slice(keyword[0].length) : text;
+	const m = LEADING_TIME.exec(body);
 	if (!m) return null;
 	const start = clockValue(m[1]);
 	if (start === null) return null;
-	const end = m[2] === undefined ? null : clockValue(m[2]);
+	const endText = m[2];
+	const end = endText === undefined ? null : clockValue(endText);
+	// The keyword names a single time; before a range it is ignored, as now.
+	const kind = keyword && endText === undefined ? (keyword[1].toLowerCase() as TaskTimeKind) : null;
 	return {
 		// An end at or before the start is not a range: the task simply has a start.
-		time: end !== null && end > start ? { start, end } : { start },
-		text: text.slice(m[0].length).replace(/^\s+/, ""),
+		time: end !== null && end > start ? { start, end } : kind !== null ? { start, kind } : { start },
+		text: body.slice(m[0].length).replace(/^\s+/, ""),
 	};
 }
 

@@ -119,6 +119,7 @@ function taskEventIcs(input: {
 	event.updatePropertyWithValue("uid", input.uid);
 	event.updatePropertyWithValue("summary", input.summary);
 	event.updatePropertyWithValue("description", input.description);
+	// A `start`/`end`/`due` keyword publishes at its time, as a bare time does.
 	const start = input.time ? localTime(input.day, input.time.start) : null;
 	if (start) {
 		event.updatePropertyWithValue("dtstart", start);

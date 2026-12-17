@@ -12,7 +12,7 @@ import { addDays, diffDays, isValidYmd, todayYmd } from "./dates";
 import { expandOccurrences, parseRecurrence } from "./recur";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, statusOf } from "./statuses";
 import { isDone, parseTaskLine, serialiseTaskLine } from "./tasks";
-import type { TaskFormat, TaskStatus, VaultTask } from "./types";
+import type { TaskFormat, TaskStatus, TaskTime, VaultTask } from "./types";
 
 /** The date a task repeats from: Due, else Scheduled, else Start. */
 export function referenceDate(task: {
@@ -31,9 +31,10 @@ export function normalisedText(text: string): string {
 }
 
 /** The day a task's leading `HH:MM`–`HH:MM` text gives, or "" when untimed. */
-function timeKey(time: { start: string; end?: string } | undefined): string {
+function timeKey(time: TaskTime | undefined): string {
 	if (!time) return "";
-	return time.end ? `${time.start}-${time.end}` : time.start;
+	const clock = time.end ? `${time.start}-${time.end}` : time.start;
+	return time.kind ? `${time.kind} ${clock}` : clock;
 }
 
 /** A file + description + day, which is what one finished copy identifies. */

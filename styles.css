@@ -834,6 +834,14 @@
 	white-space: nowrap;
 }
 
+/* The `start` / `end` / `due` a task's time was written with. */
+.lam-row-time-keyword {
+	flex: 0 0 auto;
+	margin-right: 0.25em;
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
 .lam-row-toggle {
 	cursor: pointer;
 	border-radius: var(--radius-s);
