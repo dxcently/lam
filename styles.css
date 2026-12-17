@@ -1269,6 +1269,15 @@
 }
 
 /* Line 1: the title. */
+/* A block's title line: the emoji and the title side by side. */
+.lam-segment-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-2-2);
+	min-width: 0;
+	max-width: 100%;
+}
+
 .lam-segment-title {
 	max-width: 100%;
 	overflow: hidden;
@@ -2621,4 +2630,80 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-settings .lam-help-text.is-open,
 .is-phone .modal .lam-settings .lam-help-text.is-open {
 	display: block;
+}
+
+/* ------------------------------------------------------------------ */
+/* Emoji                                                               */
+/* ------------------------------------------------------------------ */
+
+/* An item's emoji before its title. It is never part of the title: a search, a
+   sort and a title rule all still see the text alone. The gap is the container's
+   own, except where the container has none. */
+.lam-icon {
+	flex: 0 0 auto;
+	line-height: 1;
+}
+
+.lam-strip-chip > .lam-icon,
+.lam-cw-event > .lam-icon {
+	margin-inline-end: var(--size-2-2);
+}
+
+/* A month cell's slot: the emoji sits where the dot or the ring would, so the
+   slot order and the cap are unchanged. Sized to the row and never clipped. */
+.lam-icon-mark {
+	flex: 0 0 auto;
+	font-size: 13px;
+	line-height: 1;
+}
+
+.lam-compact-grid .lam-icon-mark {
+	font-size: 11px;
+}
+
+/* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it. */
+.lam-dots:has(.lam-icon-mark) {
+	min-height: 13px;
+	max-height: 30px;
+}
+
+.lam-icon-mark.is-done {
+	opacity: 0.35;
+}
+
+/* The picker: one field, the recent ones in a row, Save and Remove. */
+.lam-icon-picker .lam-icon-input {
+	width: 100%;
+	font-size: var(--font-ui-large);
+	text-align: center;
+}
+
+.lam-icon-recent {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	margin: var(--size-4-2) 0 var(--size-2-2);
+}
+
+.lam-icon-recent-button {
+	flex: 0 0 auto;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	font-size: 18px;
+	line-height: 1;
+	background: var(--background-modifier-hover);
+	border: 0;
+	border-radius: var(--radius-s);
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.lam-icon-recent-button:hover {
+	background: var(--background-modifier-active-hover);
+}
+
+.lam-icon-hint {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 }

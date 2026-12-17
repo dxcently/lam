@@ -548,6 +548,7 @@ export class LamPanelView extends LamViewBase {
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
 				this.host.settings.markersPerDay,
+				true,
 			);
 			return;
 		}
@@ -841,6 +842,7 @@ export class LamPanelView extends LamViewBase {
 			});
 			watchEventLongPress(this.host, chip, event);
 			chip.style.setProperty("--lam-cal-color", event.color);
+			if (event.icon) el(chip, "span", "lam-icon", event.icon);
 			el(chip, "span", "lam-chip-title", event.title);
 			chip.toggleClass("is-done", this.host.isEventDone(event));
 		}
@@ -869,6 +871,7 @@ export class LamPanelView extends LamViewBase {
 				if (instance.future) void this.host.toggleTaskOn(instance.task, instance.date);
 				else void this.host.toggleTask(instance.task);
 			});
+			if (instance.task.icon) el(row, "span", "lam-icon", instance.task.icon);
 			const title = el(row, "span", "lam-strip-task-title", instance.task.text);
 			title.addEventListener("click", (evt) => {
 				evt.stopPropagation();
@@ -919,7 +922,11 @@ export class LamPanelView extends LamViewBase {
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
-		el(block, "span", "lam-segment-title", segment.event.title);
+		// A block stacks its title over its time, so the emoji joins the title in a
+		// row of its own rather than taking a line above it.
+		const head = segment.event.icon ? el(block, "div", "lam-segment-head") : block;
+		if (segment.event.icon) el(head, "span", "lam-icon", segment.event.icon);
+		el(head, "span", "lam-segment-title", segment.event.title);
 		if (minutes > SHORT_MINUTES) {
 			const meta = eventTimeMeta(segment.event);
 			el(block, "span", "lam-segment-meta", segment.continuesBefore ? `↦ ${meta}` : meta);
@@ -1056,6 +1063,7 @@ export class LamPanelView extends LamViewBase {
 		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		block.title = instance ? instance.task.text : eventTooltip(segment.event);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
+		if (segment.event.icon) el(block, "span", "lam-icon", segment.event.icon);
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 

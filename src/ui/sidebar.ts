@@ -242,6 +242,7 @@ export class LamSidebarView extends LamViewBase {
 				this.tasksColor(),
 				(event) => this.host.isEventDone(event),
 				this.host.settings.markersPerDay,
+				true,
 			);
 
 			// Tapping a day ONLY changes the agenda below it.

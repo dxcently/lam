@@ -859,6 +859,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 		prio.title = mark.label;
 	}
 
+	if (task.icon) el(main, "span", "lam-icon", task.icon);
 	const title = el(main, "span", "lam-row-title", task.text);
 	// A repeating line — its own day, a projected one, or a day's finished copy —
 	// carries a small repeat icon after its title, so it is told apart at a glance.
@@ -914,6 +915,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	rowTime(lead, eventTimeRange(event), target);
 
 	const main = el(row, "span", MAIN_CLASS);
+	if (event.icon) el(main, "span", "lam-icon", event.icon);
 	const title = el(main, "span", "lam-row-title", event.title);
 	if (status === "cancelled") el(title, "span", "lam-row-flag", "cancelled");
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
@@ -1147,6 +1149,7 @@ export function renderDayChips(
 		const bar = el(chip, "span", "lam-chip-bar");
 		bar.style.backgroundColor = event.color;
 		if (!event.allDay) el(chip, "span", "lam-chip-time", formatTime(event.start));
+		if (event.icon) el(chip, "span", "lam-icon", event.icon);
 		el(chip, "span", "lam-chip-title", event.title);
 		chip.toggleClass("is-done", host.isEventDone(event));
 		shown++;
@@ -1160,6 +1163,7 @@ export function renderDayChips(
 		const box = el(chip, "span", "lam-box");
 		// A chip is a shortcut to the note, so its box is a picture of the status.
 		taskCheckbox(box, instance.task.statusSymbol, instance.task.statusType).tabIndex = -1;
+		if (instance.task.icon) el(chip, "span", "lam-icon", instance.task.icon);
 		el(chip, "span", "lam-chip-title", instance.task.text);
 		chip.toggleClass("is-future", instance.future);
 		chip.toggleClass("is-overdue", instance.overdue);
@@ -1190,16 +1194,29 @@ export function renderDayMarks(
 	tasksColor: string,
 	done?: (event: CalendarEvent) => boolean,
 	cap: number = MARK_SLOTS,
+	icons = false,
 ): void {
 	const plan = dayMarkPlan(events.length, tasks.length, cap);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	for (const event of events.slice(0, plan.events)) {
+		// A month grid draws an item's own emoji in its place; the week strip's
+		// slots are smaller than one and keep their marks.
+		if (icons && event.icon) {
+			const mark = el(dots, "span", "lam-icon-mark", event.icon);
+			mark.toggleClass("is-done", done?.(event) === true);
+			continue;
+		}
 		const dot = el(dots, "span", "lam-dot");
 		dot.style.backgroundColor = event.color;
 		dot.toggleClass("is-done", done?.(event) === true);
 	}
 	for (const instance of tasks.slice(0, plan.tasks)) {
+		if (icons && instance.task.icon) {
+			const mark = el(dots, "span", "lam-icon-mark", instance.task.icon);
+			mark.toggleClass("is-done", isDone(instance.task));
+			continue;
+		}
 		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
 	}
 	// The day holds more than the cell drew: the last place says so, quietly.
@@ -1308,6 +1325,8 @@ class EventModal extends Modal {
 		const color = markerColor(this.event.color);
 		if (color !== "") marker.style.setProperty("--lam-marker-color", color);
 		marker.setAttribute("aria-hidden", "true");
+		const icon = this.host.eventIcon(this.event);
+		if (icon !== "") el(line, "span", "lam-icon", icon);
 		el(line, "span", "lam-modal-title", this.event.title);
 		// The phone's stylesheets centre the title; the left edge is set inline.
 		stretchModalTitle(this, titleEl);
