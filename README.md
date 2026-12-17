@@ -221,8 +221,8 @@ Lam reads tasks in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format
 from your notes. What a checkbox character *means* is never Lam's decision: it
 comes from your Tasks settings, and a tick is delegated to that plugin when it is
 installed. A task is placed on its scheduled day, else its due day; an unfinished
-task from a past day shows under today, marked overdue; a repeating task also
-appears on the days it repeats.
+task from a past day shows under today in the lists, marked overdue — the grids
+draw it on its own day only; a repeating task also appears on the days it repeats.
 
 **Both of the notations Tasks reads are read**: the emoji fields — `📅` due,
 `⏳` scheduled, `🛫` start, `➕` created, `✅` done, `❌` cancelled, `🔁` repeat,
