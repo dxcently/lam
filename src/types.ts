@@ -187,6 +187,8 @@ export interface TaskInstance {
 	future: boolean;
 	/** True when this is an unfinished past task pulled onto today. */
 	overdue: boolean;
+	/** True for the extra copy pulled onto today: a list draws it, a grid does not. */
+	carried?: boolean;
 }
 
 /** A task line parsed from the vault. */

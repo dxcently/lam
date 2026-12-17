@@ -111,10 +111,10 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 			}
 		}
 
-		// The current occurrence, still open and past, is pulled onto today — before
-		// the projections, so today's row is the one the Tasks plugin itself ticks.
+		// The current occurrence, still open and past, is pulled onto today for the
+		// lists only: `carried` tells the grids not to draw it a second time.
 		if (!done && options.overdueOnToday && task.placement < options.today) {
-			push({ date: options.today, task, future: false, overdue: true });
+			push({ date: options.today, task, future: false, overdue: true, carried: true });
 		}
 	}
 
@@ -126,6 +126,17 @@ export function buildTaskIndex(tasks: VaultTask[], options: TaskIndexOptions): M
 	}
 
 	return index;
+}
+
+/** The same index without the copies pulled onto today: a grid draws a task on
+ *  its own date only, while a list still shows it under today. */
+export function gridTasks(index: Map<string, TaskInstance[]>): Map<string, TaskInstance[]> {
+	const grids = new Map<string, TaskInstance[]>();
+	for (const [day, bucket] of index) {
+		const own = bucket.filter((instance) => !instance.carried);
+		if (own.length > 0) grids.set(day, own);
+	}
+	return grids;
 }
 
 /** One day's slice of the calendar, in draw order. */

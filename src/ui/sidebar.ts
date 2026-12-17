@@ -13,7 +13,7 @@ import {
 	compactDayLabel,
 } from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { daySlice, upcomingDays, type EventIndex } from "../model";
+import { daySlice, gridTasks, upcomingDays, type EventIndex } from "../model";
 import { filterEvents, filterTasks } from "../search";
 import { tasksColor } from "../sources";
 import {
@@ -104,8 +104,10 @@ export class LamSidebarView extends LamViewBase {
 		);
 		const keep = (day: string): boolean => dayHasRows(this.host, day, events, tasks, filter);
 
+		// The month below is a grid: it draws no carried-over overdue copy, while
+		// the agenda and Upcoming keep them.
 		const month = el(root, "div", "lam-sidebar-month");
-		this.renderCompactMonth(month, events, tasks);
+		this.renderCompactMonth(month, events, gridTasks(tasks));
 
 		const scroll = el(root, "div", "lam-scroll lam-sidebar-scroll");
 		const agenda = el(scroll, "div", "lam-sidebar-agenda");
