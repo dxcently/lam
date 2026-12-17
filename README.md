@@ -128,7 +128,12 @@ overdue. The grids' chips and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
-date**, and the search icon opens a field that narrows what is on screen.
+date**, and the search icon opens a field that narrows what is on screen. A
+sideways swipe over either month grid does the same as the arrows — one month
+either way — and, on the panel, over the Week and Day hours it scrolls the
+columns rather than opening a drawer: only the grid takes the gesture, so a
+swipe on the headings, the agenda or a list still opens Obsidian's side drawers
+as it always did.
 
 A day heading names today with a coloured **· Today**: the whole word whenever
 the heading still fits on one line, and **· T** only when it would wrap (it goes

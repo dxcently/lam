@@ -34,11 +34,13 @@ import {
 	HeaderSearch,
 	LamViewBase,
 	VIEW_TYPE_LAM_PANEL,
+	attachSwipe,
 	clickable,
 	el,
 	formatRange,
 	dayHasRows,
 	headerRow,
+	ignoreSwipe,
 	listTasks,
 	iconButton,
 	renderDayChips,
@@ -68,9 +70,6 @@ const MODES: { mode: ViewMode; label: string }[] = [
 const MONTH_CHIPS = 3;
 
 const COMPACT_COLUMNS = 2;
-
-/** A horizontal drag shorter than this does not count as a swipe. */
-const SWIPE_MIN = 40;
 
 /** The gap between two event blocks, and from a block to its neighbours (px). */
 const SEGMENT_GAP = 1;
@@ -498,6 +497,9 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
+		// A swipe over the cells is Lam's, not Obsidian's: the grid steps a month, and
+		// swiping the headings or the agenda below still opens the drawers.
+		ignoreSwipe(grid);
 		const days = monthGrid(month, weekStart);
 		days.forEach((day, index) => {
 			// One cell per week, opening its row: the number is the row's, so only the
@@ -511,7 +513,7 @@ export class LamPanelView extends LamViewBase {
 		this.fillDetail();
 
 		// A left/right swipe is the phone's ‹ ›: one month either way.
-		this.attachSwipe(wrap);
+		attachSwipe(grid, (delta) => this.step(delta));
 	}
 
 	private renderMonthCell(
@@ -585,38 +587,6 @@ export class LamPanelView extends LamViewBase {
 			false,
 			true,
 			this.rowFilter(),
-		);
-	}
-
-	/** A horizontal swipe steps the view, exactly like the header arrows. */
-	private attachSwipe(target: HTMLElement): void {
-		let startX = 0;
-		let startY = 0;
-		let tracking = false;
-		target.addEventListener(
-			"touchstart",
-			(evt) => {
-				const touch = evt.touches[0];
-				tracking = evt.touches.length === 1 && touch !== undefined;
-				if (!tracking || !touch) return;
-				startX = touch.clientX;
-				startY = touch.clientY;
-			},
-			{ passive: true },
-		);
-		target.addEventListener(
-			"touchend",
-			(evt) => {
-				if (!tracking) return;
-				tracking = false;
-				const touch = evt.changedTouches[0];
-				if (!touch) return;
-				const dx = touch.clientX - startX;
-				const dy = touch.clientY - startY;
-				if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-				this.step(dx < 0 ? 1 : -1);
-			},
-			{ passive: true },
 		);
 	}
 
@@ -716,6 +686,8 @@ export class LamPanelView extends LamViewBase {
 
 		// Row 3: the hours. The gutter pins left while the days scroll sideways.
 		const grid = el(inner, "div", "lam-tg-grid");
+		// Sideways swipes on the hours scroll the columns; they do not open a drawer.
+		ignoreSwipe(grid);
 		const gutter = el(grid, "div", "lam-tg-hours");
 		for (let hour = 0; hour < 24; hour++) hourLabel(gutter, "lam-hour", hour);
 

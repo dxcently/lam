@@ -279,6 +279,68 @@ const LONG_PRESS_SLOP = 10;
 
 const LONG_PRESS_GRACE_MS = 700;
 
+/** A horizontal drag shorter than this does not count as a swipe (px). */
+const SWIPE_MIN = 40;
+
+/** A swipe must also be this much more sideways than up-or-down. */
+const SWIPE_RATIO = 1.5;
+
+/** How long after a swipe the click it ends with is swallowed (ms). */
+const SWIPE_TAP_MS = 400;
+
+/** Left/right swipe on `target`: a mostly sideways drag past `SWIPE_MIN` steps one
+ *  whole unit, and the click that ends it is swallowed — a swipe is not a tap. */
+export function attachSwipe(target: HTMLElement, onSwipe: (delta: number) => void): void {
+	let startX = 0;
+	let startY = 0;
+	let tracking = false;
+	let swallowUntil = 0;
+	target.addEventListener(
+		"touchstart",
+		(evt) => {
+			const touch = evt.touches[0];
+			tracking = evt.touches.length === 1 && touch !== undefined;
+			if (!tracking || !touch) return;
+			startX = touch.clientX;
+			startY = touch.clientY;
+		},
+		{ passive: true },
+	);
+	target.addEventListener(
+		"touchend",
+		(evt) => {
+			if (!tracking) return;
+			tracking = false;
+			const touch = evt.changedTouches[0];
+			if (!touch) return;
+			const dx = touch.clientX - startX;
+			const dy = touch.clientY - startY;
+			if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
+			swallowUntil = Date.now() + SWIPE_TAP_MS;
+			onSwipe(dx < 0 ? 1 : -1);
+		},
+		{ passive: true },
+	);
+	// The gesture still ends with a click on the cell it started over; it must not
+	// also select that day or drop an hour.
+	target.addEventListener(
+		"click",
+		(evt) => {
+			if (Date.now() >= swallowUntil) return;
+			evt.stopPropagation();
+			evt.preventDefault();
+		},
+		true,
+	);
+}
+
+/** Obsidian's mobile drawer opens on a sideways swipe unless an ancestor opts out —
+ *  the undocumented `data-ignore-swipe` its own sliders and drag handles wear. A grid
+ *  whose swipes are Lam's says so, and nothing else in the view does. */
+export function ignoreSwipe(target: HTMLElement): void {
+	target.setAttribute("data-ignore-swipe", "true");
+}
+
 export function todayIcon(): string {
 	let ids: string[] = [];
 	try {

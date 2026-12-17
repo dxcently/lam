@@ -291,6 +291,8 @@
 	gap: 0;
 	min-height: 0;
 	overflow: auto;
+	/* Sideways is Lam's swipe (a month either way); up and down still scroll. */
+	touch-action: pan-y;
 }
 
 .lam-month-grid.is-square {
@@ -1051,6 +1053,8 @@
 
 .lam-tg-grid {
 	padding-top: var(--size-4-3);
+	/* Sideways the columns pan the scroll box; nothing here is a drawer gesture. */
+	touch-action: pan-x pan-y;
 }
 
 .lam-tg-strip {
