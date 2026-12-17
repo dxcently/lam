@@ -881,9 +881,12 @@ function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = 
 	}
 }
 
-/** The dot and the word are one span, so the dot cannot take a different colour. */
+/** The dot and the letter are one span, so the dot cannot take a different colour.
+ *  One letter stands in for "Today" to save room; the label still announces it. */
 function todaySuffix(parent: HTMLElement, lead = ""): void {
-	el(parent, "span", "lam-heading-today", `${dayHeadingSeparator(lead)}Today`);
+	const span = el(parent, "span", "lam-heading-today", `${dayHeadingSeparator(lead)}T`);
+	span.setAttribute("aria-label", "Today");
+	span.title = "Today";
 }
 
 export function renderHighPrioritySection(
