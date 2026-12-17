@@ -32,6 +32,7 @@ import {
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
+import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
 	MARK_SLOTS,
@@ -751,6 +752,17 @@ function openStatusMenu(host: LamHost, task: VaultTask, at: { x: number; y: numb
 				.onClick(() => void host.setTaskStatus(task, status.symbol)),
 		);
 	}
+	menu.addSeparator();
+	menu.addItem((item) =>
+		item.setTitle("Set emoji…").onClick(() =>
+			openIconPicker(host, task.icon ?? "", (icon) => void host.setTaskIcon(task, icon)),
+		),
+	);
+	if (task.icon) {
+		menu.addItem((item) =>
+			item.setTitle("Remove emoji").onClick(() => void host.setTaskIcon(task, "")),
+		);
+	}
 	menu.showAtPosition({ x: at.x, y: at.y, overlap: true });
 }
 
@@ -1280,6 +1292,7 @@ class EventModal extends Modal {
 			const buttons = el(contentEl, "div", "lam-modal-buttons");
 			if (editable) this.renderActions(buttons, cancelled);
 			else this.renderDoneAction(buttons);
+			this.renderIconAction(buttons);
 		}
 		// After the content: the card is sized from JS, not from a stylesheet rule.
 		fitModal(this);
@@ -1392,6 +1405,19 @@ class EventModal extends Modal {
 		const file = this.app.vault.getAbstractFileByPath(note);
 		if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
 		else void this.app.workspace.openLinkText(note, "", false);
+	}
+
+	/** The Emoji button: any event may wear one, even one Lam may not write — a
+	 *  read-only calendar's emoji is kept in Lam's own data instead. */
+	private renderIconAction(actions: HTMLElement): void {
+		const button = el(actions, "button", "", "Emoji");
+		button.type = "button";
+		button.addEventListener("click", () => {
+			openIconPicker(this.host, this.host.eventIcon(this.event), (icon) => {
+				this.close();
+				void this.host.setEventIcon(this.event, icon);
+			});
+		});
 	}
 
 	private renderDoneAction(actions: HTMLElement): void {
