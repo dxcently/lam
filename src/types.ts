@@ -15,6 +15,16 @@ export interface CalendarSettings {
 
 export type CalendarSource = "vault" | "caldav" | "own";
 
+/** One find-and-replace applied to event titles for display only. */
+export interface TitleRule {
+	/** Plain text, replaced everywhere it appears, or a `/pattern/flags` regex. */
+	match: string;
+	/** What it becomes; `$1` and `$&` mean something inside a pattern rule. */
+	replace: string;
+	/** A key of `calendars` this rule is limited to; "" means every calendar. */
+	calendar: string;
+}
+
 export interface CalDavServer {
 	/** Stable id, also the middle segment of its calendars' keys. */
 	id: string;
