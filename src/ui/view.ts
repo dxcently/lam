@@ -845,12 +845,19 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	watchEventLongPress(host, row, event);
 }
 
+/** A heading unit is `white-space: nowrap`, and no space inside one can break, so the
+ *  space that separates it from the unit before it is a text node of its own. */
+function headingUnit(parent: HTMLElement, cls: string, text: string, lead: string): HTMLElement {
+	if (lead !== "") parent.appendText(lead);
+	return el(parent, "span", cls, `${dayHeadingSeparator()}${text}`);
+}
+
 export function distanceSuffix(parent: HTMLElement, day: string, warningDays: number, lead = ""): void {
 	const today = todayYmd();
 	const away = dayDistanceLabel(day, today);
 	if (!away) return;
 	const near = isWithinWarningWindow(day, today, warningDays);
-	el(parent, "span", near ? "lam-heading-away is-near" : "lam-heading-away", `${dayHeadingSeparator(lead)}${away}`);
+	headingUnit(parent, near ? "lam-heading-away is-near" : "lam-heading-away", away, lead);
 }
 
 export function dayHeadingNotes(
@@ -862,17 +869,18 @@ export function dayHeadingNotes(
 ): void {
 	const { showWeekNumbers, showDayNumbers, weekStart } = host.settings;
 	if (showWeekNumbers && (firstShownWeek || weekday(day) === weekStart)) {
-		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}W${weekNumber(day, weekStart)}`);
+		headingUnit(parent, "lam-heading-note", `W${weekNumber(day, weekStart)}`, lead);
 	}
 	if (showDayNumbers) {
-		el(parent, "span", "lam-heading-note", `${dayHeadingSeparator(lead)}day ${dayOfYear(day)}`);
+		headingUnit(parent, "lam-heading-note", `day ${dayOfYear(day)}`, lead);
 	}
 }
 
 function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = false, firstShownWeek = false): void {
 	const heading = el(parent, "div", day === todayYmd() ? "lam-day-heading is-today" : "lam-day-heading");
 	el(heading, "span", "lam-day-heading-text", longDayLabel(day));
-	// The heading flows as text, so the space before each dot is the text's own.
+	// The heading flows as text: each gap is a plain space, so a narrow heading
+	// wraps the notes under the date instead of running past the edge.
 	dayHeadingNotes(host, heading, day, firstShownWeek, " ");
 	if (day === todayYmd()) {
 		todaySuffix(heading, " ");
@@ -884,7 +892,7 @@ function dayHeading(host: LamHost, parent: HTMLElement, day: string, distance = 
 /** The dot and the letter are one span, so the dot cannot take a different colour.
  *  One letter stands in for "Today" to save room; the label still announces it. */
 function todaySuffix(parent: HTMLElement, lead = ""): void {
-	const span = el(parent, "span", "lam-heading-today", `${dayHeadingSeparator(lead)}T`);
+	const span = headingUnit(parent, "lam-heading-today", "T", lead);
 	span.setAttribute("aria-label", "Today");
 	span.title = "Today";
 }

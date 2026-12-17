@@ -650,8 +650,8 @@
 
 /* ---------------- list rows (agenda, Upcoming, detail, code block) -------- */
 
-/* The date is one word and each note after it is one word, so the heading flows as
-   text: a narrow list moves the notes together onto a second line under the date. */
+/* The date and each note after it is one nowrap word, so the heading flows as text;
+   the space between two words is a text node of its own, and that is where it breaks. */
 .lam-day-heading {
 	display: block;
 	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
@@ -669,8 +669,8 @@
 	font-weight: var(--font-bold);
 }
 
-/* A note — "· W51", "· day 347", "· Today" — is one unit: its dot never wraps
-   away from its word, and the notes wrap between themselves. */
+/* A note — "· W51", "· day 347", "· T" — is one unit: its dot never wraps away
+   from its word, and the notes wrap between themselves. */
 .lam-heading-today,
 .lam-heading-away,
 .lam-heading-note {
@@ -1672,6 +1672,10 @@
 }
 
 .lam-upcoming-day-label {
+	/* A flex item shrinks no further than its own min-content: without this the
+	   heading stops at its widest word and overflows the phone. */
+	flex: 1 1 auto;
+	min-width: 0;
 	padding: var(--size-4-1) var(--size-4-2);
 	border: 0;
 	border-radius: 0;
