@@ -4,7 +4,7 @@ import { addDays, dayOf, formatTime, isValidYmd, minutesOfDay } from "./dates";
 import { expandOccurrences } from "./recur";
 import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
 import { isDone } from "./tasks";
-import type { CalendarEvent, TaskInstance, VaultTask } from "./types";
+import type { CalendarEvent, TaskInstance, TaskTime, VaultTask } from "./types";
 
 /** Longest span a single event is indexed across, so a bad end can't loop. */
 const MAX_SPAN_DAYS = 90;
@@ -144,6 +144,12 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 		timed: bucket.filter((event) => !event.allDay),
 		tasks: tasks.get(day) ?? [],
 	};
+}
+
+/** A task's time as the views write it: `14:00`, `9:30–10:15`, or `due 23:59`. */
+export function taskTimeText(time: TaskTime): string {
+	const clock = time.end ? `${time.start}–${time.end}` : time.start;
+	return time.kind ? `${time.kind} ${clock}` : clock;
 }
 
 /** A timed task as the event-shaped item the time grid and the row list place:

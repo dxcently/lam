@@ -32,18 +32,20 @@ import {
 	readMarkerStyle,
 } from "../marks";
 import { addExcludedFolder, hasFolder, removeExcludedFolder } from "../paths";
+import { ruleError } from "../titleRules";
 import { PathPickerModal, pathItems, PathSuggest, vaultFolders, vaultNotes, type PathKind } from "./suggest";
 import type LamPlugin from "../main";
-import { normalizePath, OWN_FILE_NAME } from "../own";
+import { normalizePath, OWN_CALENDAR_NAME, OWN_FILE_NAME } from "../own";
 import {
 	caldavKey,
 	caldavKeyParts,
 	newServerId,
+	OWN_KEY,
 	serverSectionTitle,
 	tasksColor,
 	TASKS_KEY,
 } from "../sources";
-import type { CalDavServer, CalendarSettings, LamData } from "../types";
+import type { CalDavServer, CalendarSettings, LamData, TitleRule } from "../types";
 import { HOUR_HEIGHT_DEFAULT } from "../zoom";
 
 /** How often a newly added server is re-fetched, in minutes. */
@@ -86,6 +88,8 @@ export const DEFAULT_SETTINGS: LamData = {
 	upcomingRangeDays: UPCOMING_RANGE_DEFAULT,
 	excludedFolders: [],
 	migrations: [],
+	/** No title is rewritten until a rule exists. */
+	titleRules: [],
 };
 
 /** One collection as the settings list shows it, with what discovery learned. */
@@ -109,6 +113,12 @@ const DUE_HELP =
 	"and turn overdue once the date has passed and you have not marked them done. " +
 	"Off: they are ordinary events that simply pass. " +
 	"Canvas assignments are always treated as deadlines.";
+
+/** What the "Title rules" section's "?" says: the syntax, and what stays untouched. */
+const TITLE_RULES_HELP =
+	"Rules run top to bottom. Plain text replaces every exact occurrence; /pattern/flags " +
+	"is a regular expression, and $1 inserts a captured group. A rule can apply to all " +
+	"calendars or to one. A rule that would leave the title empty keeps the original.";
 
 /** One calendar row's three columns, each already bound to its own calendar. */
 interface CalendarColumns {
@@ -210,6 +220,7 @@ export class LamSettingTab extends PluginSettingTab {
 		this.containerEl.addClass("lam-settings");
 		this.containerEl.empty();
 		this.renderSources();
+		this.renderTitleRules();
 		this.renderOwn();
 		this.renderServers();
 		this.renderTasks();
@@ -361,6 +372,168 @@ export class LamSettingTab extends PluginSettingTab {
 				}),
 			),
 		);
+	}
+
+	/* ---------------- Title rules ---------------- */
+
+	/** Every calendar a rule can be scoped to: the `calendars` key it matches, and its name. */
+	private ruleCalendars(): { key: string; name: string }[] {
+		const settings = this.plugin.settings;
+		const rows = calendarEntries(this.plugin.vaultPaths(), settings.sources, settings.calendars, [
+			this.plugin.ownCalendarPath(),
+		]).map((entry) => ({ key: entry.path, name: entry.name }));
+		// Lam's own calendar is stored under its own key, not its file path.
+		rows.push({ key: OWN_KEY, name: OWN_CALENDAR_NAME });
+		for (const [key, value] of Object.entries(settings.calendars)) {
+			const parts = caldavKeyParts(key);
+			if (!parts) continue;
+			rows.push({ key, name: value.name || parts.path.replace(/\/+$/, "").split("/").pop() || parts.path });
+		}
+		return rows.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	private renderTitleRules(): void {
+		const group = new SettingGroup(this.containerEl).setHeading("Title rules");
+
+		group.addSetting((setting) => {
+			setting.setName("Rewrite how event titles are shown.").setDesc("Nothing in your calendars changes.");
+			addHelp(setting, TITLE_RULES_HELP);
+		});
+
+		const rules = this.plugin.settings.titleRules;
+		const calendars = this.ruleCalendars();
+		rules.forEach((rule, index) => this.titleRuleRow(group, rule, index, calendars));
+
+		group.addSetting((setting) =>
+			setting.setClass("lam-setting-add").addButton((button) =>
+				button
+					.setButtonText("Add rule")
+					.onClick(async () => {
+						this.plugin.settings.titleRules = [...rules, { match: "", replace: "", calendar: "" }];
+						await this.plugin.saveSettings();
+						this.afterTitleRules(true);
+					}),
+			),
+		);
+	}
+
+	/** A rule change reaches the views at once: every title was built into the events.
+	 *  `rebuild` redraws the settings rows too — a rule added, moved or removed needs it. */
+	private afterTitleRules(rebuild: boolean): void {
+		this.plugin.invalidateEvents();
+		this.plugin.renderViews();
+		if (rebuild) this.display();
+	}
+
+	private moveTitleRule(index: number, delta: number): void {
+		const rules = [...this.plugin.settings.titleRules];
+		const [moved] = rules.splice(index, 1);
+		if (!moved) return;
+		rules.splice(index + delta, 0, moved);
+		this.plugin.settings.titleRules = rules;
+	}
+
+	/** One rule: Match over Replace over its calendar and its three buttons. */
+	private titleRuleRow(
+		group: SettingGroup,
+		rule: TitleRule,
+		index: number,
+		calendars: readonly { key: string; name: string }[],
+	): void {
+		const count = this.plugin.settings.titleRules.length;
+
+		group.addSetting((setting) => {
+			setting.setClass("lam-title-rule");
+			setting.setName(`Rule ${index + 1}`);
+
+			// The row's own error line: rewritten in place, so a commit does not
+			// rebuild the row under the cursor.
+			const error = setting.settingEl.createDiv({ cls: "lam-title-rule-error" });
+			const paintError = (): void => {
+				error.setText(ruleError(rule));
+			};
+			paintError();
+
+			const save = async (): Promise<void> => {
+				paintError();
+				await this.plugin.saveSettings();
+				this.afterTitleRules(false);
+			};
+
+			setting.addText((text) => {
+				noTextAssist(text.inputEl);
+				text.setPlaceholder("Match").setValue(rule.match);
+				text.inputEl.setAttribute("aria-label", "Match");
+				this.commitOnLeave(text.inputEl, () => text.getValue(), (value) => {
+					if (value === rule.match) return;
+					rule.match = value;
+					void save();
+				});
+			});
+
+			setting.addText((text) => {
+				noTextAssist(text.inputEl);
+				text.setPlaceholder("Replace with").setValue(rule.replace);
+				text.inputEl.setAttribute("aria-label", "Replace with");
+				this.commitOnLeave(text.inputEl, () => text.getValue(), (value) => {
+					if (value === rule.replace) return;
+					rule.replace = value;
+					void save();
+				});
+			});
+
+			setting.addDropdown((dropdown) => {
+				dropdown.addOption("", "All calendars");
+				for (const entry of calendars) dropdown.addOption(entry.key, entry.name);
+				// A calendar that has gone still shows, so the rule is not silently reset.
+				if (rule.calendar !== "" && !calendars.some((entry) => entry.key === rule.calendar)) {
+					dropdown.addOption(rule.calendar, rule.calendar);
+				}
+				dropdown.setValue(rule.calendar);
+				dropdown.selectEl.setAttribute("aria-label", "Calendar");
+				dropdown.onChange(async (value) => {
+					if (value === rule.calendar) return;
+					rule.calendar = value;
+					await this.plugin.saveSettings();
+					this.afterTitleRules(false);
+				});
+			});
+
+			setting.addExtraButton((button) =>
+				button
+					.setIcon("arrow-up")
+					.setTooltip("Move up")
+					.setDisabled(index === 0)
+					.onClick(async () => {
+						this.moveTitleRule(index, -1);
+						await this.plugin.saveSettings();
+						this.afterTitleRules(true);
+					}),
+			);
+			setting.addExtraButton((button) =>
+				button
+					.setIcon("arrow-down")
+					.setTooltip("Move down")
+					.setDisabled(index >= count - 1)
+					.onClick(async () => {
+						this.moveTitleRule(index, 1);
+						await this.plugin.saveSettings();
+						this.afterTitleRules(true);
+					}),
+			);
+			setting.addExtraButton((button) =>
+				button
+					.setIcon("x")
+					.setTooltip("Remove this rule")
+					.onClick(async () => {
+						this.plugin.settings.titleRules = this.plugin.settings.titleRules.filter(
+							(_rule, at) => at !== index,
+						);
+						await this.plugin.saveSettings();
+						this.afterTitleRules(true);
+					}),
+			);
+		});
 	}
 
 	/** A source as its row shows it: a folder/file icon, the path, and "(missing)". */

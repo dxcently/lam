@@ -15,6 +15,16 @@ export interface CalendarSettings {
 
 export type CalendarSource = "vault" | "caldav" | "own";
 
+/** One find-and-replace applied to event titles for display only. */
+export interface TitleRule {
+	/** Plain text, replaced everywhere it appears, or a `/pattern/flags` regex. */
+	match: string;
+	/** What it becomes; `$1` and `$&` mean something inside a pattern rule. */
+	replace: string;
+	/** A key of `calendars` this rule is limited to; "" means every calendar. */
+	calendar: string;
+}
+
 export interface CalDavServer {
 	/** Stable id, also the middle segment of its calendars' keys. */
 	id: string;
@@ -78,12 +88,17 @@ export interface LamData {
 	excludedFolders: string[];
 	/** One-time data migrations already applied, by name (`migrations.ts`). */
 	migrations: string[];
+	/** Find-and-replace rules applied to event titles for display only. */
+	titleRules: TitleRule[];
 }
 
 /** One expanded event occurrence, already placed on the local calendar. */
 export interface CalendarEvent {
 	uid: string;
+	/** What the views draw: the calendar's title with the title rules applied. */
 	title: string;
+	/** The title as the calendar wrote it — what a note, a write or a publish uses. */
+	rawTitle?: string;
 	allDay: boolean;
 	/** All-day: `YYYY-MM-DD` (inclusive). Timed: local `YYYY-MM-DDTHH:mm`. */
 	start: string;
@@ -143,13 +158,18 @@ export type Priority = "highest" | "high" | "medium" | "low" | "lowest";
  *  Dataview inline fields (`[due:: 2026-12-16]`) its `taskFormat` setting names. */
 export type TaskFormat = "emoji" | "dataview";
 
+/** What a task's time of day was written as: `start 9:30`, `end 15:00`, `due 23:59`. */
+export type TaskTimeKind = "start" | "end" | "due";
+
 /** A task's time of day: the Tasks format has no field for one, so it is read
- *  from the start of the text (`14:00` or `9:30-10:15`). */
+ *  from the start of the text (`14:00`, `9:30-10:15`, `due 23:59`). */
 export interface TaskTime {
 	/** `HH:MM`, 24-hour. */
 	start: string;
 	/** `HH:MM`, when the text gave a range and its end is after its start. */
 	end?: string;
+	/** The keyword the text put before a single time, or absent when it put none. */
+	kind?: TaskTimeKind;
 }
 
 /** A task as it appears on one calendar day. */

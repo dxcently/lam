@@ -360,6 +360,45 @@ describe("leadingTaskTime", () => {
 	it("takes the whole text as the title when there is only a time", () => {
 		expect(leadingTaskTime("14:00")).toEqual({ time: { start: "14:00" }, text: "" });
 	});
+
+	it("reads a keyword before a single time, in either case", () => {
+		expect(leadingTaskTime("start 9:30 Call")).toEqual({ time: { start: "09:30", kind: "start" }, text: "Call" });
+		expect(leadingTaskTime("end 15:00 Call")).toEqual({ time: { start: "15:00", kind: "end" }, text: "Call" });
+		expect(leadingTaskTime("due 23:59 Submit")).toEqual({ time: { start: "23:59", kind: "due" }, text: "Submit" });
+		expect(leadingTaskTime("DUE 23:59 Submit")).toEqual({ time: { start: "23:59", kind: "due" }, text: "Submit" });
+		expect(leadingTaskTime("Start 9:05 Walk")).toEqual({ time: { start: "09:05", kind: "start" }, text: "Walk" });
+	});
+
+	it("ignores a keyword before a range, which is still just a range", () => {
+		expect(leadingTaskTime("start 9:00–10:00 Standup")).toEqual({
+			time: { start: "09:00", end: "10:00" },
+			text: "Standup",
+		});
+	});
+
+	it("leaves a keyword without a time as part of the title", () => {
+		expect(leadingTaskTime("due today Submit")).toBeNull();
+		expect(leadingTaskTime("due 25:00 Submit")).toBeNull();
+		expect(leadingTaskTime("due 14:75 Submit")).toBeNull();
+		expect(leadingTaskTime("start9:30 No space")).toBeNull();
+	});
+
+	it("ignores a keyword anywhere but the start", () => {
+		expect(leadingTaskTime("Call due 14:00")).toBeNull();
+	});
+
+	it("still reads the emoji and dataview fields after a keyword and time", () => {
+		const emoji = makeTask("todo.md", 0, "- [ ] due 23:59 Submit 📅 2026-12-14 🔺");
+		expect(emoji?.text).toBe("Submit");
+		expect(emoji?.time).toEqual({ start: "23:59", kind: "due" });
+		expect(emoji?.due).toBe("2026-12-14");
+		expect(emoji?.priority).toBe("highest");
+		const dataview = makeTask("todo.md", 0, "- [ ] end 15:00 Call [due:: 2026-12-14]");
+		expect(dataview?.text).toBe("Call");
+		expect(dataview?.time).toEqual({ start: "15:00", kind: "end" });
+		expect(dataview?.due).toBe("2026-12-14");
+		expect(dataview?.format).toBe("dataview");
+	});
 });
 
 describe("a timed task's line", () => {

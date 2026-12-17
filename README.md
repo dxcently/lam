@@ -155,6 +155,29 @@ Opening an `.ics` file (file explorer, quick switcher, a link) opens the panel
 filtered to that one calendar, with a chip in the header to clear the filter.
 Nothing is written: the saved show/hide flags stay as they are.
 
+## Title rules
+
+Some calendars write titles that say more than you want to read: Canvas puts the
+course and assignment ids on the end of every one — `Quiz 6 [ISM4220 100 19691]`.
+
+*Settings → Lam → Title rules* rewrites how an event title is **shown** — in every
+list, grid, chip and popup, and in `lam` blocks. Nothing in your calendars changes:
+the files, the server and anything published keep the title they had. A rule is a
+**Match** and a **Replace with**, plus the calendar it applies to — *All calendars*
+or one — and rules run **top to bottom**:
+
+| Match | Replace with |
+| --- | --- |
+| `/\\s*\\[[A-Z]{3}\\d{4}[^\\]]*\\]$/` | (nothing) |
+
+Plain text replaces every exact occurrence of itself, literally. A **Match** of the
+form `/pattern/flags` is a JavaScript regular expression — `i`, `m`, `s` and `u`
+work, and `$1` in **Replace with** inserts a captured group, `$&` the whole match.
+A pattern that does not compile, is over 200 characters long, or matches an empty
+string is skipped and says why under its row; a title a rule would leave empty
+keeps the original. The popup's **Show more** lists the calendar's own **Original
+title** whenever a rule changed it, and search finds an event by either title.
+
 ## Tasks
 
 Lam reads tasks in [Obsidian Tasks](https://publish.obsidian.md/tasks/) format
@@ -220,6 +243,18 @@ The Tasks format has no time of day, so a task's time is read from the START of
 its text: `14:00 Call the bank`, or a range `9:30-10:15 Standup` (24-hour,
 `-`/`–`/`—`/`to`). The time leaves the title, and the task becomes timed: a time
 column in the list, a block in the Week/Day grid, a timed VEVENT when published.
+
+An optional keyword before a SINGLE time says what it means, in either case:
+
+- `start 9:30 Call` — the time it begins, exactly as a bare `9:30`.
+- `end 15:00 Call` — the time it must be finished by.
+- `due 23:59 Submit` — the time it is due.
+
+The keyword leaves the title with the time, shows muted before it in the row and
+after the date in the popup (`Mon 14 Dec, due 23:59`), and all three are timed
+items on the task's day like a bare time. Before a range a keyword is ignored
+(`start 9:00–10:00` is just a range), and without a valid time after it the
+keyword is plain title text.
 
 *Lists* holds the few knobs: how far **Upcoming** looks ahead, whether overdue
 tasks are pulled onto today, how many days the warning window covers, and
@@ -293,7 +328,9 @@ names a day.
 **Sources** — the calendar sources, the calendars they yield (one row each under a
 *Colour* · *Show* · *Due* header: the calendar's name, then its colour, its *Show*
 switch and its *Due* switch; the header's **?** explains Show and Due), the Tasks
-colour. **Lam calendar** — the own calendar's file and the publish target.
+colour. **Title rules** — find-and-replace for how event titles are shown: a Match,
+a Replace with, the calendar it applies to, moved up or down or removed.
+**Lam calendar** — the own calendar's file and the publish target.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many

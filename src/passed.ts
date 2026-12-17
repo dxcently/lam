@@ -107,7 +107,9 @@ function whenText(event: CalendarEvent): string {
 	if (startTime === "") return allDayText(event);
 	const startDay = event.start.slice(0, 10);
 	const date = compactDayLabel(startDay);
-	if (isPointInTime(event)) return `${date}, ${startTime}`;
+	// A task's time keeps the keyword its line was written with: `start 9:30`.
+	const keyword = event.task?.task.time?.kind ?? "";
+	if (isPointInTime(event)) return `${date}, ${keyword === "" ? startTime : `${keyword} ${startTime}`}`;
 	const endTime = formatTime(event.end);
 	const endDay = event.end.slice(0, 10);
 	if (endDay === startDay || endTime === "") {

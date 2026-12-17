@@ -461,7 +461,7 @@ export class LamPanelView extends LamViewBase {
 				const events =
 					fromHost.length > 0 || !this.session || filter.key !== this.session.path
 						? fromHost
-						: sessionEvents(this.session, range.from, range.to);
+						: sessionEvents(this.session, range.from, range.to, this.host.settings.titleRules);
 				index = new EventIndex(events);
 				this.filterCache = { base, key: filter.key, index };
 			}

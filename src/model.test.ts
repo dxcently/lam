@@ -10,6 +10,7 @@ import {
 	MIN_BLOCK_MINUTES,
 	POINT_BLOCK_MINUTES,
 	taskEvent,
+	taskTimeText,
 	timedItems,
 	upcomingDays,
 	UPCOMING_RANGE_DEFAULT,
@@ -326,6 +327,33 @@ describe("timed tasks", () => {
 		expect(isPointInTime(event)).toBe(true);
 		const placed = layoutDay([event], day);
 		expect(placed[0].end - placed[0].start).toBe(POINT_BLOCK_MINUTES);
+	});
+
+	it("writes each keyword only where the text put one", () => {
+		const rowText = (line: string): string => {
+			const items = timedItems(slice("2026-01-05", [line]));
+			const instance = (items[0] as { task: TaskInstance }).task;
+			return taskTimeText(instance.task.time!);
+		};
+		expect(rowText("- [ ] start 9:30 Call 📅 2026-01-05")).toBe("start 09:30");
+		expect(rowText("- [ ] end 15:00 Call 📅 2026-01-05")).toBe("end 15:00");
+		expect(rowText("- [ ] due 23:59 Submit 📅 2026-01-05")).toBe("due 23:59");
+		expect(rowText("- [ ] 9:30 Call 📅 2026-01-05")).toBe("09:30");
+		expect(rowText("- [ ] 14:00-15:00 Call 📅 2026-01-05")).toBe("14:00–15:00");
+	});
+
+	it("places end and due at their time, like a no-end event", () => {
+		const day = "2026-01-05";
+		const items = timedItems(
+			slice(day, ["- [ ] end 10:00 Later 📅 2026-01-05", "- [ ] 8:00 Earlier 📅 2026-01-05"]),
+		);
+		expect(items.map((item) => (item.kind === "event" ? item.event.title : item.task.task.text))).toEqual([
+			"Earlier",
+			"Later",
+		]);
+		const block = taskEvent((items[1] as { task: TaskInstance }).task)!;
+		expect(isPointInTime(block)).toBe(true);
+		expect(layoutDay([block], day)[0].start).toBe(10 * 60);
 	});
 });
 

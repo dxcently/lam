@@ -188,6 +188,17 @@ describe("taskPublishSet", () => {
 		expect(property(event.body, "DTEND")).toBeUndefined();
 	});
 
+	it("publishes a keyworded time as that same no-end VEVENT", () => {
+		for (const line of ["due 23:59 Submit 📅 2026-12-14", "end 15:00 Call 📅 2026-12-14", "start 9:30 Walk 📅 2026-12-14"]) {
+			const [event] = publish([`- [ ] ${line}`]);
+			expect(property(event.body, "DTSTART")).toBe(
+				line.startsWith("due") ? "20261214T235900Z" : line.startsWith("end") ? "20261214T150000Z" : "20261214T093000Z",
+			);
+			expect(property(event.body, "DTEND")).toBeUndefined();
+			expect(property(event.body, "SUMMARY")).toBe(line.split(" ").slice(2).join(" ").replace(" 📅 2026-12-14", ""));
+		}
+	});
+
 	it("keeps an untimed task all-day", () => {
 		const [event] = publish(["- [ ] Call the bank 📅 2026-12-14"]);
 		expect(property(event.body, "DTSTART;VALUE=DATE")).toBe("20261214");

@@ -84,7 +84,10 @@ export function matchesEvent(query: SearchQuery, event: CalendarEvent, state = P
 	const { tags, text } = splitTerms(query.terms);
 	if (!matchesTags(tags, eventTags(event))) return false;
 	const haystack = [
+		// Both titles: what the view shows, and what the calendar says — a search
+		// written before a rule existed still finds its event.
 		event.title,
+		event.rawTitle ?? "",
 		event.location,
 		event.description,
 		event.calendarName,

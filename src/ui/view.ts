@@ -40,7 +40,7 @@ import {
 	markerColor,
 	markerStyleClass,
 } from "../marks";
-import { EventIndex, daySlice, eventTimeRange, timedItems, type DaySlice } from "../model";
+import { EventIndex, daySlice, eventTimeRange, taskTimeText, timedItems, type DaySlice } from "../model";
 import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
 import { accountLabel, caldavKeyParts, serverSectionTitle, tasksColor, tasksShown } from "../sources";
@@ -56,7 +56,6 @@ import type {
 	TaskInstance,
 	TaskStatus,
 	TaskStatusType,
-	TaskTime,
 	VaultTask,
 } from "../types";
 
@@ -547,12 +546,8 @@ function doneLabel(done: boolean): string {
 	return done ? "Mark not done" : "Mark done";
 }
 
-/** A timed task's time text: `14:00–15:00`, or just `14:00` when it has no end. */
-function taskTimeText(time: TaskTime): string {
-	return time.end ? `${time.start}–${time.end}` : time.start;
-}
-
-function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
+/** The time cell: an optional muted `start`/`end`/`due`, then the time itself. */
+function rowTime(lead: HTMLElement, text: string, target?: DoneTarget, keyword = ""): void {
 	const time = target
 		? clickable(lead, "span", "lam-row-time lam-row-toggle", (evt) => {
 				// The row's own click opens the details modal; this one marks the day.
@@ -560,6 +555,7 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget): void {
 				target.toggle();
 			})
 		: el(lead, "span", "lam-row-time");
+	if (keyword !== "") el(time, "span", "lam-row-time-keyword", keyword);
 	el(time, "span", "lam-row-time-text", text);
 	if (target) {
 		time.setAttribute("aria-label", doneLabel(target.done));
@@ -744,7 +740,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const time = task.time;
 	const lead = time ? el(row, "span", LEAD_CLASS) : el(row, "span", RUN_CLASS);
 	const marker = el(lead, "span", `${MARKER_CLASS} task-list-item`);
-	if (time) rowTime(lead, taskTimeText(time));
+	if (time) rowTime(lead, taskTimeText(time), undefined, time.kind ?? "");
 
 	const look = checkboxLook(type);
 	const box = taskCheckbox(marker, task.statusSymbol, type);
@@ -1152,6 +1148,10 @@ class EventModal extends Modal {
 		if (this.event.location) facts.push(["Where", this.event.location]);
 		facts.push(["Calendar", this.event.calendarName]);
 		for (const [label, value] of facts) this.renderRow(rows, label, value);
+		// A title a rule rewrote keeps the calendar's own spelling under "Show more".
+		if (this.event.rawTitle !== undefined && this.event.rawTitle !== this.event.title) {
+			this.renderRow(rows, "Original title", this.event.rawTitle, true);
+		}
 
 		if (this.event.description.trim() !== "") {
 			// One grid row for the description and its link: the gap between them is
