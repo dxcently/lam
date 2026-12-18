@@ -21,7 +21,7 @@ import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
 import { SMALL_MARK_SLOTS } from "../marks";
-import { EventIndex, daySlice, eventTimeRange, layoutDay, taskEvent, type PlacedSegment } from "../model";
+import { EventIndex, daySlice, eventTimeRange, gridTasks, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
 import { OWN_CALENDAR_NAME, ownFilePath } from "../own";
 import { filterEvents, filterTasks } from "../search";
@@ -473,6 +473,12 @@ export class LamPanelView extends LamViewBase {
 		return filterTasks(this.host.getTaskIndex(), this.search.query, todayYmd());
 	}
 
+	/** The same index for the grids: a late task is drawn on its own date, never
+	 *  carried onto today — that copy belongs to the lists. */
+	private gridIndex(): Map<string, TaskInstance[]> {
+		return gridTasks(this.taskIndex());
+	}
+
 	/** True when `event` belongs to the calendar a temporary filter names. */
 	private inFilter(event: CalendarEvent, key: string): boolean {
 		return key === OWN_KEY ? event.source === "own" : event.calendarPath === key;
@@ -483,7 +489,7 @@ export class LamPanelView extends LamViewBase {
 	private renderMonth(body: HTMLElement): void {
 		const month = monthKey(this.focus);
 		const events = this.eventIndex();
-		const tasks = this.taskIndex();
+		const tasks = this.gridIndex();
 		const weekStart = this.host.settings.weekStart;
 		const weekColumn = this.host.settings.showWeekNumbers;
 
@@ -595,7 +601,7 @@ export class LamPanelView extends LamViewBase {
 
 	private renderYear(body: HTMLElement): void {
 		const events = this.eventIndex();
-		const tasks = this.taskIndex();
+		const tasks = this.gridIndex();
 		const year = this.focus.slice(0, 4);
 
 		const scroll = el(body, "div", "lam-scroll lam-year-scroll");
@@ -656,7 +662,7 @@ export class LamPanelView extends LamViewBase {
 
 	private renderTimeGrid(body: HTMLElement, days: string[]): void {
 		const events = this.eventIndex();
-		const tasks = this.taskIndex();
+		const tasks = this.gridIndex();
 		const hourHeight = this.hourHeight();
 		this.applyHourHeight(hourHeight);
 
@@ -938,7 +944,7 @@ export class LamPanelView extends LamViewBase {
 
 	private renderCompactGrid(body: HTMLElement, days: string[]): void {
 		const events = this.eventIndex();
-		const tasks = this.taskIndex();
+		const tasks = this.gridIndex();
 		const single = days.length === 1;
 		const hourHeight = this.hourHeight();
 		this.applyHourHeight(hourHeight);

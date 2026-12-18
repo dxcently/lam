@@ -5,6 +5,7 @@ import {
 	buildTaskIndex,
 	daySlice,
 	eventTimeRange,
+	gridTasks,
 	isPointInTime,
 	layoutDay,
 	MIN_BLOCK_MINUTES,
@@ -148,6 +149,38 @@ describe("buildTaskIndex", () => {
 	it("does not pull overdue tasks when the setting is off", () => {
 		const index = buildTaskIndex(tasks("- [ ] overdue 📅 2026-01-02"), { ...BASE, overdueOnToday: false });
 		expect(bucket(index, "2026-01-10")).toEqual([]);
+	});
+
+	it("marks the copy pulled onto today as carried (0.6.42)", () => {
+		const index = buildTaskIndex(tasks("- [ ] overdue 📅 2026-01-02"), BASE);
+		expect(bucket(index, "2026-01-02").map((item) => item.carried === true)).toEqual([false]);
+		expect(bucket(index, "2026-01-10").map((item) => item.carried === true)).toEqual([true]);
+	});
+
+	it("leaves the carried copy out of the grids and keeps it in the lists (0.6.42)", () => {
+		const line = "- [ ] overdue 📅 2026-01-09";
+		const index = buildTaskIndex(tasks(line), BASE);
+		// The list surface draws it twice: on its own day and under today.
+		expect(bucket(index, "2026-01-09")).toHaveLength(1);
+		expect(bucket(index, "2026-01-10")).toHaveLength(1);
+		// A grid draws it on its own day only — today's cell stays empty.
+		const grid = gridTasks(index);
+		expect(bucket(grid, "2026-01-09")).toHaveLength(1);
+		expect(bucket(grid, "2026-01-10")).toEqual([]);
+	});
+
+	it("carries nothing with the setting off, and nothing from a done task (0.6.42)", () => {
+		const off = buildTaskIndex(tasks("- [ ] overdue 📅 2026-01-09"), {
+			...BASE,
+			overdueOnToday: false,
+		});
+		expect(bucket(gridTasks(off), "2026-01-10")).toEqual([]);
+		const done = buildTaskIndex(tasks("- [x] done 📅 2026-01-09"), {
+			...BASE,
+			showDone: true,
+		});
+		expect(bucket(done, "2026-01-10")).toEqual([]);
+		expect(bucket(gridTasks(done), "2026-01-09")).toHaveLength(1);
 	});
 
 	it("projects a long-running recurrence into the horizon, not just its early days", () => {
