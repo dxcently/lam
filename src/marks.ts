@@ -84,6 +84,48 @@ export function markerColor(color: string | null | undefined): string {
 	}
 }
 
+/** What a cell's marks come to once the room it really has is measured. */
+export interface FittedMarks {
+	/** How many of the widths to draw, from the front; the rest did not fit. */
+	count: number;
+	/** True when a trailing `+` stands in for what was left out. */
+	more: boolean;
+}
+
+/** The rows `widths` wrap into inside `rowWidth`, a `gap` between neighbours. */
+export function markRows(widths: readonly number[], rowWidth: number, gap: number): number {
+	const space = Math.max(0, gap);
+	let rows = 0;
+	let used = 0;
+	for (const width of widths) {
+		if (used > 0 && used + space + width <= rowWidth) {
+			used += space + width;
+			continue;
+		}
+		rows += 1;
+		used = width;
+	}
+	return rows;
+}
+
+/** How many of `widths` — dots and emoji, each its own width — fit in `rows` rows
+ *  of `rowWidth`, keeping one slot for a trailing `+` when any had to be dropped:
+ *  every one of them when they all fit, and then no `+`. */
+export function fitMarks(
+	widths: readonly number[],
+	rowWidth: number,
+	rows: number,
+	gap: number,
+	moreWidth: number,
+): FittedMarks {
+	const allowed = Math.max(1, Math.trunc(rows) || 1);
+	if (markRows(widths, rowWidth, gap) <= allowed) return { count: widths.length, more: false };
+	for (let count = widths.length - 1; count > 0; count--) {
+		if (markRows([...widths.slice(0, count), moreWidth], rowWidth, gap) <= allowed) return { count, more: true };
+	}
+	return { count: 0, more: true };
+}
+
 export function dayMarkPlan(eventCount: number, taskCount: number, cap: number = MARK_SLOTS): DayMarkPlan {
 	const events = Math.max(0, Math.trunc(eventCount));
 	const tasks = Math.max(0, Math.trunc(taskCount));

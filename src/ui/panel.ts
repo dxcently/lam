@@ -35,6 +35,7 @@ import {
 	LamViewBase,
 	VIEW_TYPE_LAM_PANEL,
 	attachSwipe,
+	cellMarkRows,
 	clickable,
 	el,
 	formatRange,
@@ -321,11 +322,18 @@ export class LamPanelView extends LamViewBase {
 		}
 		body.empty();
 		this.renderBody(body);
+		this.scheduleFit();
 	}
 
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
 		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
+	}
+
+	/** A month cell's marks use every row of free height below the day number,
+	 *  which a big cell may give three or four of. */
+	protected marksRows(cell: HTMLElement, rowHeight: number, rowGap: number): number {
+		return cellMarkRows(cell, rowHeight, rowGap);
 	}
 
 	private renderHeader(root: HTMLElement): void {
@@ -576,6 +584,9 @@ export class LamPanelView extends LamViewBase {
 			cell.toggleClass("is-selected", cell.dataset.day === this.focus);
 		}
 		this.fillDetail();
+		// The agenda below took its share of the height, so the cells' own may have
+		// changed: their marks are fitted again on the next frame.
+		this.scheduleFit();
 	}
 
 	/** The focus day's agenda, under the month grid. */
