@@ -14,7 +14,9 @@ import {
 	SMALL_MARK_SLOTS,
 	clampMarkersPerDay,
 	dayMarkPlan,
+	fitMarks,
 	markRowWidth,
+	markRows,
 	markerColor,
 	markerStyleClass,
 	readMarkerStyle,
@@ -221,5 +223,52 @@ describe("markerColor", () => {
 		expect(markerColor("transparent")).toBe("");
 		expect(markerColor("undefined")).toBe("");
 		expect(markerColor("null")).toBe("");
+	});
+});
+
+describe("markRows", () => {
+	it("wraps by width, not by count", () => {
+		const gap = MARK_GAP;
+		expect(markRows([], 40, gap)).toBe(0);
+		expect(markRows(new Array(6).fill(MARK_SIZE), 40, gap)).toBe(1);
+		// Six 13px emoji are two per row in a 33px-wide cell.
+		expect(markRows(new Array(6).fill(13), 33, gap)).toBe(3);
+	});
+});
+
+describe("fitMarks", () => {
+	const gap = MARK_GAP;
+	const dot = MARK_SIZE;
+	const emoji = 13;
+
+	it("draws every dot and no + when a day's dots fit", () => {
+		expect(fitMarks(new Array(6).fill(dot), 40, 2, gap, dot)).toEqual({ count: 6, more: false });
+		expect(fitMarks([], 40, 2, gap, dot)).toEqual({ count: 0, more: false });
+	});
+
+	it("mixes dots and emoji by their own widths", () => {
+		// 40px holds 5 + 5 + 5 + 5 + 5 + 5 dots, but only two emoji a row.
+		expect(fitMarks([dot, emoji, dot, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: false });
+		expect(fitMarks([emoji, emoji, dot, dot, dot], 40, 2, gap, dot)).toEqual({ count: 5, more: false });
+	});
+
+	it("drops emoji from the end until the + itself fits in two rows", () => {
+		const sixEmoji = new Array(6).fill(emoji);
+		// Two per row: six is three rows, so four stay and the + ends the second.
+		expect(fitMarks(sixEmoji, 40, 2, gap, dot)).toEqual({ count: 4, more: true });
+		expect(fitMarks([emoji, emoji, emoji], 20, 2, gap, dot)).toEqual({ count: 2, more: true });
+	});
+
+	it("uses the three rows a panel cell has room for", () => {
+		// 60px holds three 16px emoji a row, so eight still fit in three rows.
+		const panel = 16;
+		expect(fitMarks(new Array(8).fill(panel), 60, 3, gap, dot)).toEqual({ count: 8, more: false });
+				// Nine emoji fill the three rows and leave room for the + after them.
+		expect(fitMarks(new Array(10).fill(panel), 60, 3, gap, dot)).toEqual({ count: 9, more: true });
+	});
+
+	it("adds no + when the items exactly fill the rows", () => {
+		expect(fitMarks([emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: false });
+		expect(fitMarks([emoji, emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: true });
 	});
 });

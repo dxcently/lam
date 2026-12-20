@@ -152,6 +152,7 @@ export class LamSidebarView extends LamViewBase {
 		}
 		body.empty();
 		this.renderBody(body);
+		this.scheduleFit();
 	}
 
 	/* ---------------- header ---------------- */

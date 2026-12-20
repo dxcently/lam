@@ -193,7 +193,12 @@ title** whenever a rule changed it, and search finds an event by either title.
 Any event — even one in a calendar Lam may not write — and any task can wear one
 emoji instead of its marker. In the sidebar's month and in the panel's **Month**
 the emoji is drawn where the day's dot or ring would be, in the same slot order
-and under the same **Markers per day** cap; **Year** keeps its plain marks.
+and under the same **Markers per day** cap; its box is exactly as wide as its
+font, so a row's width is predictable. A cell draws as many rows of them as it
+really has room for — two in the sidebar's month, and in the panel's **Month**
+whatever fits under the day number — and drops the last ones for a `+` that is
+always drawn whole, so nothing spills into the week below. **Year** keeps its
+plain marks.
 Everywhere else — lists, chips, week and day blocks, the popup's title line — it
 sits before the title, a small gap away. It is never part of the title, so search,
 title rules and sorting still see the text alone.

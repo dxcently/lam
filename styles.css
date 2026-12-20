@@ -2650,21 +2650,30 @@ body:not(.is-phone) .lam-modal-buttons {
 }
 
 /* A month cell's slot: the emoji sits where the dot or the ring would, so the
-   slot order and the cap are unchanged. Sized to the row and never clipped. */
+   slot order and the cap are unchanged. One box per emoji, exactly as wide as its
+   font, so a row's width is predictable before it is measured; the glyph is never
+   clipped away by its own box. */
 .lam-icon-mark {
 	flex: 0 0 auto;
+	box-sizing: border-box;
+	width: 13px;
+	padding: 1px 0;
 	font-size: 13px;
 	line-height: 1;
+	text-align: center;
 }
 
-.lam-compact-grid .lam-icon-mark {
-	font-size: 11px;
+/* The panel's month cells are bigger than the sidebar's, so their emoji are. */
+.lam-month-grid.is-square .lam-icon-mark {
+	width: 16px;
+	font-size: 16px;
 }
 
-/* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it. */
+/* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it.
+   How many rows that is, is measured (see `fitGridMarks`) — never assumed. */
 .lam-dots:has(.lam-icon-mark) {
 	min-height: 13px;
-	max-height: 30px;
+	max-height: none;
 }
 
 .lam-icon-mark.is-done {

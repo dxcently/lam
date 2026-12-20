@@ -35,9 +35,12 @@ import { fitModal, stretchModalTitle } from "./modalFit";
 import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
+	MARK_GAP,
+	MARK_SIZE,
 	MARK_SLOTS,
 	MARKER_STYLE_CLASSES,
 	dayMarkPlan,
+	fitMarks,
 	markerColor,
 	markerStyleClass,
 } from "../marks";
@@ -1223,6 +1226,142 @@ export function renderDayMarks(
 	if (plan.more) el(dots, "span", "lam-mark-more", "+");
 }
 
+/** The rows the sidebar month's marks may use — the two the plan assumed. */
+const SIDEBAR_MARK_ROWS = 2;
+
+/** The class on a `+` a fit pass added itself, so a roomier pass can take it back:
+ *  the cap's own `+` is always owed, this one only while something is left out. */
+const FITTED_MORE_CLASS = "lam-mark-more-fitted";
+
+/** One mark a pass left out, with the width it had, so a bigger cell takes it back. */
+interface StashedMark {
+	node: HTMLElement;
+	width: number;
+}
+
+/** What each marks box put aside, by its container: a resize may hold more. */
+const stashedMarks = new WeakMap<HTMLElement, StashedMark[]>();
+
+/** A day cell's marks as measured: what a fit needs, and nothing it does not. */
+interface MarksBox {
+	container: HTMLElement;
+	/** The marks standing in the cell (`+` aside), in their slot order. */
+	marks: HTMLElement[];
+	widths: number[];
+	/** The marks an earlier pass left out, in slot order after what stands there. */
+	stash: StashedMark[];
+	/** The `+` the cap already left to draw, if it did. */
+	more: HTMLElement | null;
+	moreWidth: number;
+	rowWidth: number;
+	gap: number;
+	rowHeight: number;
+	rowGap: number;
+	/** The rows the cell has room for. */
+	rows: number;
+	/** The height the marks really need, unclipped by the box's own max-height. */
+	height: number;
+}
+
+/** A computed length in px, or `fallback` when it is not one (`normal`, `auto`). */
+function cssPx(value: string, fallback: number): number {
+	const px = Number.parseFloat(value);
+	return Number.isFinite(px) ? px : fallback;
+}
+
+/** Read one cell's marks without writing anything: every width, the gaps, and the
+ *  room the cell has — `rowsFor` answers that last part for the view. */
+function measureDayMarks(
+	cell: HTMLElement,
+	rowsFor: (cell: HTMLElement, rowHeight: number, rowGap: number) => number,
+): MarksBox | null {
+	let container: HTMLElement | null = null;
+	for (const child of Array.from(cell.children)) {
+		if (child.classList.contains("lam-dots")) container = child as HTMLElement;
+	}
+	if (!container) return null;
+	const children = Array.from(container.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
+	const more = children.find((node) => node.classList.contains("lam-mark-more")) ?? null;
+	const marks = children.filter((node) => node !== more);
+	if (marks.length === 0) return null;
+	// A dot, a ring, an emoji: each is its own width, so a row's fit is arithmetic.
+	const widths: number[] = [];
+	let rowHeight = MARK_SIZE;
+	for (const mark of marks) {
+		const rect = mark.getBoundingClientRect();
+		widths.push(rect.width);
+		if (rect.height > rowHeight) rowHeight = rect.height;
+	}
+	// What an earlier pass put aside keeps its slot, and the width it had.
+	const stash = stashedMarks.get(container) ?? [];
+	widths.push(...stash.map((item) => item.width));
+	const style = window.getComputedStyle(container);
+	const gap = cssPx(style.columnGap, MARK_GAP);
+	const rowGap = cssPx(style.rowGap, gap);
+	const rowWidth = container.clientWidth;
+	if (!(rowWidth > 0) || !(rowHeight > 0)) return null;
+	return {
+		container,
+		marks,
+		widths,
+		stash,
+		more,
+		moreWidth: more ? more.getBoundingClientRect().width : MARK_SIZE,
+		rowWidth,
+		gap,
+		rowHeight,
+		rowGap,
+		rows: Math.max(1, rowsFor(cell, rowHeight, rowGap)),
+		height: container.scrollHeight,
+	};
+}
+
+/** The rows a day cell has room for below its day number: the cell's own free
+ *  height, never fewer than two, so a crowded day is not one row and a `+`. */
+export function cellMarkRows(cell: HTMLElement, rowHeight: number, rowGap: number): number {
+	const rect = cell.getBoundingClientRect();
+	const style = window.getComputedStyle(cell);
+	const head = cell.firstElementChild;
+	const headBottom = head ? head.getBoundingClientRect().bottom : rect.top;
+	// The cell's own gap is what sits between the day number and the marks.
+	const free = rect.bottom - cssPx(style.paddingBottom, 0) - headBottom - cssPx(style.rowGap, 0);
+	return Math.max(2, Math.floor((free + rowGap) / (rowHeight + rowGap)));
+}
+
+/** Write one measured box: draw as many marks as its rows hold, drop the rest
+ *  from the end, and keep a `+` last — whole — when anything was left out. */
+function applyDayMarks(box: MarksBox): void {
+	const room = box.rows * box.rowHeight + Math.max(0, box.rows - 1) * box.rowGap;
+	// Say how tall the box may be either way: that is what keeps a taller cell's
+	// rows from reaching the next week.
+	box.container.style.maxHeight = `${room}px`;
+	if (box.height <= room + 0.5 && box.stash.length === 0) return;
+	const fit = fitMarks(box.widths, box.rowWidth, box.rows, box.gap, box.moreWidth);
+	const all: StashedMark[] = [
+		...box.marks.map((node, index) => ({ node, width: box.widths[index] })),
+		...box.stash,
+	];
+	const ours = box.more !== null && box.more.classList.contains(FITTED_MORE_CLASS);
+	let drawn = Math.min(fit.count, all.length);
+	// The cap's `+` is owed whatever happens, so it takes a slot of its own: with
+	// nothing dropped for it yet, one more mark goes and the `+` is drawn whole.
+	if (box.more !== null && !ours && !fit.more && drawn === all.length) drawn -= 1;
+	const keep = all.slice(0, Math.max(0, drawn));
+	const kept = new Set(keep.map((item) => item.node));
+	for (const item of all) if (!kept.has(item.node)) item.node.remove();
+	for (const item of keep) if (item.node.parentElement !== box.container) box.container.appendChild(item.node);
+	stashedMarks.set(box.container, all.slice(keep.length));
+	const hidden = keep.length < all.length || fit.more;
+	let more = box.more;
+	if (more && !hidden && ours) {
+		// A roomier cell holds the whole day now, so this pass's own `+` is over.
+		more.remove();
+		more = null;
+	}
+	if (hidden) more = more ?? el(box.container, "span", `lam-mark-more ${FITTED_MORE_CLASS}`, "+");
+	if (more && box.container.lastElementChild !== more) box.container.appendChild(more);
+}
+
 /* ------------------------------------------------------------------ */
 /* Event details (a Modal)                                             */
 /* ------------------------------------------------------------------ */
@@ -1661,11 +1800,34 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		this.renderView(root);
 		// What was just drawn is what the next minute compares against.
 		this.stateFingerprint = this.stateSignature();
-		// The today marker's word is a question about layout, and these boxes have
-		// none until the next frame.
+		this.scheduleFit();
+	}
+
+	/** Fit the month grids' marks and the today marker on the next frame: both are
+	 *  questions about layout, and these boxes have no size until then. */
+	protected scheduleFit(): void {
 		window.requestAnimationFrame(() => {
-			if (this.contentEl.isConnected) this.fitToday();
+			if (!this.contentEl.isConnected) return;
+			this.fitGridMarks();
+			this.fitToday();
 		});
+	}
+
+	/** The rows a day cell's marks may use: the sidebar month's two, or whatever
+	 *  room the cell has (see `LamPanelView`). */
+	protected marksRows(_cell: HTMLElement, _rowHeight: number, _rowGap: number): number {
+		return SIDEBAR_MARK_ROWS;
+	}
+
+	/** Fit each day cell's marks to the room it really has: every width is read
+	 *  before anything is written, and one pass per render or resize. */
+	private fitGridMarks(): void {
+		const boxes: MarksBox[] = [];
+		for (const cell of Array.from(this.contentEl.querySelectorAll<HTMLElement>(".lam-cell"))) {
+			const box = measureDayMarks(cell, (node, height, gap) => this.marksRows(node, height, gap));
+			if (box) boxes.push(box);
+		}
+		for (const box of boxes) applyDayMarks(box);
 	}
 
 	/** The days currently on screen, so the plugin can keep its cache covering them. */
@@ -1673,9 +1835,14 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 
 	private handleResize(): void {
 		const narrow = this.contentEl.clientWidth < NARROW_WIDTH;
-		if (narrow === this.narrow) return;
-		this.narrow = narrow;
-		this.redraw();
+		if (narrow !== this.narrow) {
+			this.narrow = narrow;
+			this.redraw();
+			return;
+		}
+		// The cells may still have changed size (a fold, a rotation, a dragged
+		// panel), so what their marks fit is asked again — once.
+		this.fitGridMarks();
 	}
 }
 
