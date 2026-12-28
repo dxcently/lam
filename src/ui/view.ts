@@ -41,6 +41,7 @@ import {
 	MARKER_STYLE_CLASSES,
 	dayMarkPlan,
 	fitMarks,
+	markRowsInHeight,
 	markerColor,
 	markerStyleClass,
 } from "../marks";
@@ -1259,6 +1260,8 @@ interface MarksBox {
 	rowGap: number;
 	/** The rows the cell has room for. */
 	rows: number;
+	/** The height those rows may take: the cell's own free height, at most. */
+	free: number;
 	/** The height the marks really need, unclipped by the box's own max-height. */
 	height: number;
 }
@@ -1269,11 +1272,18 @@ function cssPx(value: string, fallback: number): number {
 	return Number.isFinite(px) ? px : fallback;
 }
 
+/** What a day cell's marks may use: the whole rows that fit under the day number,
+ *  and the free height they may take — never more than the cell itself holds. */
+export interface MarksRoom {
+	rows: number;
+	free: number;
+}
+
 /** Read one cell's marks without writing anything: every width, the gaps, and the
  *  room the cell has — `rowsFor` answers that last part for the view. */
 function measureDayMarks(
 	cell: HTMLElement,
-	rowsFor: (cell: HTMLElement, rowHeight: number, rowGap: number) => number,
+	rowsFor: (cell: HTMLElement, rowHeight: number, rowGap: number) => MarksRoom,
 ): MarksBox | null {
 	let container: HTMLElement | null = null;
 	for (const child of Array.from(cell.children)) {
@@ -1300,6 +1310,7 @@ function measureDayMarks(
 	const rowGap = cssPx(style.rowGap, gap);
 	const rowWidth = container.clientWidth;
 	if (!(rowWidth > 0) || !(rowHeight > 0)) return null;
+	const room = rowsFor(cell, rowHeight, rowGap);
 	return {
 		container,
 		marks,
@@ -1311,29 +1322,36 @@ function measureDayMarks(
 		gap,
 		rowHeight,
 		rowGap,
-		rows: Math.max(1, rowsFor(cell, rowHeight, rowGap)),
+		rows: Math.max(1, room.rows),
+		free: room.free,
 		height: container.scrollHeight,
 	};
 }
 
-/** The rows a day cell has room for below its day number: the cell's own free
- *  height, never fewer than two, so a crowded day is not one row and a `+`. */
-export function cellMarkRows(cell: HTMLElement, rowHeight: number, rowGap: number): number {
+/** The rows a day cell's marks really hold below its day number — the whole ones in
+ *  the cell's content box, counted from the number's bottom margin to the padding. */
+export function cellMarkRoom(cell: HTMLElement, rowHeight: number, rowGap: number): MarksRoom {
 	const rect = cell.getBoundingClientRect();
 	const style = window.getComputedStyle(cell);
 	const head = cell.firstElementChild;
-	const headBottom = head ? head.getBoundingClientRect().bottom : rect.top;
-	// The cell's own gap is what sits between the day number and the marks.
-	const free = rect.bottom - cssPx(style.paddingBottom, 0) - headBottom - cssPx(style.rowGap, 0);
-	return Math.max(2, Math.floor((free + rowGap) / (rowHeight + rowGap)));
+	const headStyle = head ? window.getComputedStyle(head) : null;
+	const headBottom = head
+		? head.getBoundingClientRect().bottom + cssPx(headStyle?.marginBottom ?? "", 0)
+		: rect.top + cssPx(style.paddingTop, 0);
+	// The content box's floor, and the cell's own gap above the marks.
+	const floor = rect.bottom - cssPx(style.paddingBottom, 0) - cssPx(style.borderBottomWidth, 0);
+	const free = Math.max(0, floor - headBottom - cssPx(style.rowGap, 0));
+	return { rows: markRowsInHeight(free, rowHeight, rowGap), free };
 }
 
 /** Write one measured box: draw as many marks as its rows hold, drop the rest
  *  from the end, and keep a `+` last — whole — when anything was left out. */
 function applyDayMarks(box: MarksBox): void {
-	const room = box.rows * box.rowHeight + Math.max(0, box.rows - 1) * box.rowGap;
-	// Say how tall the box may be either way: that is what keeps a taller cell's
-	// rows from reaching the next week.
+	const rows = box.rows * box.rowHeight + Math.max(0, box.rows - 1) * box.rowGap;
+	// Never taller than the cell's own free height: a cell with less than one row's
+	// room clips its row inside itself, and the `+` stays whole.
+	const room = Math.max(0, Math.min(box.free, rows));
+	box.container.style.minHeight = box.free < box.rowHeight ? "0px" : "";
 	box.container.style.maxHeight = `${room}px`;
 	if (box.height <= room + 0.5 && box.stash.length === 0) return;
 	const fit = fitMarks(box.widths, box.rowWidth, box.rows, box.gap, box.moreWidth);
@@ -1815,8 +1833,8 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 
 	/** The rows a day cell's marks may use: the sidebar month's two, or whatever
 	 *  room the cell has (see `LamPanelView`). */
-	protected marksRows(_cell: HTMLElement, _rowHeight: number, _rowGap: number): number {
-		return SIDEBAR_MARK_ROWS;
+	protected marksRows(_cell: HTMLElement, _rowHeight: number, _rowGap: number): MarksRoom {
+		return { rows: SIDEBAR_MARK_ROWS, free: Number.POSITIVE_INFINITY };
 	}
 
 	/** Fit each day cell's marks to the room it really has: every width is read

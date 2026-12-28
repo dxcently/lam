@@ -108,6 +108,15 @@ export function markRows(widths: readonly number[], rowWidth: number, gap: numbe
 	return rows;
 }
 
+/** The rows a free height really holds: whole rows only, so a row cut in half by
+ *  the cell's edge is never counted, and never fewer than the one a cell has room for. */
+export function markRowsInHeight(free: number, rowHeight: number, rowGap: number): number {
+	const row = Math.max(1, Number.isFinite(rowHeight) ? rowHeight : 1);
+	const gap = Math.max(0, Number.isFinite(rowGap) ? rowGap : 0);
+	const rows = Math.floor((free + gap) / (row + gap));
+	return Number.isFinite(rows) ? Math.max(1, rows) : 1;
+}
+
 /** How many of `widths` — dots and emoji, each its own width — fit in `rows` rows
  *  of `rowWidth`, keeping one slot for a trailing `+` when any had to be dropped:
  *  every one of them when they all fit, and then no `+`. */

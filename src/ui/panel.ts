@@ -35,7 +35,7 @@ import {
 	LamViewBase,
 	VIEW_TYPE_LAM_PANEL,
 	attachSwipe,
-	cellMarkRows,
+	cellMarkRoom,
 	clickable,
 	el,
 	formatRange,
@@ -56,6 +56,7 @@ import {
 	watchLongPress,
 	watchTaskStatusMenu,
 	type LamHost,
+	type MarksRoom,
 } from "./view";
 import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
@@ -330,10 +331,10 @@ export class LamPanelView extends LamViewBase {
 		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
 	}
 
-	/** A month cell's marks use every row of free height below the day number,
-	 *  which a big cell may give three or four of. */
-	protected marksRows(cell: HTMLElement, rowHeight: number, rowGap: number): number {
-		return cellMarkRows(cell, rowHeight, rowGap);
+	/** A month cell's marks use every whole row of free height below its day
+	 *  number, which a big cell may give three or four of and a phone's cell one. */
+	protected marksRows(cell: HTMLElement, rowHeight: number, rowGap: number): MarksRoom {
+		return cellMarkRoom(cell, rowHeight, rowGap);
 	}
 
 	private renderHeader(root: HTMLElement): void {

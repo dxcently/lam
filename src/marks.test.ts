@@ -17,6 +17,7 @@ import {
 	fitMarks,
 	markRowWidth,
 	markRows,
+	markRowsInHeight,
 	markerColor,
 	markerStyleClass,
 	readMarkerStyle,
@@ -270,5 +271,34 @@ describe("fitMarks", () => {
 	it("adds no + when the items exactly fill the rows", () => {
 		expect(fitMarks([emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: false });
 		expect(fitMarks([emoji, emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: true });
+	});
+});
+
+describe("markRowsInHeight", () => {
+	// A month cell's emoji: a 15px row and a 2px gap between rows.
+	const row = 15;
+	const gap = MARK_GAP;
+
+	it("counts a row cut in half as no row at all", () => {
+		// 1.5 rows of room (23px) is the one whole row it holds, and no more.
+		expect(markRowsInHeight(row + (row + gap) / 2, row, gap)).toBe(1);
+		expect(markRowsInHeight(row + gap + row / 2, row, gap)).toBe(1);
+	});
+
+	it("counts a second row only once all of it fits", () => {
+		expect(markRowsInHeight(row * 2 + gap, row, gap)).toBe(2);
+		expect(markRowsInHeight(row * 2 + gap - 1, row, gap)).toBe(1);
+		expect(markRowsInHeight(row * 3 + gap * 2, row, gap)).toBe(3);
+	});
+
+	it("still offers the one row a cell too short for any has", () => {
+		expect(markRowsInHeight(row - 1, row, gap)).toBe(1);
+		expect(markRowsInHeight(0, row, gap)).toBe(1);
+		expect(markRowsInHeight(-20, row, gap)).toBe(1);
+	});
+
+	it("asks nothing of a gap when rows sit flush", () => {
+		expect(markRowsInHeight(30, 15, 0)).toBe(2);
+		expect(markRowsInHeight(29, 15, 0)).toBe(1);
 	});
 });

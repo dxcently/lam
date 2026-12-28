@@ -2663,10 +2663,11 @@ body:not(.is-phone) .lam-modal-buttons {
 	text-align: center;
 }
 
-/* The panel's month cells are bigger than the sidebar's, so their emoji are. */
+/* The panel's month cells are bigger than the sidebar's, so their emoji follow the
+   cell — a quarter of it, 11px at the least and 16px at the most — box and font alike. */
 .lam-month-grid.is-square .lam-icon-mark {
-	width: 16px;
-	font-size: 16px;
+	width: clamp(11px, 25cqw, 16px);
+	font-size: clamp(11px, 25cqw, 16px);
 }
 
 /* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it.
