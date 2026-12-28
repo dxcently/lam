@@ -118,11 +118,21 @@ Both views share one parsed index, so they always agree about a day.
 - **Panel** — Year (twelve mini-months), Month (a grid plus the selected day's
   list), Week, 3 days, Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom),
   and Agenda (a run of days, one row per item).
-- **3 days** is the narrow pane's own view: three columns from the focus date,
-  a tab between Week and Day on a phone or a split pane, and the whole week on a
-  wide one — which does not offer the tab and does not rewrite the mode you
-  saved. `‹` `›` and a sideways swipe on its hours step three days; Today puts
-  today first.
+- **Day, 3 days and Week are one grid at three zooms** in a narrow pane — a phone,
+  or a split pane. It holds between one and seven days across, and **Day**,
+  **3 days** and **Week** are its presets of 1, 3 and 7: the tab lit is the nearest
+  preset at or below what is on screen, so a pane zoomed to five days highlights
+  **3 days**. Drag the days sideways to carry them on across week boundaries and
+  they settle on a whole one — a flick moves on at least one — and `‹` `›` step the
+  days the pane holds. The hours stay pinned on the left and the weekday header
+  and all-day strip on top, moving sideways with their own columns; the range in
+  the header follows the days that settled. Two fingers decide by direction: mostly
+  upright changes the hour height, mostly sideways the width of a day, and either
+  settles on a whole value on release. A zoomed-out phone may see all 24 hours at
+  once. `Ctrl`/`⌘`-scroll zooms a mouse's grid, and a trackpad's sideways travel —
+  or shift+wheel — pans a narrow one. A wide pane keeps the plain week and day it
+  always had, and offers no **3 days** tab; a mode saved as **3 days** draws the
+  whole week there, without rewriting what the pane saved.
 
 Every list row — either view, the Agenda's High priority section, a search
 result, a `lam` block — wears a 3px colour edge down its left side in its
@@ -142,26 +152,27 @@ width side by side, longer first. Indenting stops at half the column. A
 column with more than three blocks on one start slot draws two and a `+N` that
 opens that day. A title starts at its block's top edge and wraps over the whole
 lines the block's height holds — never a half line, never a `…` — with the emoji
-inline before it; in Day and 3 days a tall enough block also writes its start,
-or the whole range, on a small muted line under the title. The weekday header and
+inline before it; in a narrow grid of three days or fewer a tall enough block also
+writes its start, or the whole range, on a small muted line under the title. The weekday header and
 the all-day strip above the hours pin together, so neither scrolls away, and
 opening a grid scrolls to the current hour — 08:00 when today is not on screen —
 with both of them taken out of the offset.
 
 A timed event lasting 24 hours or more counts as a whole-day one: it is shown in
 the all-day strip on every day it touches, never as a block in the hours. An
-ordinary overnight event stays a block, on both of its days. On a phone's Week
-the strip draws each item's own emoji where a month cell does, and puts the count
-of what it left out on its own line under the marks.
+ordinary overnight event stays a block, on both of its days. With four days or
+more across, a phone's strip draws each item's own emoji where a month cell does,
+and puts the count of what it left out on its own line under the marks; three days
+or fewer has the room for titled chips and their tick boxes.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
 date**, and the search icon opens a field that narrows what is on screen. A
 sideways swipe over either month grid does the same as the arrows — one month
-either way — and, on the panel, over the 3-day hours it steps those three days
-while over the Week and Day hours it scrolls the columns rather than opening a
-drawer: only the grid takes the gesture, so a swipe on the headings, the agenda
-or a list still opens Obsidian's side drawers as it always did.
+either way. Over a narrow pane's day grid a sideways drag pans its days, never a
+drawer; a wide pane's Week and Day hours pan their columns under their own
+gesture the same way. Only the grid takes the gesture, so a swipe on the headings,
+the agenda or a list still opens Obsidian's side drawers as it always did.
 
 A day heading names today with a coloured **· Today**: the whole word whenever
 the heading still fits on one line, and **· T** only when it would wrap (it goes

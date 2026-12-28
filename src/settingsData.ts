@@ -11,7 +11,8 @@ import { COLORS_SEPARATED, migrateTasksPublishOff, readMigrations } from "./migr
 import { newServerId, withTasksCalendar } from "./sources";
 import { readTitleRules } from "./titleRules";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
-import { clampHourHeight } from "./zoom";
+import { clampVisibleDays } from "./pan";
+import { clampHourHeight, HOUR_HEIGHT_FLOOR } from "./zoom";
 import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
 import type LamPlugin from "./main";
 
@@ -71,7 +72,9 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 		weekStart: readWeekStart(stored.weekStart, stored.weekStartsMonday),
 		markerStyle: readMarkerStyle(stored.markerStyle),
 		markersPerDay: clampMarkersPerDay(stored.markersPerDay),
-		hourHeight: clampHourHeight(stored.hourHeight),
+		// A phone may zoom a grid out below 24px an hour, and keeps that height.
+		hourHeight: clampHourHeight(stored.hourHeight, HOUR_HEIGHT_FLOOR),
+		narrowDays: clampVisibleDays(stored.narrowDays),
 		showWeekNumbers: stored.showWeekNumbers === true,
 		showDayNumbers: stored.showDayNumbers === true,
 		showEvents: stored.showEvents !== false,

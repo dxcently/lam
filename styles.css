@@ -1495,23 +1495,57 @@
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	/* Up-and-down is the box's own scroll; sideways is the days' pan, which the grid
+	   takes itself (`attachNarrowGrid`), so neither the browser's horizontal scroll
+	   nor a two-finger page zoom ever gets in its way. */
+	touch-action: pan-y;
 	/* Same rule as `.lam-scroll`: the pane clears the mobile toolbar, the scroll
 	   box only adds the inset under the last hour. */
 	padding-bottom: var(--size-4-4);
 }
 
+/* The days the grid draws, the days of them across the box, and which of them is at
+   the left edge: three numbers every row reads, written by the panel and moved by a
+   pan or a pinch. `--lam-cw-window` holds the visible span plus a buffer either side,
+   so a drag starting a day early still has days to show. */
 .lam-cw-inner {
-	--lam-cw-cols: repeat(7, minmax(0, 1fr));
+	--lam-cw-window: 15;
+	--lam-cw-visible: 7;
+	--lam-cw-shift: 4;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
 }
 
+/* One gutter of hour labels, then the days — the same shape in all three rows, so a
+   day's column is over its own weekday and its own all-day chips. */
 .lam-cw-head,
 .lam-cw-strip,
 .lam-cw-grid {
-	display: grid;
-	grid-template-columns: var(--lam-cw-gutter) var(--lam-cw-cols);
+	display: flex;
+	align-items: stretch;
+}
+
+/* What the days are drawn in and slid across: as wide as the box, never wider. */
+.lam-cw-track {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+}
+
+/* The whole window, one day to a column, as many days wide as the window holds, and
+   slid sideways so the visible span fills the box. */
+.lam-cw-run {
+	display: flex;
+	width: calc(100% * var(--lam-cw-window) / var(--lam-cw-visible));
+	transform: translateX(calc(-1 * var(--lam-cw-shift) * 100% / var(--lam-cw-window)));
+	will-change: transform;
+}
+
+.lam-cw-run > * {
+	flex: 0 0 calc(100% / var(--lam-cw-window));
+	min-width: 0;
 }
 
 /* Same rule as the wide grid: room above 00:00 for the first label, which is
@@ -1543,6 +1577,8 @@
 
 .lam-cw-corner,
 .lam-cw-strip-corner {
+	flex: 0 0 var(--lam-cw-gutter);
+	width: var(--lam-cw-gutter);
 	border-right: 1px solid var(--background-modifier-border);
 }
 
@@ -1623,6 +1659,7 @@
 /* The hours: labels in the fixed gutter (one width for all three rows, so the
    hour lines start at the same x in each), one column per day. */
 .lam-cw-hours {
+	flex: 0 0 var(--lam-cw-gutter);
 	width: var(--lam-cw-gutter);
 	border-right: 1px solid var(--background-modifier-border);
 }

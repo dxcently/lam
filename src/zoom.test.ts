@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	HOUR_HEIGHT_DEFAULT,
+	HOUR_HEIGHT_FLOOR,
 	HOUR_HEIGHT_MAX,
 	HOUR_HEIGHT_MIN,
 	clampHourHeight,
+	minHourHeight,
 	zoomScrollTop,
 	zoomedHourHeight,
 } from "./zoom";
@@ -30,6 +32,47 @@ describe("clampHourHeight", () => {
 		expect(clampHourHeight(null)).toBe(HOUR_HEIGHT_DEFAULT);
 		expect(clampHourHeight("tall")).toBe(HOUR_HEIGHT_DEFAULT);
 		expect(clampHourHeight(Number.NaN)).toBe(HOUR_HEIGHT_DEFAULT);
+	});
+});
+
+describe("clampHourHeight with a pane's own floor", () => {
+	it("admits a height below 24 where the room allows one", () => {
+		expect(clampHourHeight(16, 12)).toBe(16);
+		expect(clampHourHeight(4, 12)).toBe(12);
+	});
+
+	it("never lifts the floor above the ordinary one", () => {
+		expect(clampHourHeight(400, 200)).toBe(HOUR_HEIGHT_MAX);
+		expect(clampHourHeight(4, 200)).toBe(HOUR_HEIGHT_MAX);
+	});
+});
+
+describe("minHourHeight", () => {
+	it("is the ordinary floor when all 24 hours fit above it", () => {
+		expect(minHourHeight(24 * HOUR_HEIGHT_MIN)).toBe(HOUR_HEIGHT_MIN);
+		expect(minHourHeight(2000)).toBe(HOUR_HEIGHT_MIN);
+	});
+
+	it("goes lower so that all 24 hours fit a phone's room", () => {
+		// A 528px box holds 24 hours of 22px.
+		expect(minHourHeight(528)).toBe(22);
+		expect(minHourHeight(528) * 24).toBeLessThanOrEqual(528);
+		expect(minHourHeight(360)).toBe(15);
+	});
+
+	it("stops at the floor a whole day of hours is still legible in", () => {
+		expect(minHourHeight(120)).toBe(HOUR_HEIGHT_FLOOR);
+		expect(minHourHeight(0)).toBe(HOUR_HEIGHT_MIN);
+		expect(minHourHeight(Number.NaN)).toBe(HOUR_HEIGHT_MIN);
+		expect(minHourHeight(-40)).toBe(HOUR_HEIGHT_MIN);
+	});
+
+	it("lets a zoom right out show the whole day", () => {
+		const room = 528;
+		let height = HOUR_HEIGHT_DEFAULT;
+		for (let i = 0; i < 40; i++) height = zoomedHourHeight(height, 0.7, minHourHeight(room));
+		expect(height).toBe(minHourHeight(room));
+		expect(height * 24).toBeLessThanOrEqual(room);
 	});
 });
 

@@ -40,6 +40,7 @@ function defaults(): LamData {
 		markerStyle: "dots",
 		markersPerDay: 6,
 		hourHeight: 44,
+		narrowDays: 7,
 		showWeekNumbers: false,
 		showDayNumbers: false,
 		showEvents: true,
