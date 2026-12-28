@@ -35,18 +35,19 @@ import { fitModal, stretchModalTitle } from "./modalFit";
 import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
+	MARK_COUNT_SIZE,
 	MARK_GAP,
 	MARK_SIZE,
 	MARK_SLOTS,
 	MARKER_STYLE_CLASSES,
 	dayMarkPlan,
-	fitMarks,
+	fitDayMarks,
 	hiddenMarkCount,
 	hiddenMarkLabel,
 	markRoom,
-	markRows,
 	markerColor,
 	markerStyleClass,
+	type CountFit,
 	type MarksRoom,
 } from "../marks";
 
@@ -1300,10 +1301,12 @@ interface MarksBox {
 	gap: number;
 	rowHeight: number;
 	rowGap: number;
-	/** The rows the cell has room for. */
-	rows: number;
-	/** The height those rows may take: the cell's own free height, at most. */
-	free: number;
+	/** The room the cell has for marks: its free height and the whole rows in it,
+	 *  before the corner count's own line is taken (`fitDayMarks`). */
+	room: MarksRoom;
+	/** The corner count this cell would wear: its size, the longest label it can
+	 *  wear, and the day's whole count. */
+	count: CountFit;
 }
 
 /** A computed length in px, or `fallback` when it is not one (`normal`, `auto`). */
@@ -1342,6 +1345,9 @@ function measureDayMarks(
 	const rowWidth = container.clientWidth;
 	if (!(rowWidth > 0) || !(rowHeight > 0)) return null;
 	const room = rowsFor(cell, rowHeight, rowGap);
+	// The count's own line is reserved off the day's whole count, the marks the cap
+	// cut included — those are hidden items the corner has to say.
+	const total = dayMarks.get(container)?.total ?? widths.length;
 	return {
 		container,
 		marks,
@@ -1351,8 +1357,8 @@ function measureDayMarks(
 		gap,
 		rowHeight,
 		rowGap,
-		rows: Math.max(1, room.rows),
-		free: room.free,
+		room,
+		count: { size: cssPx(style.getPropertyValue("--lam-count-size"), MARK_COUNT_SIZE), label: hiddenMarkLabel(total), total },
 	};
 }
 
@@ -1377,14 +1383,16 @@ export function cellMarkRoom(cell: HTMLElement, rowHeight: number, rowGap: numbe
 	});
 }
 
-/** Write one measured box: draw as many marks as its rows hold, drop the rest from
- *  the end into the stash, and let the cell's corner count what is not drawn. */
+/** Write one measured box: draw as many marks as its room holds — the corner
+ *  count's own line taken out when the day has more — drop the rest from the end
+ *  into the stash, and let that corner count what is not drawn. */
 function applyDayMarks(box: MarksBox): void {
 	const all: StashedMark[] = [
 		...box.marks.map((node, index) => ({ node, width: box.widths[index] })),
 		...box.stash,
 	];
-	const drawn = Math.min(fitMarks(box.widths, box.rowWidth, box.rows, box.gap), all.length);
+	const fit = fitDayMarks(box.widths, box.rowWidth, box.room, box.gap, box.rowHeight, box.rowGap, box.count);
+	const drawn = Math.min(fit.drawn, all.length);
 	const keep = all.slice(0, drawn);
 	const kept = new Set(keep.map((item) => item.node));
 	for (const item of all) if (!kept.has(item.node)) item.node.remove();
@@ -1392,11 +1400,10 @@ function applyDayMarks(box: MarksBox): void {
 	stashedMarks.set(box.container, all.slice(keep.length));
 	// Only a cell too short for even one whole row is clipped; the fit itself has
 	// already kept the drawn marks inside the room, so nothing here is measured again.
-	const rows = markRows(keep.map((item) => item.width), box.rowWidth, box.gap);
-	const needed = rows * box.rowHeight + Math.max(0, rows - 1) * box.rowGap;
-	box.container.style.maxHeight = needed > box.free ? `${box.free}px` : "";
+	const needed = fit.rows * box.rowHeight + Math.max(0, fit.rows - 1) * box.rowGap;
+	box.container.style.maxHeight = needed > fit.free ? `${fit.free}px` : "";
 	// A cell with less than one whole row's room lets its own row be cut by its edge.
-	box.container.style.minHeight = box.free < box.rowHeight ? "0px" : "";
+	box.container.style.minHeight = fit.free < box.rowHeight ? "0px" : "";
 	const marks = dayMarks.get(box.container);
 	if (marks) writeMarksCount(marks, keep.length);
 }
@@ -1861,10 +1868,11 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		});
 	}
 
-	/** The rows a day cell's marks may use: the sidebar month's two, or whatever
-	 *  room the cell has (see `LamPanelView`). */
-	protected marksRows(_cell: HTMLElement, _rowHeight: number, _rowGap: number): MarksRoom {
-		return { rows: SIDEBAR_MARK_ROWS, free: Number.POSITIVE_INFINITY };
+	/** The rows a day cell's marks may use: the sidebar month's two, in the room the
+	 *  cell really has (see `LamPanelView`). */
+	protected marksRows(cell: HTMLElement, rowHeight: number, rowGap: number): MarksRoom {
+		const room = cellMarkRoom(cell, rowHeight, rowGap);
+		return { free: room.free, rows: Math.min(SIDEBAR_MARK_ROWS, room.rows) };
 	}
 
 	/** Fit each day cell's marks to the room it really has: every width is read

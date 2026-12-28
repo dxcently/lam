@@ -304,6 +304,8 @@
 .lam-month-grid.is-square .lam-cell {
 	aspect-ratio: 1 / 1;
 	min-height: var(--lam-cell-h);
+	/* A square cell is bigger, so its corner count is too. */
+	--lam-count-size: 11px;
 }
 
 /* A square panel cell is tall enough for several mark rows: the fit pass, not a
@@ -313,9 +315,7 @@
 }
 
 .lam-month-grid.is-square .lam-marks-count {
-	top: 2px;
 	right: 4px;
-	font-size: 11px;
 }
 
 .lam-has-weeks .lam-weekday-row,
@@ -571,19 +571,24 @@
 .lam-cell {
 	container-type: inline-size;
 	container-name: lam-day;
+	/* The corner count's own size, which the fit reserves a line for: the sidebar's
+	   9px, a panel cell's 11px (see `fitDayMarks`). */
+	--lam-count-size: 9px;
 }
 
-/* The corner a day cell's hidden count sits in. */
+/* The corner a day cell's hidden count sits in: the bottom-right, in the space the
+   fit pass keeps for it under the last mark row — never over a mark. */
 .lam-marks-host {
 	position: relative;
 }
 
 .lam-marks-count {
 	position: absolute;
-	top: 1px;
-	right: 3px;
+	right: 2px;
+	/* The cell's own bottom padding, so the line sits inside its content box. */
+	bottom: var(--lam-cell-pad-bottom, var(--size-4-1));
 	color: var(--text-muted);
-	font-size: 9px;
+	font-size: var(--lam-count-size, 9px);
 	line-height: 1;
 	pointer-events: none;
 }
@@ -1628,6 +1633,8 @@
 	/* Lighter than a panel cell: the day number and its marks sit close, and the
 	   padding above and below is the hairline's room and nothing more. */
 	padding: 3px var(--size-2-1);
+	/* Where the corner count's own line sits (see `.lam-marks-count`). */
+	--lam-cell-pad-bottom: 3px;
 	border: 0;
 	/* One hairline under each week; the last week ends on nothing. */
 	border-bottom: 1px solid var(--background-modifier-border);
