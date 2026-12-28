@@ -5,7 +5,7 @@
  *  days with a buffer either side; a pan slides it by writing a CSS variable, and
  *  only the settle redraws anything. */
 
-import { clampShift, panBuffer, restShift, settleDays } from "../pan";
+import { clampShift, lockAxis, panBuffer, restShift, settleDays, type PanAxis } from "../pan";
 
 /** How long a released pan takes to land on its whole day (ms). */
 const SETTLE_MS = 200;
@@ -69,7 +69,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	let swallowUntil = 0;
 
 	/** The axis this gesture turned out to be, kept until the finger lifts. */
-	let sideways = false;
+	let axis: PanAxis | null = null;
 	let tracking = false;
 	let startX = 0;
 	let startY = 0;
@@ -77,6 +77,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	let dayWidth = 0;
 	let lastX = 0;
 	let lastAt = 0;
+	/** Where the finger was when the axis was decided: the days follow it from there,
+	 *  so the 8px the gesture needed to make up its mind are never a jump. */
+	let lockX = 0;
 
 	const writeShift = (value: number): void => {
 		shift = value;
@@ -144,7 +147,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 
 	const beginDrag = (touch: Touch): void => {
 		tracking = true;
-		sideways = false;
+		axis = null;
 		startX = touch.clientX;
 		startY = touch.clientY;
 		startShift = shift;
@@ -158,9 +161,21 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	const moveDrag = (evt: TouchEvent, touch: Touch): void => {
 		const dx = touch.clientX - startX;
 		const dy = touch.clientY - startY;
-		sideways = Math.abs(dx) > Math.abs(dy);
-		// Up-and-down is the browser's own scroll of the hours.
-		if (!sideways) return;
+		if (axis === null) {
+			// Decided once, after about 8px, and kept until the finger lifts: the hours
+			// scroll, or the days pan, and never one after the other inside a gesture.
+			// Until it is decided, neither has moved.
+			axis = lockAxis(dx, dy);
+			if (axis === null) return;
+			if (axis === "hours") return;
+			// It is a pan from here: the days stay under the finger, and the click the
+			// gesture ends with is not a tap on what it started over.
+			startShift = shift;
+			lockX = touch.clientX;
+			dragged = 0;
+			swallowUntil = Date.now() + TAP_SUPPRESS_MS;
+		}
+		if (axis !== "days") return;
 		if (evt.cancelable) evt.preventDefault();
 		const elapsed = lastAt === 0 ? 0 : evt.timeStamp - lastAt;
 		if (elapsed > 0) {
@@ -168,12 +183,15 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 			lastX = touch.clientX;
 			lastAt = evt.timeStamp;
 		}
-		dragged = dx;
-		writeShift(clampShift(startShift - dx / Math.max(1, dayWidth), buffer));
+		dragged = touch.clientX - lockX;
+		writeShift(clampShift(startShift - dragged / Math.max(1, dayWidth), buffer));
 	};
 
 	const endDrag = (): void => {
-		if (!sideways) {
+		const wasDays = axis === "days";
+		axis = null;
+		if (!wasDays) {
+			// A gesture on the hours: the browser scrolled it, and the days never moved.
 			settle(restShift(visible), 0);
 			return;
 		}
@@ -191,7 +209,6 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 				return;
 			}
 			grid.onHold(true);
-			swallowUntil = Date.now() + TAP_SUPPRESS_MS;
 			const touch = evt.touches[0];
 			if (evt.touches.length === 1 && touch) beginDrag(touch);
 			else tracking = false;
