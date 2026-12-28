@@ -81,9 +81,13 @@ const MONTH_CHIPS = 3;
 
 /** The gap between two event blocks, and from a block to its neighbours (px). */
 const SEGMENT_GAP = 1;
-/** Where a grid's blocks start in the stack: above the hour lines, below the line
- *  that marks the current hour. */
+/** Where a grid's blocks start in the stack: above the hour lines, below the now
+ *  line (95) and the pinned rows (500). */
 const BLOCK_Z = 2;
+/** The deepest cascade step still worth its own layer: past it, blocks share one. */
+const BLOCK_Z_MAX = 30;
+/** The `+N` chip's layer: over its own group's blocks, under the now line. */
+const MORE_Z = BLOCK_Z + 40;
 /** How tall a narrow column's `+N` chip is, in px. */
 const COMPACT_MORE_HEIGHT = 16;
 /** The shortest a timed block can be and still hold a readable title (px). */
@@ -1064,7 +1068,7 @@ export class LamPanelView extends LamViewBase {
 		// the block beneath keeps its left edge and stays on top of nothing.
 		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
-		block.style.zIndex = String(BLOCK_Z + segment.z);
+		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
@@ -1247,7 +1251,7 @@ export class LamPanelView extends LamViewBase {
 		// The cascade's own place, over the blocks a `+N` counts.
 		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
-		block.style.zIndex = String(BLOCK_Z + segment.z);
+		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 	}
 
 	/** The `+N` a narrow column's start slot counts what it could not draw in: a chip
@@ -1271,7 +1275,7 @@ export class LamPanelView extends LamViewBase {
 		placeBlock(more, top, chipMinutes, hourHeight, "more");
 		more.style.left = `${SEGMENT_GAP}px`;
 		more.style.width = `calc(100% - ${SEGMENT_GAP * 2}px)`;
-		more.style.zIndex = String(BLOCK_Z + 100);
+		more.style.zIndex = String(MORE_Z);
 		const count = members.length - drawn.length;
 		el(more, "span", "lam-cw-more-text", `+${count}`);
 		more.title = `${count} more on ${longDayLabel(day)} — open the day`;

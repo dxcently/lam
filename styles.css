@@ -1135,7 +1135,9 @@
 .lam-tg-pin {
 	position: sticky;
 	top: 0;
-	z-index: 3;
+	/* Well above the blocks (which stack from 2 up) and above the hour gutter, so
+	   nothing in the hours can paint over the pinned rows. */
+	z-index: 500;
 	background: var(--background-primary);
 }
 
@@ -1462,8 +1464,9 @@
 	height: 0;
 	border-top: 2px solid var(--color-red);
 	pointer-events: none;
-	/* Over the blocks, which stack from 2 up (`BLOCK_Z` in the panel). */
-	z-index: 100;
+	/* Over the blocks, which stack from 2 up (`BLOCK_Z` in the panel), and under the
+	   pinned rows (500). */
+	z-index: 95;
 }
 
 .lam-now::before {
@@ -1522,7 +1525,9 @@
 .lam-cw-pin {
 	position: sticky;
 	top: 0;
-	z-index: 3;
+	/* Well above the blocks, the `+N` chip and the now line, so the hours slide under
+	   the pinned rows instead of over them. */
+	z-index: 500;
 	background: var(--background-primary);
 }
 
