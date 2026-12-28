@@ -1,4 +1,8 @@
-/** The full calendar: Year, Month, Week, Day and Agenda. */
+/** The full calendar: Year, Month, Week, Day and Agenda.
+
+ *  A wide pane draws Week and Day as the two time grids they always were. A narrow
+ *  one draws Week, 3 days and Day as ONE grid of N days across — 1 to 7, panned and
+ *  pinched — whose arithmetic is `pan.ts` and whose gestures are `narrowGrid.ts`. */
 
 import { Menu, Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
