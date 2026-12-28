@@ -984,14 +984,14 @@ function todaySuffix(parent: HTMLElement, lead = ""): void {
 	span.title = "Today";
 }
 
-/** Whether the heading's units all sit on the line the date starts on. */
+/** Whether the today marker starts on the line the date starts on. Positions, not
+ *  heights: the heading's padding made every heading look taller than one line. */
 function todayFitsHeading(heading: HTMLElement): boolean {
 	const first = heading.firstElementChild;
 	const mark = heading.querySelector<HTMLElement>(`.${TODAY_CLASS}`);
 	if (!(first instanceof HTMLElement) || !mark) return true;
 	const line = mark.getBoundingClientRect().height;
-	const height = heading.getBoundingClientRect().height;
-	return height <= line * 1.5 && mark.getBoundingClientRect().top - first.getBoundingClientRect().top < line / 2;
+	return mark.getBoundingClientRect().top - first.getBoundingClientRect().top < line / 2;
 }
 
 /** "· Today" when that leaves the heading on one line, "· T" when it does not —
