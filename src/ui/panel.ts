@@ -1152,4 +1152,11 @@ export class LamPanelView extends LamViewBase {
 		this.focus = day;
 		this.redraw();
 	}
+
+	/** Show one day where it belongs: the month that holds it, that day selected. */
+	showDay(day: string): void {
+		if (this.mode === "year" || this.mode === "agenda") this.mode = "month";
+		this.focus = day;
+		this.redraw();
+	}
 }

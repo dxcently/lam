@@ -32,11 +32,14 @@ import {
 	type OwnCalendarHost,
 	type SaveOutcome,
 } from "./ui/eventForm";
-import { OpenPicker } from "./ui/openPicker";
+import { OpenPicker, type OpenChoice, type OpenFound } from "./ui/openPicker";
+import { indexInstances, hitNote, openHits, openSearchRange, type OpenHit } from "./openSearch";
+import { parseQuery } from "./search";
+import { tasksColor } from "./sources";
 import { LamPanelView } from "./ui/panel";
 import { DEFAULT_SETTINGS, LamSettingTab } from "./ui/settings";
 import { LamSidebarView } from "./ui/sidebar";
-import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, type LamHost } from "./ui/view";
+import { LamViewBase, VIEW_TYPE_LAM, VIEW_TYPE_LAM_PANEL, renderLamBlock, showEventModal, type LamHost } from "./ui/view";
 import * as calendarFiles from "./calendarFiles";
 import * as caldavEditing from "./caldavEditing";
 import * as doneMarks from "./doneMarks";
@@ -148,10 +151,14 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 			name: "Open Lam…",
 			icon: "calendar-days",
 			callback: () => {
-				new OpenPicker(this.app, [
-					{ label: "Sidebar", icon: "panel-right", open: () => void this.activateView() },
-					{ label: "Full calendar", icon: "maximize-2", open: () => void this.activatePanel() },
-				]).open();
+				new OpenPicker(
+					this.app,
+					[
+						{ label: "Sidebar", icon: "panel-right", open: () => void this.activateView() },
+						{ label: "Full calendar", icon: "maximize-2", open: () => void this.activatePanel() },
+					],
+					(query) => this.openFound(query),
+				).open();
 			},
 		});
 
@@ -516,6 +523,49 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 
 	async openPanel(): Promise<void> {
 		await this.activatePanel();
+	}
+
+	/* ---------------- "Open Lam…": the picker's own search ---------------- */
+
+	/** What the picker finds for a query: the calendar's events and tasks. */
+	private openFound(query: string): OpenFound {
+		const today = todayYmd();
+		const range = openSearchRange(today);
+		// A server calendar needs its window asked for; the rows it adds arrive later,
+		// which is what `pending` tells the picker to wait for.
+		this.ensureRange(range);
+		const hits = openHits(
+			{
+				events: this.getEventIndex(range),
+				tasks: indexInstances(this.getTaskIndex()),
+				tasksColor: tasksColor(this.settings.calendars),
+				state: (event) => this.eventState(event),
+			},
+			parseQuery(query),
+			today,
+		);
+		return { choices: hits.map((hit) => this.hitChoice(hit)), pending: this.fetching };
+	}
+
+	/** One found item as a picker row: its emoji or colour, title, and date. */
+	private hitChoice(hit: OpenHit): OpenChoice {
+		return {
+			label: hit.title,
+			icon: "calendar-days",
+			note: hitNote(hit),
+			emoji: this.eventIcon(hit.event),
+			dot: hit.color,
+			open: () => void this.revealHit(hit),
+		};
+	}
+
+	/** Show the full calendar on the item's day and open the item's own popup. */
+	private async revealHit(hit: OpenHit): Promise<void> {
+		await this.activatePanel();
+		const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_LAM_PANEL)[0];
+		const view = leaf?.view;
+		if (view instanceof LamPanelView) view.showDay(hit.day);
+		showEventModal(this, hit.event);
 	}
 
 	registerBlock(block: LamBlock): void {
