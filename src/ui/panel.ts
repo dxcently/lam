@@ -63,6 +63,7 @@ import {
 	type LamHost,
 	type MarksRoom,
 } from "./view";
+import { gridScrollTop } from "../scroll";
 import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
 /** What each view mode is called in the header's switcher. */
@@ -829,12 +830,14 @@ export class LamPanelView extends LamViewBase {
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
 		// this draw is the same week drawn again, which stays where it was scrolled to.
-		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		// The pinned header AND strip are taken out of the offset, so the hour it aims
+		// at is not hidden under them.
+		const hour = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		const kept = this.keptScroll(TG_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
-			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - header.offsetHeight);
+			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+			scroll.scrollTop = kept ?? gridScrollTop(top, hour, hourHeight, pin.offsetHeight);
 		});
 	}
 
@@ -1169,12 +1172,14 @@ export class LamPanelView extends LamViewBase {
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
 		// this draw is the same week drawn again, which stays where it was scrolled to.
-		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		// Both pinned rows — the weekday header and the strip under it — are taken out
+		// of the offset, so the hour it aims at is not hidden under them.
+		const hour = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		const kept = this.keptScroll(CW_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
-			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - head.offsetHeight);
+			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+			scroll.scrollTop = kept ?? gridScrollTop(top, hour, hourHeight, pin.offsetHeight);
 		});
 	}
 
