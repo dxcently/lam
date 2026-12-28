@@ -37,6 +37,7 @@ import {
 	renderSyncNote,
 	todayIcon,
 	watchLongPress,
+	weekNumberCell,
 	type LamHost,
 } from "./view";
 import type { TaskInstance } from "../types";
@@ -220,9 +221,7 @@ export class LamSidebarView extends LamViewBase {
 		attachSwipe(grid, (delta) => this.step(delta));
 		const days = monthGrid(this.month, weekStart);
 		days.forEach((day, index) => {
-			if (weekColumn && index % 7 === 0) {
-				el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
-			}
+			if (weekColumn && index % 7 === 0) weekNumberCell(grid, weekNumber(day, weekStart));
 			let consumePress = (): boolean => false;
 			const cell = clickable(grid, "div", "lam-cell lam-compact-cell", () => {
 				if (consumePress()) return;

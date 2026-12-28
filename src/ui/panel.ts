@@ -55,6 +55,7 @@ import {
 	watchEventLongPress,
 	watchLongPress,
 	watchTaskStatusMenu,
+	weekNumberCell,
 	type LamHost,
 	type MarksRoom,
 } from "./view";
@@ -519,7 +520,7 @@ export class LamPanelView extends LamViewBase {
 		days.forEach((day, index) => {
 			// One cell per week, opening its row: the number is the row's, so only the
 			// first day of each week draws it.
-			if (weekColumn && index % 7 === 0) el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
+			if (weekColumn && index % 7 === 0) weekNumberCell(grid, weekNumber(day, weekStart));
 			this.renderMonthCell(grid, day, month, events, tasks);
 		});
 

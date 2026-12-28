@@ -318,9 +318,14 @@
 	right: 4px;
 }
 
+/* "Show week numbers": a narrow leading column, one number per row — the week of
+   the row it opens. Its width is the numbers' own (the `min-content` below, set on
+   the heading and the number alike), so the column fits two digits and no more,
+   and the "W" and its numbers are centred in the same box. The mini-month in the
+   sidebar follows the same two rules. */
 .lam-has-weeks .lam-weekday-row,
 .lam-has-weeks .lam-month-grid {
-	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
+	grid-template-columns: min-content repeat(7, minmax(0, 1fr));
 }
 
 /* The column's own heading: one letter, faint, so the numbers under it are read
@@ -329,11 +334,23 @@
 	color: var(--text-faint);
 }
 
+/* Two tabular digits and a hair of padding either side: one width for the heading
+   and the numbers (both are set at `--font-ui-smaller`), so the column is sized
+   once and both grids get it. */
+.lam-week-num,
+.lam-week-head {
+	min-width: calc(2ch + var(--size-4-1) + 2 * var(--size-2-1));
+	padding-inline: var(--size-2-1);
+}
+
+/* A week number: faint, a step smaller, tabular, and not a target — nothing in
+   the grid treats a tap on it as anything. It carries the same hairlines as the
+   cells beside it, so the grid still reads as one table, and its top padding is
+   the cell's own, so its line begins where the day number's does. */
 .lam-week-num {
 	display: flex;
 	align-items: flex-start;
 	justify-content: center;
-	min-width: 0;
 	padding: var(--size-4-1) 0;
 	overflow: hidden;
 	border-right: 1px solid var(--background-modifier-border);
@@ -345,9 +362,24 @@
 	pointer-events: none;
 }
 
-.lam-sidebar-month .lam-week-num {
+/* The number's own line box is the day head's — `.lam-cell-head`'s min-height, its
+   items centred — so a week number sits on its row's day-number baseline, in a
+   square panel cell as anywhere else. */
+.lam-week-label {
+	display: flex;
 	align-items: center;
-	padding: var(--size-2-1);
+	justify-content: center;
+	min-height: var(--lam-week-line, 16px);
+}
+
+/* In the sidebar mini-month the cells are hairlines UNDER each week only, with no
+   vertical rules: the week number follows them (and the last row ends on nothing,
+   like the cells beside it). Its line box is the compact cell's head — 14px, under
+   the same 3px of padding — so the number is level with the day numbers beside it
+   instead of centred down a 48px row. */
+.lam-sidebar-month .lam-week-num {
+	padding: 3px 0;
+	--lam-week-line: 14px;
 	border-right: 0;
 }
 

@@ -1189,6 +1189,13 @@ export function renderDayChips(
 	}
 }
 
+/** A row's week number, in either month grid: one leading cell holding the number
+ *  in the day number's own line box, so the two sit on one baseline (styles.css). */
+export function weekNumberCell(parent: HTMLElement, week: number): void {
+	const cell = el(parent, "div", "lam-week-num");
+	el(cell, "span", "lam-week-label", String(week));
+}
+
 /** The one marker-style class a root (or a title line) wears: a style replaces
  *  the last, so a change of setting cannot leave two of them on the element. */
 function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): void {
