@@ -306,6 +306,18 @@
 	min-height: var(--lam-cell-h);
 }
 
+/* A square panel cell is tall enough for several mark rows: the fit pass, not a
+   fixed two-row clip, decides how many (see `fitGridMarks`). */
+.lam-month-grid.is-square .lam-dots {
+	max-height: none;
+}
+
+.lam-month-grid.is-square .lam-marks-count {
+	top: 2px;
+	right: 4px;
+	font-size: 11px;
+}
+
 .lam-has-weeks .lam-weekday-row,
 .lam-has-weeks .lam-month-grid {
 	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
@@ -541,9 +553,9 @@
 	outline-offset: -2px;
 }
 
-/* A day's marks: one line when they fit, a second centred row when they do not —
-   two rows at most, never a third and never a shrunken mark. What the cap leaves
-   out, and what the two rows cannot hold, is the `+` (see `renderDayMarks`). */
+/* A day's marks: whole rows only — as many as the cell has room for, never a mark
+   cut in half. What the cap leaves out, and what those rows cannot hold, is a
+   count in the cell's corner (see `renderDayMarks`), so a mark never loses a place. */
 .lam-dots {
 	display: flex;
 	flex-wrap: wrap;
@@ -561,6 +573,21 @@
 	container-name: lam-day;
 }
 
+/* The corner a day cell's hidden count sits in. */
+.lam-marks-host {
+	position: relative;
+}
+
+.lam-marks-count {
+	position: absolute;
+	top: 1px;
+	right: 3px;
+	color: var(--text-muted);
+	font-size: 9px;
+	line-height: 1;
+	pointer-events: none;
+}
+
 @container lam-day (max-width: 40px) {
 	.lam-dots {
 		gap: 1px;
@@ -573,16 +600,6 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
-}
-
-.lam-mark-more {
-	flex: 0 0 auto;
-	width: 5px;
-	height: 5px;
-	color: var(--text-faint);
-	font-size: 9px;
-	line-height: 5px;
-	text-align: center;
 }
 
 .lam-dot.is-done {
@@ -2664,10 +2681,11 @@ body:not(.is-phone) .lam-modal-buttons {
 }
 
 /* The panel's month cells are bigger than the sidebar's, so their emoji follow the
-   cell — a quarter of it, 11px at the least and 16px at the most — box and font alike. */
+   cell — a fifth of it, 11px at the least and 16px at the most — box and font alike,
+   so a phone's cell holds whole rows rather than one it barely fits. */
 .lam-month-grid.is-square .lam-icon-mark {
-	width: clamp(11px, 25cqw, 16px);
-	font-size: clamp(11px, 25cqw, 16px);
+	width: clamp(11px, 20cqw, 16px);
+	font-size: clamp(11px, 20cqw, 16px);
 }
 
 /* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it.

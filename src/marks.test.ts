@@ -18,6 +18,9 @@ import {
 	markRowWidth,
 	markRows,
 	markRowsInHeight,
+	markRoom,
+	hiddenMarkCount,
+	hiddenMarkLabel,
 	markerColor,
 	markerStyleClass,
 	readMarkerStyle,
@@ -242,35 +245,102 @@ describe("fitMarks", () => {
 	const dot = MARK_SIZE;
 	const emoji = 13;
 
-	it("draws every dot and no + when a day's dots fit", () => {
-		expect(fitMarks(new Array(6).fill(dot), 40, 2, gap, dot)).toEqual({ count: 6, more: false });
-		expect(fitMarks([], 40, 2, gap, dot)).toEqual({ count: 0, more: false });
+	it("draws every dot when a day's dots fit", () => {
+		expect(fitMarks(new Array(6).fill(dot), 40, 2, gap)).toBe(6);
+		expect(fitMarks([], 40, 2, gap)).toBe(0);
 	});
 
 	it("mixes dots and emoji by their own widths", () => {
-		// 40px holds 5 + 5 + 5 + 5 + 5 + 5 dots, but only two emoji a row.
-		expect(fitMarks([dot, emoji, dot, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: false });
-		expect(fitMarks([emoji, emoji, dot, dot, dot], 40, 2, gap, dot)).toEqual({ count: 5, more: false });
+		// 40px holds six 5px dots a row, but only two emoji.
+		expect(fitMarks([dot, emoji, dot, emoji], 40, 2, gap)).toBe(4);
+		expect(fitMarks([emoji, emoji, dot, dot, dot], 40, 2, gap)).toBe(5);
 	});
 
-	it("drops emoji from the end until the + itself fits in two rows", () => {
+	it("drops emoji from the end until they fit in two rows", () => {
 		const sixEmoji = new Array(6).fill(emoji);
-		// Two per row: six is three rows, so four stay and the + ends the second.
-		expect(fitMarks(sixEmoji, 40, 2, gap, dot)).toEqual({ count: 4, more: true });
-		expect(fitMarks([emoji, emoji, emoji], 20, 2, gap, dot)).toEqual({ count: 2, more: true });
+		// Two per row: six is three rows, so four of them stay.
+		expect(fitMarks(sixEmoji, 40, 2, gap)).toBe(4);
+		expect(fitMarks([emoji, emoji, emoji], 20, 2, gap)).toBe(2);
 	});
 
 	it("uses the three rows a panel cell has room for", () => {
 		// 60px holds three 16px emoji a row, so eight still fit in three rows.
 		const panel = 16;
-		expect(fitMarks(new Array(8).fill(panel), 60, 3, gap, dot)).toEqual({ count: 8, more: false });
-				// Nine emoji fill the three rows and leave room for the + after them.
-		expect(fitMarks(new Array(10).fill(panel), 60, 3, gap, dot)).toEqual({ count: 9, more: true });
+		expect(fitMarks(new Array(8).fill(panel), 60, 3, gap)).toBe(8);
+		expect(fitMarks(new Array(10).fill(panel), 60, 3, gap)).toBe(9);
 	});
 
-	it("adds no + when the items exactly fill the rows", () => {
-		expect(fitMarks([emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: false });
-		expect(fitMarks([emoji, emoji, emoji, emoji, emoji], 40, 2, gap, dot)).toEqual({ count: 4, more: true });
+	it("keeps items that exactly fill the rows", () => {
+		expect(fitMarks([emoji, emoji, emoji, emoji], 40, 2, gap)).toBe(4);
+		expect(fitMarks([emoji, emoji, emoji, emoji, emoji], 40, 2, gap)).toBe(4);
+	});
+
+	it("still draws the one mark a row too narrow for it takes", () => {
+		expect(fitMarks([emoji], 4, 2, gap)).toBe(1);
+	});
+});
+
+describe("markRoom", () => {
+	// A panel month cell: 8px of padding, a 16px day number and the cell's 4px gap.
+	const cell = {
+		top: 100,
+		bottom: 230,
+		paddingTop: 8,
+		paddingBottom: 8,
+		borderBottom: 1,
+		headBottom: 124,
+		gap: 4,
+		rowHeight: 15,
+		rowGap: 2,
+	};
+
+	it("gives a tall cell every row under its day number", () => {
+		// 230 - 8 - 1 - 124 - 4 = 93px of free height: five 15px rows with gaps.
+		expect(markRoom(cell)).toEqual({ free: 93, rows: 5 });
+	});
+
+	it("gives a short cell the one row it always has", () => {
+		const short = { ...cell, bottom: 140 };
+		expect(markRoom(short).rows).toBe(1);
+		expect(markRoom({ ...short, headBottom: 140 }).free).toBe(0);
+	});
+
+	it("counts from the cell's own padding when it draws no day number", () => {
+		expect(markRoom({ ...cell, headBottom: null }).free).toBe(230 - 8 - 1 - 108 - 4);
+	});
+
+	it("never hands back a negative height", () => {
+		expect(markRoom({ ...cell, headBottom: 400 })).toEqual({ free: 0, rows: 1 });
+	});
+
+	it("takes an emoji's taller row into account", () => {
+		// 18px rows with the same 2px gap hold four of the 93px, not five.
+		expect(markRoom({ ...cell, rowHeight: 18 }).rows).toBe(4);
+	});
+});
+
+describe("hiddenMarkCount", () => {
+	it("is the day's total less what the cell drew", () => {
+		expect(hiddenMarkCount(9, 4)).toBe(5);
+		expect(hiddenMarkCount(6, 6)).toBe(0);
+	});
+
+	it("never counts fewer than none", () => {
+		expect(hiddenMarkCount(2, 6)).toBe(0);
+		expect(hiddenMarkCount(0, 0)).toBe(0);
+		expect(hiddenMarkCount(Number.NaN, 3)).toBe(0);
+	});
+});
+
+describe("hiddenMarkLabel", () => {
+	it("is the corner's +N", () => {
+		expect(hiddenMarkLabel(3)).toBe("+3");
+		expect(hiddenMarkLabel(12)).toBe("+12");
+	});
+
+	it("says nothing when nothing is hidden", () => {
+		expect(hiddenMarkLabel(0)).toBe("");
+		expect(hiddenMarkLabel(-2)).toBe("");
 	});
 });
 

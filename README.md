@@ -378,7 +378,8 @@ a Replace with, the calendar it applies to, moved up or down or removed.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
-markers a day shows before a `+` (*Markers per day*, 3–10), the week's first
+markers a day shows (*Markers per day*, 3–10 — a day cell fills every whole row it
+has room for and counts what it left out as `+N` in its corner), the week's first
 day, week numbers, day numbers.
 
 ## Privacy

@@ -238,15 +238,12 @@ export class LamSidebarView extends LamViewBase {
 			el(head, "span", "lam-day-num", String(Number(day.slice(8, 10))));
 
 			const slice = daySlice(day, events, tasks);
-			renderDayMarks(
-				cell,
-				[...slice.allDay, ...slice.timed],
-				slice.tasks,
-				this.tasksColor(),
-				(event) => this.host.isEventDone(event),
-				this.host.settings.markersPerDay,
-				true,
-			);
+			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor(), {
+				done: (event) => this.host.isEventDone(event),
+				cap: this.host.settings.markersPerDay,
+				icons: true,
+				count: true,
+			});
 
 			// Tapping a day ONLY changes the agenda below it.
 		});
