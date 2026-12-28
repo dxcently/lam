@@ -48,7 +48,7 @@ function pinchSpan(touches: TouchList): { width: number; height: number; x: numb
 }
 
 /** Whether the reader asked for no animation. */
-export function reducedMotion(): boolean {
+function reducedMotion(): boolean {
 	try {
 		return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 	} catch {

@@ -427,6 +427,12 @@ export class LamPanelView extends LamViewBase {
 			this.redraw();
 			return;
 		}
+		// Under a finger nothing is drawn again: `redraw` is where that is decided, and a
+		// search keystroke goes through it too.
+		if (this.holding) {
+			this.heldRedraw = true;
+			return;
+		}
 		// A search keystroke draws the body again around the same mode and day, so
 		// what was scrolled stays scrolled.
 		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
