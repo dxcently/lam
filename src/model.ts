@@ -1,6 +1,7 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
 import { addDays, dayOf, formatTime, isValidYmd, minutesOfDay } from "./dates";
+import { cascadeLayout, type CascadeOptions, type PlacedSpan, type Span } from "./blocks";
 import { expandOccurrences } from "./recur";
 import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
 import { isDone } from "./tasks";
@@ -296,58 +297,43 @@ export interface PlacedSegment {
 	event: CalendarEvent;
 	start: number;
 	end: number;
-	/** Column index and column count within the overlapping cluster. */
-	column: number;
-	columns: number;
+	/** Where the cascade puts it: its left edge and width as fractions of the
+	 *  column, how deep it is indented, and the order it is drawn in (`blocks.ts`). */
+	left: number;
+	width: number;
+	depth: number;
+	z: number;
+	/** Which of its start group's side-by-side slots it takes, and how many there
+	 *  are; `hidden` when the column had no room for it. */
+	slot: number;
+	slots: number;
+	hidden: boolean;
+	group: number;
 	cluster: number;
 	continuesBefore: boolean;
 	continuesAfter: boolean;
 }
 
-export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[] {
-	const segments = events
-		.map((event) => {
-			const start = segmentStart(event, day);
-			return {
-				event,
-				start,
-				end: segmentEnd(event, day),
-				column: 0,
-				columns: 1,
-				cluster: 0,
-				continuesBefore: !event.allDay && dayOf(event.start) < day,
-				continuesAfter: !event.allDay && dayOf(event.end) > day,
-			};
-		})
-		.sort((a, b) => a.start - b.start || b.end - a.end);
+/** A day's timed blocks, laid out: overlapping ones cascade, later starts on top.
+ *  `options.slotLimit` is what a narrow column draws side by side before counting
+ *  the rest in a `+N`. */
+export function layoutDay(
+	events: CalendarEvent[],
+	day: string,
+	options: CascadeOptions = {},
+): PlacedSegment[] {
+	const segments = events.map((event) => ({
+		event,
+		start: segmentStart(event, day),
+		end: segmentEnd(event, day),
+		continuesBefore: !event.allDay && dayOf(event.start) < day,
+		continuesAfter: !event.allDay && dayOf(event.end) > day,
+	}));
+	return cascadeLayout(segments, options).map((placed) => ({ ...placed.item, ...geometry(placed) }));
+}
 
-	const placed: PlacedSegment[] = [];
-	let cluster: PlacedSegment[] = [];
-	let clusterEnd = -1;
-	let clusterId = -1;
-
-	const flush = (): void => {
-		clusterId++;
-		const columns = cluster.reduce((max, item) => Math.max(max, item.column + 1), 1);
-		for (const item of cluster) {
-			item.columns = columns;
-			item.cluster = clusterId;
-		}
-		cluster = [];
-		clusterEnd = -1;
-	};
-
-	for (const segment of segments) {
-		if (cluster.length > 0 && segment.start >= clusterEnd) flush();
-		const used = new Set(cluster.map((item) => item.column));
-		let column = 0;
-		while (used.has(column)) column++;
-		segment.column = column;
-		cluster.push(segment);
-		clusterEnd = Math.max(clusterEnd, segment.end);
-		placed.push(segment);
-	}
-	if (cluster.length > 0) flush();
-
-	return placed;
+/** What the cascade decided, without the block it decided it for. */
+function geometry<T extends Span>(placed: PlacedSpan<T>): Omit<PlacedSpan<T>, "item"> {
+	const { item: _item, ...rest } = placed;
+	return rest;
 }

@@ -1331,8 +1331,11 @@
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: 0;
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
-	box-shadow: none;
+	/* OPAQUE: the calendar's colour mixed over the pane's own, never a tint the hours
+	   show through — a cascaded block lies over another one. */
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
+	/* A hairline of the pane's colour separates two stacked blocks. */
+	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
 	line-height: 1.2;
@@ -1344,14 +1347,16 @@
    gains a border or moves. */
 .lam-segment:hover,
 .lam-segment:active {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, var(--background-primary));
 }
 
 /* Selected/focused: a 1px inset line in the CALENDAR's colour — not the accent,
    which belongs to the things the user can act on. */
 .lam-segment:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
+	box-shadow:
+		0 0 0 1px var(--background-primary),
+		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
 /* Line 1: the title. */
@@ -1402,8 +1407,9 @@
 	font-weight: var(--font-medium);
 }
 
+/* Done keeps its dimmed look and stays opaque, so a block under it is still hidden. */
 .lam-segment.is-done {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, var(--background-primary));
 }
 
 .lam-segment.is-done .lam-segment-title {
@@ -1422,7 +1428,8 @@
 	height: 0;
 	border-top: 2px solid var(--color-red);
 	pointer-events: none;
-	z-index: 2;
+	/* Over the blocks, which stack from 2 up (`BLOCK_Z` in the panel). */
+	z-index: 100;
 }
 
 .lam-now::before {
@@ -1592,8 +1599,9 @@
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: 0;
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
-	box-shadow: none;
+	/* Opaque, like the wide grid's blocks: a cascaded one lies over another. */
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
+	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.15;
@@ -1603,13 +1611,15 @@
 
 .lam-cw-event:hover,
 .lam-cw-event:active {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, var(--background-primary));
 }
 
 /* Focused: the calendar's own colour as a 1px inset line, not the accent. */
 .lam-cw-event:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
+	box-shadow:
+		0 0 0 1px var(--background-primary),
+		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
 .lam-cw-event-title {
@@ -1621,7 +1631,7 @@
 }
 
 .lam-cw-event.is-done {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, var(--background-primary));
 }
 
 .lam-cw-event.is-done .lam-cw-event-title {
@@ -1629,16 +1639,36 @@
 	text-decoration: line-through;
 }
 
-/* `+N`: how many overlapping events the column had no room for. A label, so a
-   tap falls through to the hour line underneath it. */
+/* `+N`: how many blocks the column had no room for in one start slot. A real
+   control across the whole column — never a label squeezed into a block's width —
+   that opens the day. */
 .lam-cw-more {
 	position: absolute;
-	padding: 1px 2px;
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	padding: 0 2px;
 	overflow: hidden;
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.2;
-	pointer-events: none;
+	border-radius: 0;
+	background: var(--background-secondary);
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: 10px;
+	font-weight: var(--font-medium);
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.lam-cw-more:hover,
+.lam-cw-more:active {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.lam-cw-more:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
 
 /* ---------------- agenda ---------------- */

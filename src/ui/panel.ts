@@ -20,6 +20,7 @@ import { calendarFilterButton } from "./filterMenu";
 import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
+import { moreChipTop, NARROW_SLOT_LIMIT } from "../blocks";
 import { SMALL_MARK_SLOTS } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, gridTasks, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
@@ -74,10 +75,13 @@ const MODES: { mode: ViewMode; label: string }[] = [
 /** How many titles a wide month cell lists before `+N more`. */
 const MONTH_CHIPS = 3;
 
-const COMPACT_COLUMNS = 2;
-
 /** The gap between two event blocks, and from a block to its neighbours (px). */
 const SEGMENT_GAP = 1;
+/** Where a grid's blocks start in the stack: above the hour lines, below the line
+ *  that marks the current hour. */
+const BLOCK_Z = 2;
+/** How tall a narrow column's `+N` chip is, in px. */
+const COMPACT_MORE_HEIGHT = 16;
 /** The shortest a timed block can be and still hold a readable title (px). */
 const SEGMENT_MIN_HEIGHT = 20;
 /** The height at which a block can carry its second line — time and location. */
@@ -941,7 +945,6 @@ export class LamPanelView extends LamViewBase {
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
 		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
-		const width = 100 / segment.columns;
 		// A long press on a timed task opens its status menu, and the click that ends
 		// that press is the press, not a tap: it must not also open the note.
 		let consume = (): boolean => false;
@@ -957,8 +960,11 @@ export class LamPanelView extends LamViewBase {
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
-		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
+		// The cascade's own place: an overlap indents a step and keeps the rest, so
+		// the block beneath keeps its left edge and stays on top of nothing.
+		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		block.style.zIndex = String(BLOCK_Z + segment.z);
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
@@ -1037,7 +1043,7 @@ export class LamPanelView extends LamViewBase {
 					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
 				);
 			}
-			this.renderCompactDay(column, day, events, tasks, single);
+			this.renderCompactDay(column, day, events, tasks);
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
 
@@ -1060,31 +1066,29 @@ export class LamPanelView extends LamViewBase {
 		day: string,
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
-		single: boolean,
 	): void {
-		const placed = layoutDay(this.timedBlocks(day, events, tasks), day);
+		// A narrow column draws the cascade too, but a start slot it cannot hold
+		// keeps two blocks and counts the rest in a `+N` rather than squeezing them.
+		const placed = layoutDay(this.timedBlocks(day, events, tasks), day, {
+			slotLimit: NARROW_SLOT_LIMIT,
+		});
 		if (placed.length === 0) return;
 
-		const clusters = new Map<number, PlacedSegment[]>();
+		const groups = new Map<number, PlacedSegment[]>();
 		for (const segment of placed) {
-			const bucket = clusters.get(segment.cluster);
+			const bucket = groups.get(segment.group);
 			if (bucket) bucket.push(segment);
-			else clusters.set(segment.cluster, [segment]);
+			else groups.set(segment.group, [segment]);
 		}
 
-		for (const members of clusters.values()) {
-			const visible = single ? members.length : Math.min(members.length, COMPACT_COLUMNS);
-			const hidden = members.length - visible;
-			// The `+N` takes a slot of its own beside the visible blocks.
-			const slots = visible + (hidden > 0 ? 1 : 0);
-			for (const segment of members) {
-				if (segment.column < visible) this.renderCompactBlock(column, segment, segment.column, slots);
-			}
-			if (hidden > 0) this.renderCompactMore(column, members, visible, slots);
+		for (const members of groups.values()) {
+			const drawn = members.filter((segment) => !segment.hidden);
+			for (const segment of drawn) this.renderCompactBlock(column, segment, drawn.length);
+			if (drawn.length < members.length) this.renderCompactMore(column, day, members, drawn);
 		}
 	}
 
-	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, drawn: number): void {
 		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
 		let consume = (): boolean => false;
@@ -1098,27 +1102,43 @@ export class LamPanelView extends LamViewBase {
 		else watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
-		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
+		// The cascade's own place, over the blocks a `+N` counts; its own group is
+		// `drawn` wide whatever the rest of the slot held.
+		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		block.style.zIndex = String(BLOCK_Z + segment.z);
 		block.title = instance ? instance.task.text : eventTooltip(segment.event);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 		if (segment.event.icon) el(block, "span", "lam-icon", segment.event.icon);
 		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 
+	/** The `+N` a narrow column's start slot counts what it could not draw in: a chip
+	 *  of its own, across the whole column, that opens the day. */
 	private renderCompactMore(
 		column: HTMLElement,
+		day: string,
 		members: PlacedSegment[],
-		slot: number,
-		slots: number,
+		drawn: PlacedSegment[],
 	): void {
+		const hourHeight = this.hourHeight();
+		// As many minutes as the chip's own height, so it is placed and zoomed like a
+		// block while staying one readable line tall.
+		const chipMinutes = Math.max(1, Math.ceil((COMPACT_MORE_HEIGHT / hourHeight) * 60));
 		const start = members.reduce((min, item) => Math.min(min, item.start), members[0].start);
-		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
-		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
-		placeBlock(more, start, Math.max(1, end - start), this.hourHeight(), "more");
-		more.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
-		more.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
-		more.setAttribute("aria-hidden", "true");
+		const top = moreChipTop(start, drawn.map((item) => item.end), chipMinutes);
+		const more = clickable(column, "div", "lam-cw-more", (evt) => {
+			evt.stopPropagation();
+			this.openDay(day);
+		});
+		placeBlock(more, top, chipMinutes, hourHeight, "more");
+		more.style.left = `${SEGMENT_GAP}px`;
+		more.style.width = `calc(100% - ${SEGMENT_GAP * 2}px)`;
+		more.style.zIndex = String(BLOCK_Z + 100);
+		const count = members.length - drawn.length;
+		el(more, "span", "lam-cw-more-text", `+${count}`);
+		more.title = `${count} more on ${longDayLabel(day)} — open the day`;
+		more.setAttribute("aria-label", `${count} more on ${longDayLabel(day)}. Open the day.`);
 	}
 
 	/** The red "now" line, on today's column only. */
