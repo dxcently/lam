@@ -1288,9 +1288,10 @@ export class LamPanelView extends LamViewBase {
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
 		// this draw is the same window drawn again, which stays where it was scrolled
-		// to. Both pinned rows — the weekday header and the strip under it — are taken
-		// out of the offset, so the hour it aims at is not hidden under them.
-		const hour = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		// to. What counts is the span really in view, not the buffer either side of it.
+		// Both pinned rows — the weekday header and the strip under it — are taken out
+		// of the offset, so the hour it aims at is not hidden under them.
+		const hour = this.narrowDaysShown().includes(todayYmd()) ? new Date().getHours() : 8;
 		const kept = this.keptScroll(CW_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
@@ -1420,8 +1421,9 @@ export class LamPanelView extends LamViewBase {
 		const range = blockTimeRange(segment.event);
 		const mark = segment.continuesBefore ? "↦ " : "";
 		block.dataset.lamTimeStart = `${mark}${formatTime(segment.event.start)}`;
-		// Half of one column of three has no room for a range, so its start stands alone.
-		const cramped = this.mode !== "day" && segment.width <= HALF_COLUMN;
+		// Half of a column with more than one day across has no room for a range, so
+		// its start stands alone — and a zoom that widens the days widens it too.
+		const cramped = this.narrowDays > 1 && segment.width <= HALF_COLUMN;
 		block.dataset.lamTimeRange = range === "" || cramped ? "" : `${mark}${range}`;
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		// The cascade's own place, over the blocks a `+N` counts.
