@@ -784,6 +784,19 @@
 	grid-template-columns: max-content minmax(0, 1fr);
 }
 
+/* One row with no trailing cell: its title cell borrows the column the "3 d.
+   late" would have used, so the title runs to the row's end. A row that does
+   carry that badge keeps its columns, and every title still starts at one left. */
+.lam-row.is-title-only > .lam-row-main {
+	grid-column: 2 / -1;
+}
+
+/* An untimed task has no lead cell — its box and title are one run through the
+   first two columns — so with no badge the run takes the whole row. */
+.lam-row.is-title-only > .lam-row-run {
+	grid-column: 1 / -1;
+}
+
 .lam-row {
 	position: relative;
 	display: grid;

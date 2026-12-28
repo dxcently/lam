@@ -646,12 +646,18 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget, keyword =
 	}
 }
 
+/** The class a row wears when it has no trailing cell: its title then runs to the
+ *  row's own end instead of stopping where a badge would have started. */
+const TITLE_ONLY_CLASS = "is-title-only";
+
 /** The row's trailing cell: nothing but how late it is, when it is. A late task
- *  wears the same one as a late event, and no other row has a third cell. */
-function rowLate(row: HTMLElement, late: string): void {
-	if (late === "") return;
+ *  wears the same one as a late event, and no other row has a third cell — so a row
+ *  that gets none says so, and takes that column back for its title. */
+function rowLate(row: HTMLElement, late: string): boolean {
+	if (late === "") return false;
 	const right = el(row, "span", RIGHT_CLASS);
 	el(right, "span", "lam-row-when is-late lam-row-late", late);
+	return true;
 }
 
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
@@ -894,7 +900,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const color = tasksColor(host.settings.calendars);
 	const edge = markerColor(color);
 	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
-	rowLate(row, late ?? "");
+	if (!rowLate(row, late ?? "")) row.addClass(TITLE_ONLY_CLASS);
 }
 
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
@@ -932,7 +938,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
 	// No calendar name: the row's colour edge says which calendar it is.
-	rowLate(row, state.late);
+	if (!rowLate(row, state.late)) row.addClass(TITLE_ONLY_CLASS);
 	row.addEventListener("click", () => showEventModal(host, event));
 	watchEventLongPress(host, row, event);
 }
@@ -1134,7 +1140,7 @@ export function renderDayRows(
  *  run to the edge instead of stopping where a label would have started. */
 function fitRowColumns(list: HTMLElement): void {
 	if (list.querySelector(`.${RIGHT_CLASS}`)) return;
-	list.addClass("is-title-only");
+	list.addClass(TITLE_ONLY_CLASS);
 }
 
 /** How many compact chips a day's slice can produce at most. */
