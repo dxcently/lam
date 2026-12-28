@@ -7,6 +7,9 @@
 /** The name stored in `migrations` once this one has run. */
 export const TASKS_PUBLISH_OFF = "tasks-publish-off-0.6.31";
 
+/** Calendars given the same palette colour before 0.6.49 are taken apart once. */
+export const COLORS_SEPARATED = "colors-separated-0.6.49";
+
 export interface PublishTasksMigration {
 	publishTasks: boolean;
 	migrations: string[];

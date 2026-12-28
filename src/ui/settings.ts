@@ -18,7 +18,8 @@ import {
 	calendarEntries,
 	isSourceFile,
 	normalizeFolder,
-	PALETTE,
+	unusedColor,
+	usedColors,
 	sourceToAdd,
 	type CalendarEntry,
 } from "../icsFiles";
@@ -230,6 +231,21 @@ export class LamSettingTab extends PluginSettingTab {
 		this.renderDisplay();
 	}
 
+	/** Draw the page again where it is scrolled: emptying it would drop every box
+	 *  around it to the top. */
+	private redraw(): void {
+		const kept: { box: HTMLElement; top: number }[] = [];
+		for (let box: HTMLElement | null = this.containerEl; box !== null; box = box.parentElement) {
+			if (box.scrollTop > 0) kept.push({ box, top: box.scrollTop });
+		}
+		this.display();
+		const restore = (): void => {
+			for (const { box, top } of kept) box.scrollTop = top;
+		};
+		restore();
+		window.requestAnimationFrame(restore);
+	}
+
 	/* ---------------- path settings ---------------- */
 
 	/** Take a field's value when it is left, never on every keystroke: a half-typed
@@ -317,7 +333,7 @@ export class LamSettingTab extends PluginSettingTab {
 		const typed = value.trim().replace(/\\/g, "/");
 		if (typed !== "" && !typed.toLowerCase().endsWith(".ics")) {
 			new Notice("Lam: the own calendar has to be an .ics file.");
-			this.display();
+			this.redraw();
 			return;
 		}
 		const next = normalizePath(typed) === OWN_FILE_NAME ? "" : normalizePath(typed);
@@ -425,7 +441,7 @@ export class LamSettingTab extends PluginSettingTab {
 	private afterTitleRules(rebuild: boolean): void {
 		this.plugin.invalidateEvents();
 		this.plugin.renderViews();
-		if (rebuild) this.display();
+		if (rebuild) this.redraw();
 	}
 
 	private moveTitleRule(index: number, delta: number): void {
@@ -559,14 +575,14 @@ export class LamSettingTab extends PluginSettingTab {
 		this.plugin.settings.sources = [...sources, source];
 		await this.plugin.saveSettings();
 		await this.plugin.refreshCalendars();
-		this.display();
+		this.redraw();
 	}
 
 	private async removeSource(source: string): Promise<void> {
 		this.plugin.settings.sources = this.plugin.settings.sources.filter((item) => item !== source);
 		await this.plugin.saveSettings();
 		await this.plugin.refreshCalendars();
-		this.display();
+		this.redraw();
 	}
 
 	/** The Tasks calendar's settings entry, created with a palette colour if missing. */
@@ -676,7 +692,7 @@ export class LamSettingTab extends PluginSettingTab {
 					.setIcon("rotate-ccw")
 					.setTooltip("Back to the default")
 					.setDisabled(chosen === "")
-					.onClick(() => void this.setOwnFile("").then(() => this.display())),
+					.onClick(() => void this.setOwnFile("").then(() => this.redraw())),
 			);
 		});
 
@@ -706,7 +722,7 @@ export class LamSettingTab extends PluginSettingTab {
 						this.plugin.settings.published = {};
 						this.forgetPublishSource();
 						await this.plugin.saveSettings();
-						this.display();
+						this.redraw();
 					});
 				}),
 		);
@@ -730,7 +746,7 @@ export class LamSettingTab extends PluginSettingTab {
 						this.plugin.settings.published = {};
 						this.forgetPublishSource();
 						await this.plugin.saveSettings();
-						this.display();
+						this.redraw();
 					});
 				}),
 		);
@@ -777,7 +793,7 @@ export class LamSettingTab extends PluginSettingTab {
 								refreshMinutes: DEFAULT_REFRESH_MINUTES,
 							});
 							await this.plugin.saveSettings();
-							this.display();
+							this.redraw();
 						}),
 				),
 		);
@@ -879,7 +895,7 @@ export class LamSettingTab extends PluginSettingTab {
 							this.discovered.delete(server.id);
 							await this.plugin.saveSettings();
 							this.plugin.renderViews();
-							this.display();
+							this.redraw();
 						}),
 				),
 		);
@@ -998,7 +1014,7 @@ export class LamSettingTab extends PluginSettingTab {
 							} finally {
 								button.setDisabled(false);
 								button.setButtonText("Discover calendars");
-								this.display();
+								this.redraw();
 							}
 						}),
 				),
@@ -1066,7 +1082,7 @@ export class LamSettingTab extends PluginSettingTab {
 					}
 					await this.plugin.saveSettings();
 					await this.plugin.refreshCalendars();
-					this.display();
+					this.redraw();
 				},
 				setDue: (value) => save((calendar) => { calendar.deadline = value; }),
 			});
@@ -1256,7 +1272,7 @@ export class LamSettingTab extends PluginSettingTab {
 		await this.plugin.saveSettings();
 		await this.plugin.rebuildTasksNow();
 		this.plugin.renderViews();
-		this.display();
+		this.redraw();
 	}
 
 	private calendarRows(server: CalDavServer, found: readonly DiscoveredCalendar[]): CalendarRow[] {
@@ -1303,9 +1319,7 @@ export class LamSettingTab extends PluginSettingTab {
 
 	/** A palette colour no configured calendar is using yet. */
 	private nextPaletteColor(): string {
-		const used = new Set(Object.values(this.plugin.settings.calendars).map((calendar) => calendar.color));
-		for (const color of PALETTE) if (!used.has(color)) return color;
-		return PALETTE[Object.keys(this.plugin.settings.calendars).length % PALETTE.length];
+		return unusedColor(usedColors(this.plugin.settings.calendars), Object.keys(this.plugin.settings.calendars).length);
 	}
 
 	private forgetServerCalendars(server: CalDavServer, withCalendars: boolean): void {

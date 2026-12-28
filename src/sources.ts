@@ -296,9 +296,7 @@ export function filterSections(input: {
 	// Origins in order: each server, then the vault files with no live twin, then Lam.
 	const sections: FilterSection[] = [];
 	for (const section of serverSections) {
-		// A server with no calendar ticked yet has nothing to draw, and an empty
-		// heading is worse than no heading at all.
-		if (section.entries.length === 0) continue;
+		// A server with no calendar chosen yet is still listed, so it never looks lost.
 		sections.push({ title: filterServerTitle(section.server), entries: section.entries });
 	}
 

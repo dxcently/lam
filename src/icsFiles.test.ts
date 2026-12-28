@@ -11,6 +11,7 @@ import {
 	paletteColor,
 	PALETTE,
 	readSources,
+	separateColors,
 	reconcileCalendarSettings,
 	sourceToAdd,
 } from "./icsFiles";
@@ -224,5 +225,28 @@ describe("calendar settings", () => {
 		const next = reconcileCalendarSettings(calendarEntries(PATHS, [FOLDER], stored), stored) ?? {};
 		expect(next[at("Birthdays.ics")]?.deadline ?? false).toBe(false);
 		expect(next[at("Personal.ics")]?.deadline).toBe(true);
+	});
+});
+
+describe("calendar colours", () => {
+	const cal = (color: string) => ({ color, show: true });
+
+	it("takes shared palette colours apart and leaves hand-picked ones alone", () => {
+		const next = separateColors({
+			own: cal(PALETTE[2]),
+			a: cal(PALETTE[0]),
+			b: cal(PALETTE[2]),
+			c: cal("#123456"),
+			d: cal("#123456"),
+		});
+		expect(next.own.color).toBe(PALETTE[2]);
+		expect(next.b.color).toBe(PALETTE[1]);
+		expect(next.c.color).toBe("#123456");
+		expect(next.d.color).toBe("#123456");
+	});
+
+	it("gives a new file a colour nobody wears", () => {
+		const [entry] = calendarEntries(["Calendar/new.ics"], ["Calendar"], { own: cal(PALETTE[0]) });
+		expect(entry.color).toBe(PALETTE[1]);
 	});
 });

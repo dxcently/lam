@@ -2998,6 +2998,10 @@ body:not(.is-phone) .lam-modal-buttons {
 	cursor: pointer;
 }
 
+.lam-filter-action.lam-filter-setup {
+	flex: 0 0 auto;
+}
+
 .lam-filter-action:hover {
 	background: var(--background-modifier-hover);
 }

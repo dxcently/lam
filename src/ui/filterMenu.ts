@@ -158,6 +158,7 @@ class FilterSheet extends Modal {
 		for (const section of grouped) {
 			if (headings) el(box, "div", "lam-filter-group", section.title);
 			for (const entry of section.entries) this.calendarLine(box, entry);
+			if (section.entries.length === 0) this.emptyLine(box);
 		}
 
 		const actions = el(content, "div", "lam-filter-actions");
@@ -193,6 +194,17 @@ class FilterSheet extends Modal {
 			});
 			this.switches.push({ component, value: row.value });
 		}
+	}
+
+	/** A server nothing was chosen from yet: say so, and offer the page that fixes it. */
+	private emptyLine(parent: HTMLElement): void {
+		const line = el(parent, "div", "lam-filter-calendar");
+		el(line, "span", "lam-filter-calendar-text lam-filter-note", "No calendars loaded yet");
+		const open = clickable(line, "button", "lam-filter-action lam-filter-setup", () => {
+			this.close();
+			this.host.openSettings();
+		}, "Set up");
+		open.setAttribute("type", "button");
 	}
 
 	/** One calendar: its colour dot, its name, and its own switch. */

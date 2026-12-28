@@ -403,15 +403,14 @@ describe("filterSections", () => {
 		);
 	});
 
-	it("leaves out a server that was removed, a calendar it never ticked, and any empty section", () => {
+	it("leaves out a server that was removed, and a calendar it never ticked", () => {
 		const names = flat({ servers: [] }).map((entry) => entry.name);
 		expect(names).not.toContain("Family");
 		expect(names).not.toContain("Todo");
-		// A server with nothing ticked is not drawn at all — no empty heading.
-		expect(build({ stored: {}, servers }).map((section) => section.title)).toEqual([
-			"Vault files",
-			"Lam",
-		]);
+		// A server with nothing ticked is still listed, with no calendars under it.
+		const unticked = build({ stored: {}, servers });
+		expect(unticked.map((section) => section.title).slice(-2)).toEqual(["Vault files", "Lam"]);
+		expect(unticked.slice(0, -2).map((section) => section.entries)).toEqual(servers.map(() => []));
 		// A server with no account reads as its host alone.
 		expect(build({ servers: [{ ...server("server-1"), username: "" }] }).map((section) => section.title)).toEqual([
 			"server-1.example.com",
