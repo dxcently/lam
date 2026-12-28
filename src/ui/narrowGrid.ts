@@ -295,7 +295,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		}
 		if (axis !== "days") return;
 		if (evt.cancelable) evt.preventDefault();
-		const elapsed = lastAt === 0 ? 0 : evt.timeStamp - lastAt;
+		const elapsed = evt.timeStamp - lastAt;
 		if (elapsed > 0) {
 			velocity = elapsed < SAMPLE_MS ? ((touch.clientX - lastX) / elapsed) * 1000 : 0;
 			lastX = touch.clientX;
@@ -305,7 +305,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		writeShift(clampShift(startShift - dragged / Math.max(1, dayWidth), buffer));
 	};
 
-	const endDrag = (): void => {
+	const endDrag = (at: number): void => {
 		const wasDays = axis === "days";
 		axis = null;
 		if (!wasDays) {
@@ -316,7 +316,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		// The click the drag ends with belongs to the gesture, not to whatever it
 		// started over — an hour line would otherwise make an event on the lift.
 		swallowUntil = Date.now() + TAP_SUPPRESS_MS;
-		const days = settleDays(dragged, dayWidth, velocity, buffer);
+		// A finger that stopped before it lifted was placing the days, not flicking them.
+		const speed = at - lastAt < SAMPLE_MS ? velocity : 0;
+		const days = settleDays(dragged, dayWidth, speed, buffer);
 		settle(startShift + days, days);
 	};
 
@@ -363,7 +365,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		const wasTracking = tracking;
 		tracking = false;
 		// The lift settles the days first; `release` lets the grid be redrawn then.
-		if (wasTracking) endDrag();
+		if (wasTracking) endDrag(evt.timeStamp);
 		else release();
 	};
 	for (const kind of ["touchend", "touchcancel"] as const) {
