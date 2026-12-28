@@ -94,6 +94,8 @@ const COMPACT_MORE_HEIGHT = 16;
 const SEGMENT_MIN_HEIGHT = 20;
 /** The height at which a block can carry its second line — time and location. */
 const SEGMENT_META_HEIGHT = 36;
+/** A block this share of a multi-day column or narrower writes its start alone. */
+const HALF_COLUMN = 0.5;
 /** A block whose narrow-column minimum keeps one line of small text readable. */
 const COMPACT_MIN_HEIGHT = 16;
 /** A wide block's line box and the padding above and below it, in px. `styles.css`
@@ -1139,7 +1141,8 @@ export class LamPanelView extends LamViewBase {
 			cell.title = `${longDayLabel(day)} — open the day`;
 			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
 			const slice = daySlice(day, events, tasks);
-			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor(), {
+			// A timed task is a block in the hours below, so it is not marked here too.
+			renderDayMarks(cell, slice.allDay, slice.tasks.filter((task) => !taskEvent(task)), this.tasksColor(), {
 				done: (event) => this.host.isEventDone(event),
 				cap: SMALL_MARK_SLOTS,
 				icons: true,
@@ -1246,7 +1249,9 @@ export class LamPanelView extends LamViewBase {
 		const range = blockTimeRange(segment.event);
 		const mark = segment.continuesBefore ? "↦ " : "";
 		block.dataset.lamTimeStart = `${mark}${formatTime(segment.event.start)}`;
-		block.dataset.lamTimeRange = range === "" ? "" : `${mark}${range}`;
+		// Half of one column of three has no room for a range, so its start stands alone.
+		const cramped = this.mode !== "day" && segment.width <= HALF_COLUMN;
+		block.dataset.lamTimeRange = range === "" || cramped ? "" : `${mark}${range}`;
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		// The cascade's own place, over the blocks a `+N` counts.
 		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;

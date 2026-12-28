@@ -81,7 +81,7 @@ describe("cascadeLayout", () => {
 		expect(inner?.left).toBeGreaterThan(outer?.left ?? 0);
 	});
 
-	it("keeps a block running past the end of a long one in the same stack", () => {
+	it("keeps a block running past the end of a long one one step in", () => {
 		const placed = cascadeLayout(at([
 			["09:00", "12:00"],
 			["10:00", "11:00"],
@@ -92,11 +92,11 @@ describe("cascadeLayout", () => {
 		);
 		expect(long?.depth).toBe(0);
 		expect(inner?.depth).toBe(1);
-		expect(late?.depth).toBe(2);
-		// Each step further in, each keeping the rest of the column, each on top.
+		// The inner one has ended, so the late one steps in from the long one alone.
+		expect(late?.depth).toBe(1);
 		expect(inner?.left).toBeCloseTo(CASCADE_STEP);
-		expect(late?.left).toBeCloseTo(CASCADE_STEP * 2);
-		expect(late?.width).toBeCloseTo(1 - CASCADE_STEP * 2);
+		expect(late?.left).toBeCloseTo(CASCADE_STEP);
+		expect(late?.width).toBeCloseTo(1 - CASCADE_STEP);
 		expect(late?.z).toBeGreaterThan(inner?.z ?? 0);
 		expect(inner?.z).toBeGreaterThan(long?.z ?? 0);
 		expect(placed.map((block) => block.cluster)).toEqual([0, 0, 0]);

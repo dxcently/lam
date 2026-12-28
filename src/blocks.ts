@@ -30,7 +30,7 @@ export interface PlacedSpan<T extends Span = Span> {
 	left: number;
 	/** What is left of the column from `left`. */
 	width: number;
-	/** The indent depth: how many conflicting starts come before it. */
+	/** The indent depth: one more than the deepest block it lies on. */
 	depth: number;
 	/** Draw order within the day: a later start is on top of the earlier ones. */
 	z: number;
@@ -74,7 +74,13 @@ export function cascadeLayout<T extends Span>(
 		.sort((a, b) => a.start - b.start || b.end - a.end || a.index - b.index);
 
 	const placed: PlacedSpan<T>[] = [];
-	const place = (group: number, cluster: number, members: typeof sorted, depth: number): void => {
+	const drawnGroups: { end: number; depth: number }[] = [];
+	const place = (group: number, cluster: number, members: typeof sorted): void => {
+		// One step in from what it really lies on: a block that ended earlier in the
+		// same run is no reason to move over.
+		const under = drawnGroups.filter((entry) => entry.end > members[0].start).map((entry) => entry.depth);
+		const depth = under.length === 0 ? 0 : Math.max(...under) + 1;
+		drawnGroups.push({ end: Math.max(...members.map((member) => member.end)), depth });
 		const drawn = members.length > limit ? Math.max(1, limit - 1) : members.length;
 		const left = cascadeIndent(depth);
 		const share = (1 - left) / drawn;
@@ -102,23 +108,20 @@ export function cascadeLayout<T extends Span>(
 	let clusterEnd = Number.NEGATIVE_INFINITY;
 	let group = -1;
 	let groupStart = Number.NEGATIVE_INFINITY;
-	let groupIndex = 0;
 	let members: typeof sorted = [];
 
 	for (const span of sorted) {
 		if (span.start >= clusterEnd) {
-			if (members.length > 0) place(group, cluster, members, groupIndex);
+			if (members.length > 0) place(group, cluster, members);
 			members = [];
 			cluster++;
 			group++;
-			groupIndex = 0;
 			groupStart = span.start;
 			clusterEnd = span.end;
 		} else if (span.start - groupStart >= CONFLICT_MINUTES) {
-			place(group, cluster, members, groupIndex);
+			place(group, cluster, members);
 			members = [];
 			group++;
-			groupIndex++;
 			groupStart = span.start;
 			clusterEnd = Math.max(clusterEnd, span.end);
 		} else {
@@ -126,7 +129,7 @@ export function cascadeLayout<T extends Span>(
 		}
 		members.push(span);
 	}
-	if (members.length > 0) place(group, cluster, members, groupIndex);
+	if (members.length > 0) place(group, cluster, members);
 
 	return placed;
 }
