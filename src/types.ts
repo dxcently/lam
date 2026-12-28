@@ -140,7 +140,11 @@ export interface EventSeed {
 }
 
 /** The full panel's switcher; the sidebar shows one compact month instead. */
-export type ViewMode = "year" | "month" | "week" | "day" | "agenda";
+export type ViewMode = "year" | "month" | "week" | "3day" | "day" | "agenda";
+
+/** Every view mode, in the order the header lists them. `"3day"` is a narrow pane's
+ *  own view: a wide pane shows the whole week for it and does not offer the tab. */
+export const VIEW_MODES: readonly ViewMode[] = ["year", "month", "week", "3day", "day", "agenda"];
 
 /** A `VEVENT`'s `STATUS`. A missing `STATUS` reads as confirmed. */
 export type EventStatus = "confirmed" | "tentative" | "cancelled";

@@ -231,13 +231,21 @@
 }
 
 /* A phone header has no room for the switcher beside the range: it takes a line
-   of its own, under `‹ Month YYYY › [icons]`. */
+   of its own, under `‹ Month YYYY › [icons]`. Six tabs fit one 412px row, so the
+   row never scrolls and no tab is clipped at its end. */
 .lam-root.is-narrow .lam-modes {
 	order: 4;
-	flex: 1 1 100%;
-	justify-content: flex-start;
+	flex: 0 1 100%;
+	flex-wrap: nowrap;
+	justify-content: space-between;
 	margin-left: 0;
-	overflow-x: auto;
+	overflow: visible;
+}
+
+/* Tighter than the wide header's, so all six fit — "3 days" included. */
+.lam-root.is-narrow .lam-modes .lam-mode {
+	padding: var(--size-4-1) 5px;
+	font-size: var(--font-ui-smaller);
 }
 
 .lam-body {

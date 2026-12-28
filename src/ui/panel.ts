@@ -18,7 +18,7 @@ import {
 	weekdayHeaders,
 } from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
+import { dayNumberClass, focusRange, readViewMode, shownMode, stepFocus, threeDayDays, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
 import { blockLines, blockText, moreChipTop, NARROW_SLOT_LIMIT } from "../blocks";
@@ -30,7 +30,7 @@ import { filterEvents, filterTasks } from "../search";
 import { OWN_KEY, TASKS_KEY, tasksColor } from "../sources";
 import { isDone } from "../tasks";
 import { checkboxLook } from "../statuses";
-import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
+import { VIEW_MODES, type CalendarEvent, type TaskInstance, type ViewMode } from "../types";
 import {
 	CW_SCROLL_KEY,
 	GoToDateModal,
@@ -65,13 +65,15 @@ import {
 } from "./view";
 import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
-const MODES: { mode: ViewMode; label: string }[] = [
-	{ mode: "year", label: "Year" },
-	{ mode: "month", label: "Month" },
-	{ mode: "week", label: "Week" },
-	{ mode: "day", label: "Day" },
-	{ mode: "agenda", label: "Agenda" },
-];
+/** What each view mode is called in the header's switcher. */
+const MODE_LABELS: Record<ViewMode, string> = {
+	year: "Year",
+	month: "Month",
+	week: "Week",
+	"3day": "3 days",
+	day: "Day",
+	agenda: "Agenda",
+};
 
 /** How many titles a wide month cell lists before `+N more`. */
 const MONTH_CHIPS = 3;
@@ -252,10 +254,8 @@ export class LamPanelView extends LamViewBase {
 
 	/** Put the view and the day back from a leaf's saved state, when they are sane. */
 	private restoreState(state: any): void {
-		const mode = state?.mode;
-		if (typeof mode === "string" && MODES.some((entry) => entry.mode === mode)) {
-			this.mode = mode as ViewMode;
-		}
+		const mode = readViewMode(state?.mode);
+		if (mode) this.mode = mode;
 		if (typeof state?.focus === "string" && isValidYmd(state.focus)) this.focus = state.focus;
 	}
 
@@ -341,7 +341,7 @@ export class LamPanelView extends LamViewBase {
 	/** What is under the header: the mode on screen, drawn around the focus date. */
 	private renderBody(body: HTMLElement): void {
 		this.detailEl = null;
-		switch (this.mode) {
+		switch (this.shown()) {
 			case "year":
 				this.renderYear(body);
 				break;
@@ -350,6 +350,12 @@ export class LamPanelView extends LamViewBase {
 				break;
 			case "week":
 				if (this.narrow) this.renderCompactGrid(body, this.weekDays(this.focus));
+				else this.renderTimeGrid(body, this.weekDays(this.focus));
+				break;
+			case "3day":
+				// Three days from the focus, in the compact grid; a pane that is not
+				// narrow never draws it (`shown`).
+				if (this.narrow) this.renderCompactGrid(body, threeDayDays(this.focus));
 				else this.renderTimeGrid(body, this.weekDays(this.focus));
 				break;
 			case "day":
@@ -374,9 +380,15 @@ export class LamPanelView extends LamViewBase {
 		this.scheduleFit();
 	}
 
+	/** The mode the pane really draws: a wide pane shows the whole week for a saved
+	 *  `3day`, without touching what the pane has saved. */
+	private shown(): ViewMode {
+		return shownMode(this.mode, this.narrow);
+	}
+
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
-		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
+		return focusRange(this.shown(), this.focus, this.host.settings.weekStart);
 	}
 
 	/** What decides the layout: the mode, the day, and which grid a pane that narrow
@@ -402,11 +414,15 @@ export class LamPanelView extends LamViewBase {
 		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
 
+		// Year, Month, Week, 3 days, Day, Agenda — the 3-day tab only in a pane narrow
+		// enough to draw it. Six tabs fit one phone row.
 		const modes = el(header, "div", "lam-modes");
-		for (const { mode, label } of MODES) {
-			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), label);
-			button.toggleClass("is-active", this.mode === mode);
-			button.setAttribute("aria-pressed", String(this.mode === mode));
+		const shown = this.shown();
+		for (const mode of VIEW_MODES) {
+			if (mode === "3day" && !this.narrow) continue;
+			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), MODE_LABELS[mode]);
+			button.toggleClass("is-active", shown === mode);
+			button.setAttribute("aria-pressed", String(shown === mode));
 		}
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent(this.newEventSeed()));
@@ -446,7 +462,8 @@ export class LamPanelView extends LamViewBase {
 
 	private newEventSeed(): { day: string; allDay: boolean; time?: string } {
 		const day = this.focus;
-		if (this.mode === "week" || this.mode === "day") {
+		const shown = this.shown();
+		if (shown === "week" || shown === "3day" || shown === "day") {
 			const now = new Date();
 			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
 		}
@@ -455,22 +472,28 @@ export class LamPanelView extends LamViewBase {
 
 	private rangeNotes(range: HTMLElement): void {
 		const { showWeekNumbers, showDayNumbers, weekStart } = this.host.settings;
-		if (this.mode === "week" && showWeekNumbers) {
+		const shown = this.shown();
+		if (shown === "week" && showWeekNumbers) {
 			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
 		}
-		if (this.mode === "day" && showDayNumbers) {
+		if (shown === "day" && showDayNumbers) {
 			el(range, "span", "lam-heading-note", ` · day ${dayOfYear(this.focus)}`);
 		}
 	}
 
 	private rangeLabel(): string {
-		switch (this.mode) {
+		switch (this.shown()) {
 			case "year":
 				return this.focus.slice(0, 4);
 			case "month":
 				return monthLabel(monthKey(this.focus));
 			case "week": {
 				const days = this.weekDays(this.focus);
+				return formatRange(days[0], days[days.length - 1]);
+			}
+			// "Dec 28 – 30, 2026", from the focus date on.
+			case "3day": {
+				const days = threeDayDays(this.focus);
 				return formatRange(days[0], days[days.length - 1]);
 			}
 			case "day":
@@ -1089,6 +1112,11 @@ export class LamPanelView extends LamViewBase {
 			this.renderCompactDay(column, day, events, tasks, timeLine);
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
+
+		// A sideways swipe over the hours: in 3 days it steps the three days, and in
+		// every other narrow grid the gesture is the grid's own — never a drawer.
+		if (this.shown() === "3day") attachSwipe(grid, (delta) => this.step(delta));
+		else ignoreSwipe(grid);
 
 		// The same zoom as the wide grid: one height, shared by every time grid.
 		this.attachZoom(scroll, grid);
