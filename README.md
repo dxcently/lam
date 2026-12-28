@@ -124,7 +124,10 @@ result, a `lam` block — wears a 3px colour edge down its left side in its
 calendar's colour instead of its calendar's name (a task's edge is the Tasks
 calendar's colour); a task row never names the note it lives in — that stays in
 the task's note — and carries nothing after its title but `N d. late` when it is
-overdue. The grids' chips and blocks are unchanged.
+overdue. A row with no `N d. late` runs its title to the row's own end, so the
+column that badge would have used is never left empty; rows that do carry one
+keep their columns, so every title still starts at one left. The grids' chips
+and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
@@ -149,6 +152,11 @@ today (or the latest one behind it), and the upcoming come first, nearest today
 first. Picking a found item opens the full calendar on its day, with the item's
 own popup over it. **Open calendar view** and **Open full calendar** skip the
 question and open one straight away.
+
+The pane's own **⋮** menu carries Lam's **Go to today**, **Filters…**, **Refresh
+calendars** and **Lam settings**, and each view adds the way to the other —
+**Open in sidebar** from the full calendar, **Open full calendar** from the
+sidebar.
 
 ## The event popup
 
@@ -345,7 +353,10 @@ The filter icon is in both headers, and it is the whole filter:
   **once**, under the server, in the server's colour, with the file's path under
   its name (*also in `Calendars/personal.ics`*): ticking it shows or hides both.
 
-The icon turns accent-coloured whenever anything differs from the defaults.
+The sheet stays open while you work through it — it is one window whose own rows
+change as you tick, not a menu that reopens — so every change applies to the views
+behind it straight away and it closes only when you close it. The icon turns
+accent-coloured whenever anything differs from the defaults.
 **Refresh** re-reads every calendar and runs a publish round; **Reset filters**
 puts both kinds on, When back to All, Open on, Done off, and every calendar
 shown.
