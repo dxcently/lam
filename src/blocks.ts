@@ -131,13 +131,19 @@ export function cascadeLayout<T extends Span>(
 	return placed;
 }
 
-/** Where a `+N` chip stands: under the blocks it counts, so it never covers one, and
- *  never above its own group's start. */
-export function moreChipTop(start: number, drawnEnds: readonly number[], chipMinutes: number): number {
+/** Where a `+N` chip stands: under the blocks it counts, so it never covers one,
+ *  never above its own group's start, and never off the foot of the day. */
+export function moreChipTop(
+	start: number,
+	drawnEnds: readonly number[],
+	chipMinutes: number,
+	dayMinutes = 24 * 60,
+): number {
 	const chip = Math.max(1, Number.isFinite(chipMinutes) ? chipMinutes : 1);
 	let end = start;
 	for (const value of drawnEnds) if (Number.isFinite(value)) end = Math.max(end, value);
-	return Math.max(start + chip, end);
+	const foot = Math.max(start, (Number.isFinite(dayMinutes) ? dayMinutes : 24 * 60) - chip);
+	return Math.min(foot, Math.max(start + chip, end));
 }
 
 /** How many WHOLE lines a block of `height` px shows, `reserve` px kept back for a

@@ -260,6 +260,13 @@ describe("moreChipTop", () => {
 	it("reads a broken span as the group's own start", () => {
 		expect(moreChipTop(540, [Number.NaN], 1)).toBe(541);
 	});
+
+	it("never stands off the foot of the day", () => {
+		// Blocks running to midnight: the chip comes back up into the day.
+		expect(moreChipTop(23 * 60, [24 * 60], 30)).toBe(24 * 60 - 30);
+		// A group starting in the last few minutes keeps its own start.
+		expect(moreChipTop(24 * 60 - 10, [24 * 60], 30)).toBe(24 * 60 - 10);
+	});
 });
 
 describe("blockLines", () => {
