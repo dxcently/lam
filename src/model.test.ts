@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NARROW_SLOT_LIMIT } from "./blocks";
 import {
 	clampUpcomingRange,
 	EventIndex,
@@ -7,6 +8,7 @@ import {
 	eventTimeRange,
 	gridTasks,
 	isPointInTime,
+	isLongSpan,
 	layoutDay,
 	MIN_BLOCK_MINUTES,
 	POINT_BLOCK_MINUTES,
@@ -249,10 +251,10 @@ describe("layoutDay", () => {
 			day,
 		);
 		expect(placed).toHaveLength(1);
-		expect(placed[0].columns).toBe(1);
+		expect([placed[0].left, placed[0].width, placed[0].depth]).toEqual([0, 1, 0]);
 	});
 
-	it("puts overlapping events side by side", () => {
+	it("cascades an event that starts inside another instead of squeezing it", () => {
 		const placed = layoutDay(
 			[
 				event({ uid: "a", start: `${day}T09:00`, end: `${day}T11:00` }),
@@ -260,8 +262,37 @@ describe("layoutDay", () => {
 			],
 			day,
 		);
-		expect(placed.map((item) => item.column)).toEqual([0, 1]);
-		expect(placed.map((item) => item.columns)).toEqual([2, 2]);
+		const byUid = (uid: string): typeof placed[number] | undefined =>
+			placed.find((item) => item.event.uid === uid);
+		// The earlier block keeps the whole column, the later one a step in from it.
+		expect(byUid("a")?.width).toBe(1);
+		expect(byUid("b")?.left).toBeCloseTo(0.2);
+		expect(byUid("b")?.width).toBeCloseTo(0.8);
+		expect(byUid("b")?.z).toBeGreaterThan(byUid("a")?.z ?? 0);
+	});
+
+	it("shares the width for two events at the same start, never squeezing past the limit", () => {
+		const same = layoutDay(
+			[
+				event({ uid: "a", start: `${day}T09:00`, end: `${day}T11:00` }),
+				event({ uid: "b", start: `${day}T09:00`, end: `${day}T10:30` }),
+			],
+			day,
+		);
+		expect(same.map((item) => item.slots)).toEqual([2, 2]);
+		// The longer one takes the left slot; the shorter one is drawn over it.
+		expect(same.map((item) => item.slot)).toEqual([0, 1]);
+		expect(same[1].left).toBe(0.5);
+		const many = layoutDay(
+			[9, 9, 9, 9].map((hour, index) =>
+				event({ uid: `u${index}`, start: `${day}T${String(hour).padStart(2, "0")}:00`, end: `${day}T10:00` }),
+			),
+			day,
+			{ slotLimit: NARROW_SLOT_LIMIT },
+		);
+		// A narrow column draws two and counts the two it cannot.
+		expect(many.filter((item) => !item.hidden)).toHaveLength(2);
+		expect(many.filter((item) => item.hidden)).toHaveLength(2);
 	});
 
 	it("restarts the cluster when events no longer overlap", () => {
@@ -273,7 +304,7 @@ describe("layoutDay", () => {
 			],
 			day,
 		);
-		expect(placed.find((item) => item.event.uid === "c")?.columns).toBe(1);
+		expect(placed.find((item) => item.event.uid === "c")?.slots).toBe(1);
 	});
 
 	it("gives every overlapping cluster its own index", () => {
@@ -299,6 +330,20 @@ describe("layoutDay", () => {
 		expect(placed[0].continuesBefore).toBe(true);
 		expect(placed[0].start).toBe(0);
 	});
+
+	it("clips a block at midnight on either side, and keeps it inside the column", () => {
+		const early = layoutDay(
+			[event({ uid: "a", start: "2026-01-04T22:00", end: `${day}T03:00` })],
+			day,
+		);
+		const late = layoutDay(
+			[event({ uid: "b", start: `${day}T22:00`, end: "2026-01-06T02:00" })],
+			day,
+		);
+		expect([early[0].start, early[0].end, early[0].width]).toEqual([0, 180, 1]);
+		expect([late[0].start, late[0].end, late[0].width]).toEqual([1320, 1440, 1]);
+		expect(late[0].continuesAfter).toBe(true);
+	});
 });
 
 describe("daySlice", () => {
@@ -312,6 +357,35 @@ describe("daySlice", () => {
 		expect(slice.allDay.map((item) => item.title)).toEqual(["allday"]);
 		expect(slice.timed.map((item) => item.title)).toEqual(["timed"]);
 		expect(slice.tasks.map((item) => item.task.text)).toEqual(["task"]);
+	});
+
+	it("puts a whole-day timed event in the strip on every day it touches", () => {
+		const events = new EventIndex([
+			// Exactly 24 hours: a whole-day thing, in the strip on both days.
+			event({ uid: "a", title: "Marathon", start: "2026-01-05T10:00", end: "2026-01-06T10:00" }),
+			// Five hours overnight: an ordinary block, in the hours on both days.
+			event({ uid: "b", title: "Night", start: "2026-01-05T22:00", end: "2026-01-06T03:00" }),
+			// A day and a half.
+			event({ uid: "c", title: "Offsite", start: "2026-01-05T08:00", end: "2026-01-06T20:00" }),
+		]);
+		const first = daySlice("2026-01-05", events, new Map());
+		expect(first.allDay.map((item) => item.title).sort()).toEqual(["Marathon", "Offsite"]);
+		expect(first.timed.map((item) => item.title)).toEqual(["Night"]);
+		const second = daySlice("2026-01-06", events, new Map());
+		expect(second.allDay.map((item) => item.title).sort()).toEqual(["Marathon", "Offsite"]);
+		expect(second.timed.map((item) => item.title)).toEqual(["Night"]);
+		// Nothing of them is left as a block in the hours — the grid draws `timed` only.
+		expect(layoutDay(first.timed, "2026-01-05").map((item) => item.event.title)).toEqual(["Night"]);
+	});
+
+	it("keeps a 23-hour event in the hours, and counts a clock change as a whole day", () => {
+		const short = isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-06T09:00" });
+		expect(short).toBe(false);
+		expect(isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-06T10:00" })).toBe(true);
+		// An all-day event is not a long timed one; it is already in the strip.
+		expect(isLongSpan({ allDay: true, start: "2026-01-05", end: "2026-01-06" })).toBe(false);
+		// A point in time is no span at all.
+		expect(isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-05T10:00" })).toBe(false);
 	});
 });
 

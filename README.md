@@ -116,8 +116,13 @@ Both views share one parsed index, so they always agree about a day.
 - **Sidebar** — a month grid, the selected day's agenda, and **Upcoming**. Tap a
   day to change the agenda; it never opens the panel.
 - **Panel** — Year (twelve mini-months), Month (a grid plus the selected day's
-  list), Week and Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom), and
-  Agenda (a run of days, one row per item).
+  list), Week, 3 days, Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom),
+  and Agenda (a run of days, one row per item).
+- **3 days** is the narrow pane's own view: three columns from the focus date,
+  a tab between Week and Day on a phone or a split pane, and the whole week on a
+  wide one — which does not offer the tab and does not rewrite the mode you
+  saved. `‹` `›` and a sideways swipe on its hours step three days; Today puts
+  today first.
 
 Every list row — either view, the Agenda's High priority section, a search
 result, a `lam` block — wears a 3px colour edge down its left side in its
@@ -126,17 +131,37 @@ calendar's colour); a task row never names the note it lives in — that stays i
 the task's note — and carries nothing after its title but `N d. late` when it is
 overdue. A row with no `N d. late` runs its title to the row's own end, so the
 column that badge would have used is never left empty; rows that do carry one
-keep their columns, so every title still starts at one left. The grids' chips
-and blocks are unchanged.
+keep their columns, so every title still starts at one left.
+
+The time grids — Week, 3 days and Day, narrow or wide — never squeeze two
+overlapping blocks into half a column each. A block that starts inside another
+is drawn on top of it, indented a step and keeping the rest of the column, so
+the block underneath keeps its left edge and the start of its title; only starts
+that conflict (the same start, or less than fifteen minutes apart) share the
+width side by side, longer first. Indenting stops at half the column. A
+column with more than three blocks on one start slot draws two and a `+N` that
+opens that day. A title starts at its block's top edge and wraps over the whole
+lines the block's height holds — never a half line, never a `…` — with the emoji
+inline before it; in Day and 3 days a tall enough block also writes its start,
+or the whole range, on a small muted line under the title. The weekday header and
+the all-day strip above the hours pin together, so neither scrolls away, and
+opening a grid scrolls to the current hour — 08:00 when today is not on screen —
+with both of them taken out of the offset.
+
+A timed event lasting 24 hours or more counts as a whole-day one: it is shown in
+the all-day strip on every day it touches, never as a block in the hours. An
+ordinary overnight event stays a block, on both of its days. On a phone's Week
+the strip draws each item's own emoji where a month cell does, and puts the count
+of what it left out on its own line under the marks.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
 date**, and the search icon opens a field that narrows what is on screen. A
 sideways swipe over either month grid does the same as the arrows — one month
-either way — and, on the panel, over the Week and Day hours it scrolls the
-columns rather than opening a drawer: only the grid takes the gesture, so a
-swipe on the headings, the agenda or a list still opens Obsidian's side drawers
-as it always did.
+either way — and, on the panel, over the 3-day hours it steps those three days
+while over the Week and Day hours it scrolls the columns rather than opening a
+drawer: only the grid takes the gesture, so a swipe on the headings, the agenda
+or a list still opens Obsidian's side drawers as it always did.
 
 A day heading names today with a coloured **· Today**: the whole word whenever
 the heading still fits on one line, and **· T** only when it would wrap (it goes

@@ -1,6 +1,7 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
-import { addDays, dayOf, formatTime, isValidYmd, minutesOfDay } from "./dates";
+import { addDays, dayOf, diffDays, formatTime, isValidYmd, minutesOfDay, parseLocalDateTime } from "./dates";
+import { cascadeLayout, type CascadeOptions, type PlacedSpan, type Span } from "./blocks";
 import { expandOccurrences } from "./recur";
 import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
 import { isDone } from "./tasks";
@@ -139,6 +140,24 @@ export function gridTasks(index: Map<string, TaskInstance[]>): Map<string, TaskI
 	return grids;
 }
 
+/** A day, in minutes: what a timed event has to last to be a whole-day thing. */
+const DAY_MINUTES = 24 * 60;
+
+/** True when a TIMED event lasts 24 hours or more: it belongs in the all-day strip,
+ *  on every day it touches, and never as a block in the hours. Exactly 24 hours
+ *  counts; an ordinary overnight event stays in the hours on both of its days. */
+export function isLongSpan(event: { allDay: boolean; start: string; end: string }): boolean {
+	if (event.allDay) return false;
+	const start = parseLocalDateTime(event.start);
+	const end = parseLocalDateTime(event.end);
+	if (!start || !end) return false;
+	// Wall-clock minutes, day by day: a clock change never makes 24 hours into 23.
+	const span = diffDays(dayOf(event.start), dayOf(event.end)) * DAY_MINUTES
+		+ minutesOfDay(event.end)
+		- minutesOfDay(event.start);
+	return span >= DAY_MINUTES;
+}
+
 /** One day's slice of the calendar, in draw order. */
 export interface DaySlice {
 	day: string;
@@ -151,8 +170,10 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 	const bucket = events.on(day);
 	return {
 		day,
-		allDay: bucket.filter((event) => event.allDay),
-		timed: bucket.filter((event) => !event.allDay),
+		// A whole-day timed event is shown in the strip on each day it touches, so the
+		// hours hold only the blocks a day really has.
+		allDay: bucket.filter((event) => event.allDay || isLongSpan(event)),
+		timed: bucket.filter((event) => !event.allDay && !isLongSpan(event)),
 		tasks: tasks.get(day) ?? [],
 	};
 }
@@ -296,58 +317,43 @@ export interface PlacedSegment {
 	event: CalendarEvent;
 	start: number;
 	end: number;
-	/** Column index and column count within the overlapping cluster. */
-	column: number;
-	columns: number;
+	/** Where the cascade puts it: its left edge and width as fractions of the
+	 *  column, how deep it is indented, and the order it is drawn in (`blocks.ts`). */
+	left: number;
+	width: number;
+	depth: number;
+	z: number;
+	/** Which of its start group's side-by-side slots it takes, and how many there
+	 *  are; `hidden` when the column had no room for it. */
+	slot: number;
+	slots: number;
+	hidden: boolean;
+	group: number;
 	cluster: number;
 	continuesBefore: boolean;
 	continuesAfter: boolean;
 }
 
-export function layoutDay(events: CalendarEvent[], day: string): PlacedSegment[] {
-	const segments = events
-		.map((event) => {
-			const start = segmentStart(event, day);
-			return {
-				event,
-				start,
-				end: segmentEnd(event, day),
-				column: 0,
-				columns: 1,
-				cluster: 0,
-				continuesBefore: !event.allDay && dayOf(event.start) < day,
-				continuesAfter: !event.allDay && dayOf(event.end) > day,
-			};
-		})
-		.sort((a, b) => a.start - b.start || b.end - a.end);
+/** A day's timed blocks, laid out: overlapping ones cascade, later starts on top.
+ *  `options.slotLimit` is what a narrow column draws side by side before counting
+ *  the rest in a `+N`. */
+export function layoutDay(
+	events: CalendarEvent[],
+	day: string,
+	options: CascadeOptions = {},
+): PlacedSegment[] {
+	const segments = events.map((event) => ({
+		event,
+		start: segmentStart(event, day),
+		end: segmentEnd(event, day),
+		continuesBefore: !event.allDay && dayOf(event.start) < day,
+		continuesAfter: !event.allDay && dayOf(event.end) > day,
+	}));
+	return cascadeLayout(segments, options).map((placed) => ({ ...placed.item, ...geometry(placed) }));
+}
 
-	const placed: PlacedSegment[] = [];
-	let cluster: PlacedSegment[] = [];
-	let clusterEnd = -1;
-	let clusterId = -1;
-
-	const flush = (): void => {
-		clusterId++;
-		const columns = cluster.reduce((max, item) => Math.max(max, item.column + 1), 1);
-		for (const item of cluster) {
-			item.columns = columns;
-			item.cluster = clusterId;
-		}
-		cluster = [];
-		clusterEnd = -1;
-	};
-
-	for (const segment of segments) {
-		if (cluster.length > 0 && segment.start >= clusterEnd) flush();
-		const used = new Set(cluster.map((item) => item.column));
-		let column = 0;
-		while (used.has(column)) column++;
-		segment.column = column;
-		cluster.push(segment);
-		clusterEnd = Math.max(clusterEnd, segment.end);
-		placed.push(segment);
-	}
-	if (cluster.length > 0) flush();
-
-	return placed;
+/** What the cascade decided, without the block it decided it for. */
+function geometry<T extends Span>(placed: PlacedSpan<T>): Omit<PlacedSpan<T>, "item"> {
+	const { item: _item, ...rest } = placed;
+	return rest;
 }

@@ -6,6 +6,7 @@ import {
 	dayLabel,
 	dayOfYear,
 	firstOfMonth,
+	formatTime,
 	isValidYmd,
 	longDayLabel,
 	monthGrid,
@@ -17,9 +18,10 @@ import {
 	weekdayHeaders,
 } from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
+import { dayNumberClass, focusRange, readViewMode, shownMode, stepFocus, threeDayDays, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
+import { blockLines, blockText, moreChipTop, NARROW_SLOT_LIMIT } from "../blocks";
 import { SMALL_MARK_SLOTS } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, gridTasks, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
@@ -28,7 +30,7 @@ import { filterEvents, filterTasks } from "../search";
 import { OWN_KEY, TASKS_KEY, tasksColor } from "../sources";
 import { isDone } from "../tasks";
 import { checkboxLook } from "../statuses";
-import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
+import { VIEW_MODES, type CalendarEvent, type TaskInstance, type ViewMode } from "../types";
 import {
 	CW_SCROLL_KEY,
 	GoToDateModal,
@@ -61,29 +63,50 @@ import {
 	type LamHost,
 	type MarksRoom,
 } from "./view";
+import { gridScrollTop } from "../scroll";
 import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
-const MODES: { mode: ViewMode; label: string }[] = [
-	{ mode: "year", label: "Year" },
-	{ mode: "month", label: "Month" },
-	{ mode: "week", label: "Week" },
-	{ mode: "day", label: "Day" },
-	{ mode: "agenda", label: "Agenda" },
-];
+/** What each view mode is called in the header's switcher. */
+const MODE_LABELS: Record<ViewMode, string> = {
+	year: "Year",
+	month: "Month",
+	week: "Week",
+	"3day": "3 days",
+	day: "Day",
+	agenda: "Agenda",
+};
 
 /** How many titles a wide month cell lists before `+N more`. */
 const MONTH_CHIPS = 3;
 
-const COMPACT_COLUMNS = 2;
-
 /** The gap between two event blocks, and from a block to its neighbours (px). */
 const SEGMENT_GAP = 1;
+/** Where a grid's blocks start in the stack: above the hour lines, below the now
+ *  line (95) and the pinned rows (500). */
+const BLOCK_Z = 2;
+/** The deepest cascade step still worth its own layer: past it, blocks share one. */
+const BLOCK_Z_MAX = 30;
+/** The `+N` chip's layer: over its own group's blocks, under the now line. */
+const MORE_Z = BLOCK_Z + 40;
+/** How tall a narrow column's `+N` chip is, in px. */
+const COMPACT_MORE_HEIGHT = 16;
 /** The shortest a timed block can be and still hold a readable title (px). */
 const SEGMENT_MIN_HEIGHT = 20;
 /** The height at which a block can carry its second line — time and location. */
 const SEGMENT_META_HEIGHT = 36;
 /** A block whose narrow-column minimum keeps one line of small text readable. */
 const COMPACT_MIN_HEIGHT = 16;
+/** A wide block's line box and the padding above and below it, in px. `styles.css`
+ *  sets the very same numbers on `.lam-segment`, so the clamp counts real lines. */
+const SEGMENT_LINE = 15;
+const SEGMENT_PAD = 2;
+/** A narrow block's: 11px text at 1.2, tight padding — `.lam-cw-event` in the CSS. */
+const COMPACT_LINE = 13.2;
+const COMPACT_PAD = 1;
+/** The fewest days a narrow time grid needs the width to show a block's time. */
+const TIME_LINE_DAYS = 3;
+/** How many all-day chips a 3-day column draws before its `+N`. */
+const STRIP_CHIP_ROWS = 3;
 /** Half an hour or less: the title alone, on one centred line. */
 const SHORT_MINUTES = 30;
 const WHEEL_ZOOM_RATE = 0.0025;
@@ -108,6 +131,12 @@ function touchMidY(touches: TouchList): number {
 	return a && b ? (a.clientY + b.clientY) / 2 : 0;
 }
 
+/** How much of a day's all-day strip a column draws before it counts the rest. */
+interface StripOptions {
+	/** The chips to draw; the rest become a `+N`. Left out, every one of them. */
+	limit?: number;
+}
+
 /** What a positioned thing in the time grid is, which decides its floor height. */
 type PlacedKind = "segment" | "compact" | "more" | "now";
 
@@ -121,6 +150,36 @@ function placeBlock(node: HTMLElement, start: number, minutes: number, hourHeigh
 	const height = Math.max(floor, (minutes / 60) * hourHeight - SEGMENT_GAP);
 	node.style.height = `${height}px`;
 	if (kind === "segment") node.toggleClass("is-tall", minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT);
+	fitBlockText(node, height, kind);
+}
+
+/** Give a block's text the whole lines its own height holds: the title clamped to
+ *  them — never a line cut in half — and, in a narrow view wide enough for it, the
+ *  time on a line of its own under the title. Re-run by the zoom, which changes the
+ *  height without drawing the grid again. */
+function fitBlockText(node: HTMLElement, height: number, kind: PlacedKind): void {
+	if (kind !== "segment" && kind !== "compact") return;
+	const line = Number(node.dataset.lamLine);
+	if (!Number.isFinite(line) || line <= 0) return;
+	const padding = Number(node.dataset.lamPad) || 0;
+	if (kind === "segment") {
+		// A block tall enough for its time and place gives that line up first.
+		const reserve = node.classList.contains("is-tall") ? SEGMENT_LINE : 0;
+		node.style.setProperty("--lam-clamp", String(blockLines(height, line, padding, reserve)));
+		return;
+	}
+	const text = blockText(
+		height,
+		line,
+		padding,
+		{ start: node.dataset.lamTimeStart ?? "", range: node.dataset.lamTimeRange ?? "" },
+		node.classList.contains("is-timed"),
+	);
+	node.style.setProperty("--lam-clamp", String(text.lines));
+	const time = node.querySelector<HTMLElement>(".lam-cw-event-time");
+	if (!time) return;
+	time.setText(text.time);
+	time.toggleClass("is-empty", text.time === "");
 }
 
 /** `HH:MM – HH:MM` for a timed event, `HH:MM` for one with no end of its own. */
@@ -208,10 +267,8 @@ export class LamPanelView extends LamViewBase {
 
 	/** Put the view and the day back from a leaf's saved state, when they are sane. */
 	private restoreState(state: any): void {
-		const mode = state?.mode;
-		if (typeof mode === "string" && MODES.some((entry) => entry.mode === mode)) {
-			this.mode = mode as ViewMode;
-		}
+		const mode = readViewMode(state?.mode);
+		if (mode) this.mode = mode;
 		if (typeof state?.focus === "string" && isValidYmd(state.focus)) this.focus = state.focus;
 	}
 
@@ -297,7 +354,7 @@ export class LamPanelView extends LamViewBase {
 	/** What is under the header: the mode on screen, drawn around the focus date. */
 	private renderBody(body: HTMLElement): void {
 		this.detailEl = null;
-		switch (this.mode) {
+		switch (this.shown()) {
 			case "year":
 				this.renderYear(body);
 				break;
@@ -306,6 +363,12 @@ export class LamPanelView extends LamViewBase {
 				break;
 			case "week":
 				if (this.narrow) this.renderCompactGrid(body, this.weekDays(this.focus));
+				else this.renderTimeGrid(body, this.weekDays(this.focus));
+				break;
+			case "3day":
+				// Three days from the focus, in the compact grid; a pane that is not
+				// narrow never draws it (`shown`).
+				if (this.narrow) this.renderCompactGrid(body, threeDayDays(this.focus));
 				else this.renderTimeGrid(body, this.weekDays(this.focus));
 				break;
 			case "day":
@@ -330,9 +393,15 @@ export class LamPanelView extends LamViewBase {
 		this.scheduleFit();
 	}
 
+	/** The mode the pane really draws: a wide pane shows the whole week for a saved
+	 *  `3day`, without touching what the pane has saved. */
+	private shown(): ViewMode {
+		return shownMode(this.mode, this.narrow);
+	}
+
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
-		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
+		return focusRange(this.shown(), this.focus, this.host.settings.weekStart);
 	}
 
 	/** What decides the layout: the mode, the day, and which grid a pane that narrow
@@ -358,11 +427,15 @@ export class LamPanelView extends LamViewBase {
 		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
 
+		// Year, Month, Week, 3 days, Day, Agenda — the 3-day tab only in a pane narrow
+		// enough to draw it. Six tabs fit one phone row.
 		const modes = el(header, "div", "lam-modes");
-		for (const { mode, label } of MODES) {
-			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), label);
-			button.toggleClass("is-active", this.mode === mode);
-			button.setAttribute("aria-pressed", String(this.mode === mode));
+		const shown = this.shown();
+		for (const mode of VIEW_MODES) {
+			if (mode === "3day" && !this.narrow) continue;
+			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), MODE_LABELS[mode]);
+			button.toggleClass("is-active", shown === mode);
+			button.setAttribute("aria-pressed", String(shown === mode));
 		}
 
 		iconButton(actions, "plus", "New event", () => this.host.createEvent(this.newEventSeed()));
@@ -402,7 +475,8 @@ export class LamPanelView extends LamViewBase {
 
 	private newEventSeed(): { day: string; allDay: boolean; time?: string } {
 		const day = this.focus;
-		if (this.mode === "week" || this.mode === "day") {
+		const shown = this.shown();
+		if (shown === "week" || shown === "3day" || shown === "day") {
 			const now = new Date();
 			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
 		}
@@ -411,22 +485,28 @@ export class LamPanelView extends LamViewBase {
 
 	private rangeNotes(range: HTMLElement): void {
 		const { showWeekNumbers, showDayNumbers, weekStart } = this.host.settings;
-		if (this.mode === "week" && showWeekNumbers) {
+		const shown = this.shown();
+		if (shown === "week" && showWeekNumbers) {
 			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
 		}
-		if (this.mode === "day" && showDayNumbers) {
+		if (shown === "day" && showDayNumbers) {
 			el(range, "span", "lam-heading-note", ` · day ${dayOfYear(this.focus)}`);
 		}
 	}
 
 	private rangeLabel(): string {
-		switch (this.mode) {
+		switch (this.shown()) {
 			case "year":
 				return this.focus.slice(0, 4);
 			case "month":
 				return monthLabel(monthKey(this.focus));
 			case "week": {
 				const days = this.weekDays(this.focus);
+				return formatRange(days[0], days[days.length - 1]);
+			}
+			// "Dec 28 – 30, 2026", from the focus date on.
+			case "3day": {
+				const days = threeDayDays(this.focus);
 				return formatRange(days[0], days[days.length - 1]);
 			}
 			case "day":
@@ -702,8 +782,12 @@ export class LamPanelView extends LamViewBase {
 		const scroll = el(wrap, "div", "lam-tg-scroll");
 		const inner = el(scroll, "div", "lam-tg-inner");
 
+		// The day headers and the all-day strip pin together at the top of the scrolled
+		// box: the hours slide under both of them.
+		const pin = el(inner, "div", "lam-tg-pin");
+
 		// Row 1: day headers. The row sticks to the top; the corner pins left.
-		const header = el(inner, "div", "lam-tg-header");
+		const header = el(pin, "div", "lam-tg-header");
 		el(header, "div", "lam-tg-corner").setAttribute("aria-hidden", "true");
 		const heads = el(header, "div", "lam-tg-heads");
 		for (const day of days) {
@@ -715,7 +799,7 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		// Row 2: all-day events and tasks, one cell per day.
-		const strip = el(inner, "div", "lam-tg-strip");
+		const strip = el(pin, "div", "lam-tg-strip");
 		el(strip, "div", "lam-tg-strip-corner").setAttribute("aria-hidden", "true");
 		const strips = el(strip, "div", "lam-tg-strips");
 		for (const day of days) {
@@ -750,12 +834,14 @@ export class LamPanelView extends LamViewBase {
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
 		// this draw is the same week drawn again, which stays where it was scrolled to.
-		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		// The pinned header AND strip are taken out of the offset, so the hour it aims
+		// at is not hidden under them.
+		const hour = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		const kept = this.keptScroll(TG_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
-			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - header.offsetHeight);
+			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+			scroll.scrollTop = kept ?? gridScrollTop(top, hour, hourHeight, pin.offsetHeight);
 		});
 	}
 
@@ -868,14 +954,26 @@ export class LamPanelView extends LamViewBase {
 		void this.host.saveSettings();
 	}
 
+	/** One day's all-day strip: its chips, and — in a column with no room for them
+	 *  all — a `+N` that opens the day. */
 	private renderStrip(
 		column: HTMLElement,
 		day: string,
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
+		options: StripOptions = {},
 	): void {
 		const slice = daySlice(day, events, tasks);
-		for (const event of slice.allDay) {
+		// What the strip draws, in its own order: the day's all-day events, then its
+		// untimed tasks. A narrow 3-day column draws only the first few (`limit`) and
+		// counts the rest in a `+N` that opens the day.
+		const allDay = slice.allDay;
+		const untimed = slice.tasks.filter((instance) => !instance.task.time);
+		const rows = allDay.length + untimed.length;
+		const limit = Math.max(0, options.limit ?? rows);
+		const shownEvents = allDay.slice(0, limit);
+		const shownTasks = untimed.slice(0, Math.max(0, limit - shownEvents.length));
+		for (const event of shownEvents) {
 			const chip = clickable(column, "div", "lam-chip lam-strip-chip", (evt) => {
 				evt.stopPropagation();
 				showEventModal(this.host, event);
@@ -887,9 +985,7 @@ export class LamPanelView extends LamViewBase {
 			chip.toggleClass("is-done", this.host.isEventDone(event));
 		}
 		const color = this.tasksColor();
-		for (const instance of slice.tasks) {
-			// A task with a time is drawn in the time grid, not in the all-day strip.
-			if (instance.task.time) continue;
+		for (const instance of shownTasks) {
 			const row = el(column, "div", "lam-strip-task lam-strip-chip");
 			row.style.setProperty("--lam-cal-color", color);
 			row.toggleClass("is-future", instance.future);
@@ -919,6 +1015,16 @@ export class LamPanelView extends LamViewBase {
 				void this.host.openTask(instance.task);
 			});
 		}
+		const hidden = rows - shownEvents.length - shownTasks.length;
+		if (hidden <= 0) return;
+		// `+N` is a control of its own: a chip that opens the day, readable at the
+		// strip's width, never a label over a mark.
+		const more = clickable(column, "div", "lam-chip lam-strip-chip lam-strip-more", () =>
+			this.openDay(day),
+		);
+		el(more, "span", "lam-chip-title", `+${hidden}`);
+		more.title = `${hidden} more on ${longDayLabel(day)} — open the day`;
+		more.setAttribute("aria-label", `${hidden} more on ${longDayLabel(day)}. Open the day.`);
 	}
 
 	private tasksColor(): string {
@@ -941,7 +1047,6 @@ export class LamPanelView extends LamViewBase {
 	private renderSegment(column: HTMLElement, segment: PlacedSegment): void {
 		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
-		const width = 100 / segment.columns;
 		// A long press on a timed task opens its status menu, and the click that ends
 		// that press is the press, not a tap: it must not also open the note.
 		let consume = (): boolean => false;
@@ -954,17 +1059,21 @@ export class LamPanelView extends LamViewBase {
 		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
 		else watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
+		block.dataset.lamLine = String(SEGMENT_LINE);
+		block.dataset.lamPad = String(SEGMENT_PAD);
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
-		block.style.left = `calc(${segment.column * width}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${width}% - ${SEGMENT_GAP * 2}px)`;
+		// The cascade's own place: an overlap indents a step and keeps the rest, so
+		// the block beneath keeps its left edge and stays on top of nothing.
+		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
-		// A block stacks its title over its time, so the emoji joins the title in a
-		// row of its own rather than taking a line above it.
-		const head = segment.event.icon ? el(block, "div", "lam-segment-head") : block;
+		// The title wraps from the block's top edge, the emoji inline before it.
+		const head = el(block, "div", "lam-segment-head");
 		if (segment.event.icon) el(head, "span", "lam-icon", segment.event.icon);
 		el(head, "span", "lam-segment-title", segment.event.title);
 		if (minutes > SHORT_MINUTES) {
@@ -980,6 +1089,8 @@ export class LamPanelView extends LamViewBase {
 		const events = this.eventIndex();
 		const tasks = this.gridIndex();
 		const single = days.length === 1;
+		// Day and 3 days are wide enough to write a block's time under its title.
+		const timeLine = days.length <= TIME_LINE_DAYS;
 		const hourHeight = this.hourHeight();
 		this.applyHourHeight(hourHeight);
 
@@ -989,8 +1100,12 @@ export class LamPanelView extends LamViewBase {
 		// The one template all three rows share (styles.css reads it).
 		inner.style.setProperty("--lam-cw-cols", `repeat(${days.length}, minmax(0, 1fr))`);
 
+		// The header and the all-day strip are pinned together, so neither scrolls away
+		// above the hours: both rows live in one sticky box.
+		const pin = el(inner, "div", "lam-cw-pin");
+
 		// Row 1: weekday + day number, sticky above the scrolling hours.
-		const head = el(inner, "div", "lam-cw-head");
+		const head = el(pin, "div", "lam-cw-head");
 		el(head, "div", "lam-cw-corner").setAttribute("aria-hidden", "true");
 		for (const day of days) {
 			const cell = clickable(head, "div", "lam-cw-day", () => this.openDay(day));
@@ -1003,21 +1118,31 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		// Row 2: the all-day strip, in the same columns.
-		const strip = el(inner, "div", "lam-cw-strip");
+		const strip = el(pin, "div", "lam-cw-strip");
 		el(strip, "div", "lam-cw-strip-corner").setAttribute("aria-hidden", "true");
 		for (const day of days) {
-			// A day on its own has the width for the full strip — chips, and tasks
-			// with their tick boxes — so nothing Day view could do is lost here.
+			// Day and 3 days have the width for the full strip — chips, and tasks with
+			// their tick boxes. A 3-day column draws three rows of them and a `+N`.
 			if (single) {
 				this.renderStrip(el(strip, "div", "lam-cw-strip-cell lam-strip-col"), day, events, tasks);
 				continue;
 			}
+			if (timeLine) {
+				this.renderStrip(el(strip, "div", "lam-cw-strip-cell lam-strip-col"), day, events, tasks, {
+					limit: STRIP_CHIP_ROWS,
+				});
+				continue;
+			}
+			// The seven-day week keeps its marks — now with an item's own emoji, as a
+			// month cell draws it, and the count on a line of its own under them.
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
+			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
 			const slice = daySlice(day, events, tasks);
 			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor(), {
 				done: (event) => this.host.isEventDone(event),
 				cap: SMALL_MARK_SLOTS,
+				icons: true,
 				count: true,
 			});
 		}
@@ -1037,21 +1162,28 @@ export class LamPanelView extends LamViewBase {
 					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
 				);
 			}
-			this.renderCompactDay(column, day, events, tasks, single);
+			this.renderCompactDay(column, day, events, tasks, timeLine);
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
+
+		// A sideways swipe over the hours: in 3 days it steps the three days, and in
+		// every other narrow grid the gesture is the grid's own — never a drawer.
+		if (this.shown() === "3day") attachSwipe(grid, (delta) => this.step(delta));
+		else ignoreSwipe(grid);
 
 		// The same zoom as the wide grid: one height, shared by every time grid.
 		this.attachZoom(scroll, grid);
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
 		// this draw is the same week drawn again, which stays where it was scrolled to.
-		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		// Both pinned rows — the weekday header and the strip under it — are taken out
+		// of the offset, so the hour it aims at is not hidden under them.
+		const hour = days.includes(todayYmd()) ? new Date().getHours() : 8;
 		const kept = this.keptScroll(CW_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
-			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - head.offsetHeight);
+			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+			scroll.scrollTop = kept ?? gridScrollTop(top, hour, hourHeight, pin.offsetHeight);
 		});
 	}
 
@@ -1060,31 +1192,30 @@ export class LamPanelView extends LamViewBase {
 		day: string,
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
-		single: boolean,
+		timeLine: boolean,
 	): void {
-		const placed = layoutDay(this.timedBlocks(day, events, tasks), day);
+		// A narrow column draws the cascade too, but a start slot it cannot hold
+		// keeps two blocks and counts the rest in a `+N` rather than squeezing them.
+		const placed = layoutDay(this.timedBlocks(day, events, tasks), day, {
+			slotLimit: NARROW_SLOT_LIMIT,
+		});
 		if (placed.length === 0) return;
 
-		const clusters = new Map<number, PlacedSegment[]>();
+		const groups = new Map<number, PlacedSegment[]>();
 		for (const segment of placed) {
-			const bucket = clusters.get(segment.cluster);
+			const bucket = groups.get(segment.group);
 			if (bucket) bucket.push(segment);
-			else clusters.set(segment.cluster, [segment]);
+			else groups.set(segment.group, [segment]);
 		}
 
-		for (const members of clusters.values()) {
-			const visible = single ? members.length : Math.min(members.length, COMPACT_COLUMNS);
-			const hidden = members.length - visible;
-			// The `+N` takes a slot of its own beside the visible blocks.
-			const slots = visible + (hidden > 0 ? 1 : 0);
-			for (const segment of members) {
-				if (segment.column < visible) this.renderCompactBlock(column, segment, segment.column, slots);
-			}
-			if (hidden > 0) this.renderCompactMore(column, members, visible, slots);
+		for (const members of groups.values()) {
+			const drawn = members.filter((segment) => !segment.hidden);
+			for (const segment of drawn) this.renderCompactBlock(column, segment, timeLine);
+			if (drawn.length < members.length) this.renderCompactMore(column, day, members, drawn);
 		}
 	}
 
-	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, slot: number, slots: number): void {
+	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, timeLine: boolean): void {
 		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
 		let consume = (): boolean => false;
@@ -1097,28 +1228,58 @@ export class LamPanelView extends LamViewBase {
 		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
 		else watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
-		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
-		block.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
 		block.title = instance ? instance.task.text : eventTooltip(segment.event);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
-		if (segment.event.icon) el(block, "span", "lam-icon", segment.event.icon);
-		el(block, "span", "lam-cw-event-title", segment.event.title);
+
+		// From the block's top edge: the emoji inline, the title wrapping under it, and
+		// the time on a line of its own when the height has one to give.
+		const head = el(block, "div", "lam-cw-event-head");
+		if (segment.event.icon) el(head, "span", "lam-icon", segment.event.icon);
+		el(head, "span", "lam-cw-event-title", segment.event.title);
+		el(block, "span", "lam-cw-event-time");
+
+		// Its own line box and the times it may write: `placeBlock` reads both, here
+		// and again on a zoom, and fills the line in when there is room for it.
+		block.dataset.lamLine = String(COMPACT_LINE);
+		block.dataset.lamPad = String(COMPACT_PAD);
+		block.toggleClass("is-timed", timeLine);
+		const range = blockTimeRange(segment.event);
+		const mark = segment.continuesBefore ? "↦ " : "";
+		block.dataset.lamTimeStart = `${mark}${formatTime(segment.event.start)}`;
+		block.dataset.lamTimeRange = range === "" ? "" : `${mark}${range}`;
+		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
+		// The cascade's own place, over the blocks a `+N` counts.
+		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
+		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 	}
 
+	/** The `+N` a narrow column's start slot counts what it could not draw in: a chip
+	 *  of its own, across the whole column, that opens the day. */
 	private renderCompactMore(
 		column: HTMLElement,
+		day: string,
 		members: PlacedSegment[],
-		slot: number,
-		slots: number,
+		drawn: PlacedSegment[],
 	): void {
+		const hourHeight = this.hourHeight();
+		// As many minutes as the chip's own height, so it is placed and zoomed like a
+		// block while staying one readable line tall.
+		const chipMinutes = Math.max(1, Math.ceil((COMPACT_MORE_HEIGHT / hourHeight) * 60));
 		const start = members.reduce((min, item) => Math.min(min, item.start), members[0].start);
-		const end = members.reduce((max, item) => Math.max(max, item.end), members[0].end);
-		const more = el(column, "div", "lam-cw-more", `+${members.length - slot}`);
-		placeBlock(more, start, Math.max(1, end - start), this.hourHeight(), "more");
-		more.style.left = `calc(${(slot * 100) / slots}% + ${SEGMENT_GAP}px)`;
-		more.style.width = `calc(${100 / slots}% - ${SEGMENT_GAP * 2}px)`;
-		more.setAttribute("aria-hidden", "true");
+		const top = moreChipTop(start, drawn.map((item) => item.end), chipMinutes);
+		const more = clickable(column, "div", "lam-cw-more", (evt) => {
+			evt.stopPropagation();
+			this.openDay(day);
+		});
+		placeBlock(more, top, chipMinutes, hourHeight, "more");
+		more.style.left = `${SEGMENT_GAP}px`;
+		more.style.width = `calc(100% - ${SEGMENT_GAP * 2}px)`;
+		more.style.zIndex = String(MORE_Z);
+		const count = members.length - drawn.length;
+		el(more, "span", "lam-cw-more-text", `+${count}`);
+		more.title = `${count} more on ${longDayLabel(day)} — open the day`;
+		more.setAttribute("aria-label", `${count} more on ${longDayLabel(day)}. Open the day.`);
 	}
 
 	/** The red "now" line, on today's column only. */
