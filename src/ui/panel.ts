@@ -592,7 +592,10 @@ export class LamPanelView extends LamViewBase {
 	/** `‹ ›`: one unit either way — in the narrow grid, the days across it. */
 	private step(delta: number): void {
 		if (this.panGrid()) {
+			// The days across it, and the focus day with them, so that `+` and Today keep
+			// their bearings on what is on screen.
 			this.narrowFirst = addDays(this.narrowStart(), delta * this.narrowDays);
+			this.focus = addDays(this.focus, delta * this.narrowDays);
 			this.redraw();
 			return;
 		}
@@ -1209,16 +1212,17 @@ export class LamPanelView extends LamViewBase {
 		// Three days across (or fewer) is wide enough to write a block's time under its
 		// title, and to draw the strip as chips; a seventh of a phone draws marks.
 		const timeLine = visibleDays <= TIME_LINE_DAYS;
-		// The pane's own height stands in until the box is drawn and can be measured.
-		this.narrowRoom = this.contentEl.clientHeight;
-		const hourHeight = this.hourHeight();
-		this.applyHourHeight(hourHeight);
 
 		const wrap = el(body, "div", "lam-cw");
 		// The whole grid — the pinned rows included — takes its sideways travel itself:
 		// it pans the days, and never opens Obsidian's side drawer.
 		ignoreSwipe(wrap);
 		const scroll = el(wrap, "div", "lam-cw-scroll");
+		// The room the hours have is what the lowest hour height has to fit 24 into, and
+		// the box can be measured now that it is here.
+		this.narrowRoom = scroll.clientHeight || this.narrowRoom;
+		const hourHeight = this.hourHeight();
+		this.applyHourHeight(hourHeight);
 		const inner = el(scroll, "div", "lam-cw-inner");
 		// The window drawn, the days of it across the box, and which of its days is at
 		// the left edge — all three of its rows read the same three numbers.
