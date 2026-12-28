@@ -1151,7 +1151,7 @@ export class LamSettingTab extends PluginSettingTab {
 		group.addSetting((setting) =>
 			setting
 				.setName("Markers per day")
-				.setDesc("How many a day cell draws before a + sums up the rest.")
+				.setDesc("How many a sidebar day cell draws before a + sums up the rest. The full calendar's month cells draw as many as fit.")
 				.addSlider((slider) =>
 					slider
 						.setLimits(MARKERS_PER_DAY_MIN, MARKERS_PER_DAY_MAX, 1)

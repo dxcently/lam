@@ -8,7 +8,6 @@
 	--lam-cw-gutter: 40px;
 	--lam-day-min: 0px;
 	--lam-cell-min: 4.5rem;
-	--lam-cell-h: 40px;
 	/* Bottom clearance under the last visible row. Off mobile the pane's own
 	   safe-area inset is all a list needs. */
 	--lam-safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -126,6 +125,7 @@
 	padding: 0 var(--size-4-2);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 0;
+	padding: var(--size-2-3) var(--size-4-2);
 	background: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -295,32 +295,51 @@
 	touch-action: pan-y;
 }
 
-.lam-month-grid.is-square {
+.lam-month-grid.is-fixed-rows {
+	/* 72px — PANEL_CELL_HEIGHT in `src/marks.ts`: three pixels of padding either
+	   side, the 18px day head, its 2px gap, two 13px emoji rows and the 2px between
+	   them, the corner count's own 12px line, the 1px hairline and 5px of spare. */
+	--lam-cell-h: 72px;
 	flex: 0 0 auto;
-	grid-template-rows: repeat(6, minmax(var(--lam-cell-h), auto));
+	grid-template-rows: repeat(6, var(--lam-cell-h));
 	overflow: visible;
 }
 
-.lam-month-grid.is-square .lam-cell {
-	aspect-ratio: 1 / 1;
+/* A phone's month cell is as wide as its column and 72px tall: the sidebar cell's
+   tight box, so the day number and two emoji rows fit under it. */
+.lam-month-grid.is-fixed-rows .lam-cell {
+	box-sizing: border-box;
 	min-height: var(--lam-cell-h);
+	gap: var(--size-2-1);
+	padding: 3px var(--size-2-1);
+	/* Where the corner count's own line sits (see `.lam-marks-count`). */
+	--lam-cell-pad-bottom: 3px;
+	/* A bigger cell counts in a bigger corner. */
+	--lam-count-size: 11px;
 }
 
-/* A square panel cell is tall enough for several mark rows: the fit pass, not a
-   fixed two-row clip, decides how many (see `fitGridMarks`). */
-.lam-month-grid.is-square .lam-dots {
+.lam-month-grid.is-fixed-rows .lam-cell-head {
+	min-height: 14px;
+}
+
+/* Two emoji rows and the count's line are the cell's own budget: the fit pass,
+   not a fixed clip, decides how many rows it really has (see `fitDayMarks`). */
+.lam-month-grid.is-fixed-rows .lam-dots {
 	max-height: none;
 }
 
-.lam-month-grid.is-square .lam-marks-count {
-	top: 2px;
+.lam-month-grid.is-fixed-rows .lam-marks-count {
 	right: 4px;
-	font-size: 11px;
 }
 
+/* "Show week numbers": a narrow leading column, one number per row — the week of
+   the row it opens. Its width is the numbers' own (the `min-content` below, set on
+   the heading and the number alike), so the column fits two digits and no more,
+   and the "W" and its numbers are centred in the same box. The mini-month in the
+   sidebar follows the same two rules. */
 .lam-has-weeks .lam-weekday-row,
 .lam-has-weeks .lam-month-grid {
-	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
+	grid-template-columns: min-content repeat(7, minmax(0, 1fr));
 }
 
 /* The column's own heading: one letter, faint, so the numbers under it are read
@@ -329,11 +348,23 @@
 	color: var(--text-faint);
 }
 
+/* Two tabular digits and a hair of padding either side: one width for the heading
+   and the numbers (both are set at `--font-ui-smaller`), so the column is sized
+   once and both grids get it. */
+.lam-week-num,
+.lam-week-head {
+	min-width: calc(2ch + var(--size-4-1) + 2 * var(--size-2-1));
+	padding-inline: var(--size-2-1);
+}
+
+/* A week number: faint, a step smaller, tabular, and not a target — nothing in
+   the grid treats a tap on it as anything. It carries the same hairlines as the
+   cells beside it, so the grid still reads as one table, and its top padding is
+   the cell's own, so its line begins where the day number's does. */
 .lam-week-num {
 	display: flex;
 	align-items: flex-start;
 	justify-content: center;
-	min-width: 0;
 	padding: var(--size-4-1) 0;
 	overflow: hidden;
 	border-right: 1px solid var(--background-modifier-border);
@@ -345,9 +376,29 @@
 	pointer-events: none;
 }
 
-.lam-sidebar-month .lam-week-num {
+/* The number's own line box is the day head's — `.lam-cell-head`'s min-height, its
+   items centred — so a week number sits on its row's day-number baseline, in a
+   square panel cell as anywhere else. */
+.lam-week-label {
+	display: flex;
 	align-items: center;
-	padding: var(--size-2-1);
+	justify-content: center;
+	min-height: var(--lam-week-line, 16px);
+}
+
+/* In the sidebar mini-month the cells are hairlines UNDER each week only, with no
+   vertical rules: the week number follows them (and the last row ends on nothing,
+   like the cells beside it). Its line box is the compact cell's head — 14px, under
+   the same 3px of padding — so the number is level with the day numbers beside it
+   instead of centred down a 48px row. The phone's panel month is drawn the same
+   way (0.6.48): one tight cell, one 14px head, in both. */
+.lam-sidebar-month .lam-week-num,
+.lam-month-grid.is-fixed-rows .lam-week-num {
+	padding: 3px 0;
+	--lam-week-line: 14px;
+}
+
+.lam-sidebar-month .lam-week-num {
 	border-right: 0;
 }
 
@@ -571,19 +622,24 @@
 .lam-cell {
 	container-type: inline-size;
 	container-name: lam-day;
+	/* The corner count's own size, which the fit reserves a line for: the sidebar's
+	   9px, a panel cell's 11px (see `fitDayMarks`). */
+	--lam-count-size: 9px;
 }
 
-/* The corner a day cell's hidden count sits in. */
+/* The corner a day cell's hidden count sits in: the bottom-right, in the space the
+   fit pass keeps for it under the last mark row — never over a mark. */
 .lam-marks-host {
 	position: relative;
 }
 
 .lam-marks-count {
 	position: absolute;
-	top: 1px;
-	right: 3px;
+	right: 2px;
+	/* The cell's own bottom padding, so the line sits inside its content box. */
+	bottom: var(--lam-cell-pad-bottom, var(--size-4-1));
 	color: var(--text-muted);
-	font-size: 9px;
+	font-size: var(--lam-count-size, 9px);
 	line-height: 1;
 	pointer-events: none;
 }
@@ -727,6 +783,19 @@
    are not there: the title is the whole of the row after the lead. */
 .lam-day-rows.is-title-only {
 	grid-template-columns: max-content minmax(0, 1fr);
+}
+
+/* One row with no trailing cell: its title cell borrows the column the "3 d.
+   late" would have used, so the title runs to the row's end. A row that does
+   carry that badge keeps its columns, and every title still starts at one left. */
+.lam-row.is-title-only > .lam-row-main {
+	grid-column: 2 / -1;
+}
+
+/* An untimed task has no lead cell — its box and title are one run through the
+   first two columns — so with no badge the run takes the whole row. */
+.lam-row.is-title-only > .lam-row-run {
+	grid-column: 1 / -1;
 }
 
 .lam-row {
@@ -1628,6 +1697,8 @@
 	/* Lighter than a panel cell: the day number and its marks sit close, and the
 	   padding above and below is the hairline's room and nothing more. */
 	padding: 3px var(--size-2-1);
+	/* Where the corner count's own line sits (see `.lam-marks-count`). */
+	--lam-cell-pad-bottom: 3px;
 	border: 0;
 	/* One hairline under each week; the last week ends on nothing. */
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -2691,7 +2762,7 @@ body:not(.is-phone) .lam-modal-buttons {
 /* The panel's month cells are bigger than the sidebar's, so their emoji follow the
    cell — a fifth of it, 11px at the least and 16px at the most — box and font alike,
    so a phone's cell holds whole rows rather than one it barely fits. */
-.lam-month-grid.is-square .lam-icon-mark {
+.lam-month-grid.is-fixed-rows .lam-icon-mark {
 	width: clamp(11px, 20cqw, 16px);
 	font-size: clamp(11px, 20cqw, 16px);
 }
@@ -2786,4 +2857,147 @@ body:not(.is-phone) .lam-modal-buttons {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- the filter sheet (one Obsidian Modal) ---------------- */
+
+/* Three lines of switches and one list of calendars, then the two actions — drawn
+   once, updated in place, so a tick never closes the sheet (0.6.48). */
+.lam-filter-sheet {
+	padding-top: 0;
+}
+
+.lam-filter-kinds {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+	padding-bottom: var(--size-4-3);
+}
+
+/* "Show   [Events ⚫] [Tasks ⚫]": the name is a fixed muted column, so the two
+   lines' switches start at one left. */
+.lam-filter-line {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.lam-filter-name {
+	flex: 0 0 auto;
+	min-width: 4.5rem;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.lam-filter-switches,
+.lam-filter-chips {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.lam-filter-switches {
+	column-gap: var(--size-4-4);
+}
+
+.lam-filter-switch {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+
+.lam-filter-label,
+.lam-filter-chip {
+	padding: 2px var(--size-2-2);
+	border-radius: var(--radius-s);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.lam-filter-chip {
+	background: var(--background-modifier-hover);
+}
+
+/* The one "When" choice on screen: accent-filled, like the header's active mode. */
+.lam-filter-chip.is-selected {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.lam-filter-calendars {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	padding: var(--size-4-2) 0;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+/* A source's heading, and only when there is more than one source to tell apart. */
+.lam-filter-group {
+	padding: var(--size-4-1) 0 2px;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.lam-filter-calendar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-height: 36px;
+	font-size: var(--font-ui-medium);
+}
+
+.lam-filter-dot {
+	flex: 0 0 auto;
+	font-size: 10px;
+	line-height: 1;
+}
+
+.lam-filter-calendar-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.lam-filter-calendar-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* Where else the calendar is read from — "also in Calendars/personal.ics". */
+.lam-filter-note {
+	overflow: hidden;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-filter-actions {
+	display: flex;
+	gap: var(--size-4-2);
+	padding-top: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.lam-filter-action {
+	flex: 1 1 auto;
+	min-height: 36px;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: none;
+	box-shadow: none;
+	color: var(--text-normal);
+	cursor: pointer;
+}
+
+.lam-filter-action:hover {
+	background: var(--background-modifier-hover);
 }

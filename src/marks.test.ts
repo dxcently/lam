@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+	MARK_COUNT_GAP,
+	MARK_COUNT_SIZE,
 	MARK_GAP,
 	MARK_GAP_TIGHT,
+	MARK_ICON_ROW,
+	MARK_ICON_SIZE,
 	MARK_SIZE,
 	MARK_SLOTS,
 	MARKERS_DOTS_CLASS,
@@ -11,9 +15,14 @@ import {
 	MARKERS_SQUARES_CLASS,
 	MARKERS_SQUIRCLES_CLASS,
 	MARKER_STYLE_CLASSES,
+	PANEL_CELL_HEIGHT,
+	PANEL_COUNT_SIZE,
 	SMALL_MARK_SLOTS,
 	clampMarkersPerDay,
+	countLineHeight,
+	countWidth,
 	dayMarkPlan,
+	fitDayMarks,
 	fitMarks,
 	markRowWidth,
 	markRows,
@@ -24,6 +33,7 @@ import {
 	markerColor,
 	markerStyleClass,
 	readMarkerStyle,
+	type MarksRoom,
 } from "./marks";
 
 describe("markRowWidth", () => {
@@ -370,5 +380,194 @@ describe("markRowsInHeight", () => {
 	it("asks nothing of a gap when rows sit flush", () => {
 		expect(markRowsInHeight(30, 15, 0)).toBe(2);
 		expect(markRowsInHeight(29, 15, 0)).toBe(1);
+	});
+});
+
+describe("countLineHeight", () => {
+	it("is the count's own font size and the gap above it", () => {
+		expect(countLineHeight(MARK_COUNT_SIZE)).toBe(MARK_COUNT_SIZE + MARK_COUNT_GAP);
+		expect(countLineHeight(11)).toBe(11 + MARK_COUNT_GAP);
+	});
+
+	it("never asks for a negative line", () => {
+		expect(countLineHeight(-4)).toBe(MARK_COUNT_GAP);
+		expect(countLineHeight(Number.NaN)).toBe(MARK_COUNT_GAP);
+	});
+});
+
+describe("countWidth", () => {
+	it("is the label's own digits and the gap beside them", () => {
+		expect(countWidth("+3", 9)).toBe(Math.ceil(2 * 9 * 0.62) + MARK_COUNT_GAP);
+		expect(countWidth("+12", 11)).toBe(Math.ceil(3 * 11 * 0.62) + MARK_COUNT_GAP);
+	});
+
+	it("gives a longer label a wider corner", () => {
+		expect(countWidth("+12", 9)).toBeGreaterThan(countWidth("+3", 9));
+		expect(countWidth("+3", 11)).toBeGreaterThan(countWidth("+3", 9));
+	});
+
+	it("keeps only the gap for a label it cannot measure", () => {
+		expect(countWidth("", 9)).toBe(MARK_COUNT_GAP);
+		expect(countWidth("+3", Number.NaN)).toBe(MARK_COUNT_GAP);
+	});
+});
+
+describe("fitDayMarks", () => {
+	// A panel month cell's dots: 5px marks, 2px apart, four to a 30px row — and a
+	// 15px row of them with a 2px gap.
+	const rowWidth = 30;
+	const rowHeight = 15;
+	const rowGap = 2;
+	const gap = MARK_GAP;
+	const dot = MARK_SIZE;
+	const count = (total: number) => ({ size: MARK_COUNT_SIZE, label: hiddenMarkLabel(total), total });
+	const widths = (howMany: number): number[] => new Array(howMany).fill(dot);
+	// Five 15px rows and the four 2px gaps between them.
+	const fiveRows = 5 * rowHeight + 4 * rowGap;
+
+	it("reserves nothing for a day the cell fits whole", () => {
+		const fit = fitDayMarks(widths(3), rowWidth, { free: fiveRows, rows: 5 }, gap, rowHeight, rowGap, count(3));
+		expect(fit).toEqual({ drawn: 3, rows: 1, free: fiveRows, countLine: false });
+	});
+
+	it("reserves the count's line for a day the cap cut, even where the rows hold", () => {
+		// Two slots drawn, eight items: the corner says "+6", so its line is kept.
+		const fit = fitDayMarks(widths(2), rowWidth, { free: fiveRows, rows: 5 }, gap, rowHeight, rowGap, count(8));
+		expect(fit).toEqual({ drawn: 2, rows: 1, free: fiveRows - countLineHeight(MARK_COUNT_SIZE), countLine: true });
+	});
+
+	it("gives an overflowing day the count's line without losing a row it has slack for", () => {
+		const room = { free: fiveRows + 10, rows: 5 };
+		const fit = fitDayMarks(widths(24), rowWidth, room, gap, rowHeight, rowGap, count(24));
+		// 24 marks need six rows; 93px of room less the count's 10px line is still five.
+		expect(fit).toEqual({ drawn: 20, rows: 5, free: fiveRows, countLine: true });
+	});
+
+	it("loses exactly one row when the count's line is all that does not fit", () => {
+		const room = { free: fiveRows, rows: 5 };
+		const fit = fitDayMarks(widths(24), rowWidth, room, gap, rowHeight, rowGap, count(24));
+		expect(fit).toEqual({ drawn: 16, rows: 4, free: fiveRows - countLineHeight(MARK_COUNT_SIZE), countLine: true });
+	});
+
+	it("keeps the only row it has, the count moving to the row's right end", () => {
+		const fit = fitDayMarks(widths(11), 60, { free: rowHeight, rows: 1 }, gap, rowHeight, rowGap, count(11));
+		// 60px less twice the count's own width still holds three of the eleven marks.
+		expect(fit).toEqual({ drawn: 3, rows: 1, free: rowHeight, countLine: false });
+		const used = 3 * dot + 2 * gap;
+		expect((60 - used) / 2).toBeGreaterThanOrEqual(countWidth(hiddenMarkLabel(11), MARK_COUNT_SIZE));
+	});
+
+	it("draws no mark at all in a row too narrow for one beside the count", () => {
+		const fit = fitDayMarks(widths(11), rowWidth, { free: rowHeight, rows: 1 }, gap, rowHeight, rowGap, count(11));
+		// A 30px row cannot hold a mark AND the count: the corner says what is missing.
+		expect(fit).toEqual({ drawn: 0, rows: 0, free: rowHeight, countLine: false });
+	});
+
+	it("never loses the one row a cell too short for the count's line has", () => {
+		// The line would eat the whole row, so the row is kept at full height.
+		const tall = { size: 40, label: "+11", total: 11 };
+		const fit = fitDayMarks(widths(11), 60, { free: rowHeight, rows: 1 }, gap, rowHeight, rowGap, tall);
+		expect(fit.free).toBe(rowHeight);
+		expect(fit.countLine).toBe(false);
+	});
+
+	it("reserves nothing at all for an empty day", () => {
+		expect(fitDayMarks([], rowWidth, { free: fiveRows, rows: 5 }, gap, rowHeight, rowGap, count(0))).toEqual({
+			drawn: 0,
+			rows: 0,
+			free: fiveRows,
+			countLine: false,
+		});
+	});
+});
+
+describe("a phone panel cell against the sidebar's", () => {
+	// The boxes styles.css gives each cell (0.6.48). A month cell's emoji is an
+	// 11px glyph in a box with 1px above and below: a 13px row.
+	const emoji = MARK_ICON_ROW;
+	const rowGap = MARK_GAP;
+
+	/** A day cell's room, from its height, its head line and its own gap. */
+	function cellRoom(height: number, head: number, gap: number): MarksRoom {
+		return markRoom({
+			top: 0,
+			bottom: height,
+			paddingTop: 3,
+			paddingBottom: 3,
+			borderBottom: 1,
+			headBottom: 3 + head,
+			gap,
+			rowHeight: emoji,
+			rowGap,
+		});
+	}
+
+	// The phone panel: the narrow grid's fixed 72px row, an 18px head, the 2px gap.
+	const panelRoom = cellRoom(PANEL_CELL_HEIGHT, 18, 2);
+	// The sidebar: the compact grid's 48px row, the same tight padding and head.
+	const sideRoom = cellRoom(48, 14, 0);
+	// The sidebar's view caps its marks at two rows, whatever the room says.
+	const sideRows: MarksRoom = { free: sideRoom.free, rows: Math.min(2, sideRoom.rows) };
+
+	it("is 72px: two emoji rows and the count's own line under the day number", () => {
+		const sum = 3 + 3 + 18 + 2 + (emoji * 2 + MARK_GAP) + countLineHeight(PANEL_COUNT_SIZE) + 1 + 5;
+		expect(sum).toBe(PANEL_CELL_HEIGHT);
+		expect(PANEL_CELL_HEIGHT).toBe(72);
+		// 72 less 3+3 of padding, the 1px hairline, the 18px head and its 2px gap.
+		expect(panelRoom.free).toBe(45);
+		expect(panelRoom.rows).toBe(3);
+	});
+
+	it("draws at least as many of twelve emoji as the sidebar does, and counts the rest", () => {
+		const widths = new Array(12).fill(MARK_ICON_SIZE);
+		const panel = fitDayMarks(
+			widths,
+			44,
+			panelRoom,
+			MARK_GAP,
+			emoji,
+			rowGap,
+			{ size: PANEL_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+		);
+		const sidebar = fitDayMarks(
+			widths,
+			35,
+			sideRows,
+			MARK_GAP_TIGHT,
+			emoji,
+			rowGap,
+			{ size: MARK_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+		);
+		// Two rows of three across a 44px cell, and the count's own line under them.
+		expect(panel.drawn).toBe(6);
+		expect(panel.countLine).toBe(true);
+		expect(panel.free).toBe(panelRoom.free - countLineHeight(PANEL_COUNT_SIZE));
+		expect(panel.drawn).toBeGreaterThanOrEqual(sidebar.drawn);
+	});
+
+	it("is never behind the sidebar's cell, however narrow the phone's column is", () => {
+		const widths = new Array(12).fill(MARK_ICON_SIZE);
+		for (let panelWidth = 30; panelWidth <= 44; panelWidth++) {
+			const gap = panelWidth <= 40 ? MARK_GAP_TIGHT : MARK_GAP;
+			const panel = fitDayMarks(
+				widths,
+				panelWidth,
+				panelRoom,
+				gap,
+				emoji,
+				rowGap,
+				{ size: PANEL_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+			);
+			const sidebar = fitDayMarks(
+				widths,
+				panelWidth - 9,
+				sideRows,
+				MARK_GAP_TIGHT,
+				emoji,
+				rowGap,
+				{ size: MARK_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+			);
+			expect(panel.drawn).toBeGreaterThanOrEqual(sidebar.drawn);
+		}
 	});
 });

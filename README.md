@@ -124,7 +124,10 @@ result, a `lam` block — wears a 3px colour edge down its left side in its
 calendar's colour instead of its calendar's name (a task's edge is the Tasks
 calendar's colour); a task row never names the note it lives in — that stays in
 the task's note — and carries nothing after its title but `N d. late` when it is
-overdue. The grids' chips and blocks are unchanged.
+overdue. A row with no `N d. late` runs its title to the row's own end, so the
+column that badge would have used is never left empty; rows that do carry one
+keep their columns, so every title still starts at one left. The grids' chips
+and blocks are unchanged.
 
 A day's double click — or a press-and-hold on a phone — makes an all-day event
 on it. On the panel, `‹` `›` step the range, the range label opens **Go to
@@ -149,6 +152,11 @@ today (or the latest one behind it), and the upcoming come first, nearest today
 first. Picking a found item opens the full calendar on its day, with the item's
 own popup over it. **Open calendar view** and **Open full calendar** skip the
 question and open one straight away.
+
+The pane's own **⋮** menu carries Lam's **Go to today**, **Filters…**, **Refresh
+calendars** and **Lam settings**, and each view adds the way to the other —
+**Open in sidebar** from the full calendar, **Open full calendar** from the
+sidebar.
 
 ## The event popup
 
@@ -203,15 +211,15 @@ title** whenever a rule changed it, and search finds an event by either title.
 
 Any event — even one in a calendar Lam may not write — and any task can wear one
 emoji instead of its marker. In the sidebar's month and in the panel's **Month**
-the emoji is drawn where the day's dot or ring would be, in the same slot order
-and under the same **Markers per day** cap; its box is exactly as wide as its
-font, so a row's width is predictable, and in the panel's **Month** that box is a
-quarter of the cell's width (11 to 16px) so a phone's narrow cell still holds
-three. A cell draws only the whole rows of them it really has room for — two in
-the sidebar's month, and in the panel's **Month** whatever fits between the day
-number and the cell's own content box, with a row cut in half never counted — and
-drops the last ones for a `+` that is always drawn whole, so nothing spills into
-the week below. **Year** keeps its plain marks.
+the emoji is drawn where the day's dot or ring would be, in the same slot order;
+its box is exactly as wide as its font, so a row's width is predictable, and in
+the panel's **Month** that box is a quarter of the cell's width (11 to 16px) so a
+phone's narrow cell still holds three. A cell draws only the whole rows of them it
+really has room for, with a row cut in half never counted: two in the sidebar's
+month, under the **Markers per day** cap, and in the panel's **Month** whatever
+fits in its fixed 72px row — no cap there, only the room — and the corner's `+N`
+counts the rest, always drawn whole, so nothing spills into the week below.
+**Year** keeps its plain marks.
 Everywhere else — lists, chips, week and day blocks, the popup's title line — it
 sits before the title, a small gap away. It is never part of the title, so search,
 title rules and sorting still see the text alone.
@@ -345,7 +353,10 @@ The filter icon is in both headers, and it is the whole filter:
   **once**, under the server, in the server's colour, with the file's path under
   its name (*also in `Calendars/personal.ics`*): ticking it shows or hides both.
 
-The icon turns accent-coloured whenever anything differs from the defaults.
+The sheet stays open while you work through it — it is one window whose own rows
+change as you tick, not a menu that reopens — so every change applies to the views
+behind it straight away and it closes only when you close it. The icon turns
+accent-coloured whenever anything differs from the defaults.
 **Refresh** re-reads every calendar and runs a publish round; **Reset filters**
 puts both kinds on, When back to All, Open on, Done off, and every calendar
 shown.
@@ -389,8 +400,9 @@ a Replace with, the calendar it applies to, moved up or down or removed.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
-markers a day shows (*Markers per day*, 3–10 — a day cell fills every whole row it
-has room for and counts what it left out as `+N` in its corner), the week's first
+markers a sidebar day cell shows (*Markers per day*, 3–10 — a cell fills every whole row it
+has room for and counts what it left out as `+N` in its bottom-right corner; the full
+calendar's month cells are capped by their own 72px row instead), the week's first
 day, week numbers, day numbers.
 
 ## Privacy

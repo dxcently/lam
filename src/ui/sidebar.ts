@@ -1,6 +1,6 @@
 /** The sidebar: a compact month, its day agenda and the Upcoming list. */
 
-import type { WorkspaceLeaf } from "obsidian";
+import type { Menu, WorkspaceLeaf } from "obsidian";
 import {
 	addDays,
 	addMonths,
@@ -37,6 +37,7 @@ import {
 	renderSyncNote,
 	todayIcon,
 	watchLongPress,
+	weekNumberCell,
 	type LamHost,
 } from "./view";
 import type { TaskInstance } from "../types";
@@ -72,6 +73,11 @@ export class LamSidebarView extends LamViewBase {
 
 	getIcon(): string {
 		return "calendar-days";
+	}
+
+	/** What decides the layout: the month on screen and the day selected in it. */
+	protected layoutKey(): string {
+		return `${this.month} ${this.selectedDay}`;
 	}
 
 	/** The month grid plus the span Upcoming looks ahead — the events needed. */
@@ -150,8 +156,9 @@ export class LamSidebarView extends LamViewBase {
 			this.redraw();
 			return;
 		}
-		body.empty();
-		this.renderBody(body);
+		// A search keystroke draws the body again around the same month and day, so
+		// what was scrolled stays scrolled.
+		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
 		this.scheduleFit();
 	}
 
@@ -173,6 +180,21 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});
+	}
+
+	/** The one thing that goes back to today: today becomes the selected day. */
+	protected goToday(): void {
+		this.select(todayYmd());
+	}
+
+	/** The pane menu's own item: the same calendars, in a full tab. */
+	protected paneMenuExtras(menu: Menu): void {
+		menu.addItem((item) =>
+			item
+				.setTitle("Open full calendar")
+				.setIcon("maximize-2")
+				.onClick(() => void this.host.openPanel()),
+		);
 	}
 
 	/** The month label: "Go to date", jumping the mini-month and selecting the day. */	private goToDate(): void {
@@ -220,9 +242,7 @@ export class LamSidebarView extends LamViewBase {
 		attachSwipe(grid, (delta) => this.step(delta));
 		const days = monthGrid(this.month, weekStart);
 		days.forEach((day, index) => {
-			if (weekColumn && index % 7 === 0) {
-				el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
-			}
+			if (weekColumn && index % 7 === 0) weekNumberCell(grid, weekNumber(day, weekStart));
 			let consumePress = (): boolean => false;
 			const cell = clickable(grid, "div", "lam-cell lam-compact-cell", () => {
 				if (consumePress()) return;

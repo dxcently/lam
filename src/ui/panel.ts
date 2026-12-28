@@ -1,6 +1,6 @@
 /** The full calendar: Year, Month, Week, Day and Agenda. */
 
-import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
+import { Menu, Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
 	dayLabel,
@@ -30,9 +30,11 @@ import { isDone } from "../tasks";
 import { checkboxLook } from "../statuses";
 import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
 import {
+	CW_SCROLL_KEY,
 	GoToDateModal,
 	HeaderSearch,
 	LamViewBase,
+	TG_SCROLL_KEY,
 	VIEW_TYPE_LAM_PANEL,
 	attachSwipe,
 	cellMarkRoom,
@@ -55,6 +57,7 @@ import {
 	watchEventLongPress,
 	watchLongPress,
 	watchTaskStatusMenu,
+	weekNumberCell,
 	type LamHost,
 	type MarksRoom,
 } from "./view";
@@ -173,7 +176,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	getDisplayText(): string {
-		return "Lam — full calendar";
+		return "Full calendar";
 	}
 
 	getIcon(): string {
@@ -321,14 +324,21 @@ export class LamPanelView extends LamViewBase {
 			this.redraw();
 			return;
 		}
-		body.empty();
-		this.renderBody(body);
+		// A search keystroke draws the body again around the same mode and day, so
+		// what was scrolled stays scrolled.
+		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
 		this.scheduleFit();
 	}
 
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
 		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
+	}
+
+	/** What decides the layout: the mode, the day, and which grid a pane that narrow
+	 *  gets. A redraw that draws the same one again keeps its scroll. */
+	protected layoutKey(): string {
+		return `${this.mode} ${this.focus} ${this.narrow ? "narrow" : "wide"}`;
 	}
 
 	/** A month cell's marks use every whole row of free height below its day
@@ -359,6 +369,16 @@ export class LamPanelView extends LamViewBase {
 		iconButton(actions, todayIcon(), "Today", () => this.goToday());
 		this.search.button(actions);
 		calendarFilterButton(actions, this.host, this);
+	}
+
+	/** The pane menu's own item: the sidebar has the same month, one click away. */
+	protected paneMenuExtras(menu: Menu): void {
+		menu.addItem((item) =>
+			item
+				.setTitle("Open in sidebar")
+				.setIcon("panel-right")
+				.onClick(() => void this.host.openSidebar()),
+		);
 	}
 
 	private renderFilterChip(parent: HTMLElement): void {
@@ -429,7 +449,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	/** The only thing that goes back to today. */
-	private goToday(): void {
+	protected goToday(): void {
 		this.focus = todayYmd();
 		this.redraw();
 	}
@@ -511,7 +531,7 @@ export class LamPanelView extends LamViewBase {
 			el(weekdays, "div", "lam-weekday", label);
 		}
 
-		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-square" : "lam-month-grid");
+		const grid = el(wrap, "div", this.narrow ? "lam-month-grid is-fixed-rows" : "lam-month-grid");
 		// A swipe over the cells is Lam's, not Obsidian's: the grid steps a month, and
 		// swiping the headings or the agenda below still opens the drawers.
 		ignoreSwipe(grid);
@@ -519,7 +539,7 @@ export class LamPanelView extends LamViewBase {
 		days.forEach((day, index) => {
 			// One cell per week, opening its row: the number is the row's, so only the
 			// first day of each week draws it.
-			if (weekColumn && index % 7 === 0) el(grid, "div", "lam-week-num", String(weekNumber(day, weekStart)));
+			if (weekColumn && index % 7 === 0) weekNumberCell(grid, weekNumber(day, weekStart));
 			this.renderMonthCell(grid, day, month, events, tasks);
 		});
 
@@ -556,9 +576,12 @@ export class LamPanelView extends LamViewBase {
 		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
+			// A phone's cell is limited only by what fits: every mark is built, the
+			// fit pass keeps the ones its 72px hold, and the corner counts the rest.
+			// "Markers per day" caps the sidebar, not this grid.
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor(), {
 				done: (event) => this.host.isEventDone(event),
-				cap: this.host.settings.markersPerDay,
+				cap: slice.allDay.length + slice.timed.length + slice.tasks.length,
 				icons: true,
 				count: true,
 			});
@@ -725,12 +748,14 @@ export class LamPanelView extends LamViewBase {
 
 		this.attachZoom(scroll, grid);
 
-		// Open on the current hour — or on 08:00 when today is not on screen.
+		// Open on the current hour — or on 08:00 when today is not on screen — unless
+		// this draw is the same week drawn again, which stays where it was scrolled to.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		const kept = this.keptScroll(TG_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * hourHeight - header.offsetHeight);
+			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - header.offsetHeight);
 		});
 	}
 
@@ -1019,12 +1044,14 @@ export class LamPanelView extends LamViewBase {
 		// The same zoom as the wide grid: one height, shared by every time grid.
 		this.attachZoom(scroll, grid);
 
-		// Open on the current hour — or on 08:00 when today is not on screen.
+		// Open on the current hour — or on 08:00 when today is not on screen — unless
+		// this draw is the same week drawn again, which stays where it was scrolled to.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		const kept = this.keptScroll(CW_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * hourHeight - head.offsetHeight);
+			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - head.offsetHeight);
 		});
 	}
 

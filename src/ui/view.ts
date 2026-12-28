@@ -30,23 +30,25 @@ import {
 	taskLateLabel,
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
-import type { FilterMenuView } from "./filterMenu";
+import { openFilterSheet, type FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
+import { scrollKey, scrollMemo, scrollOffset } from "../scroll";
 import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
+	MARK_COUNT_SIZE,
 	MARK_GAP,
 	MARK_SIZE,
 	MARK_SLOTS,
 	MARKER_STYLE_CLASSES,
 	dayMarkPlan,
-	fitMarks,
+	fitDayMarks,
 	hiddenMarkCount,
 	hiddenMarkLabel,
 	markRoom,
-	markRows,
 	markerColor,
 	markerStyleClass,
+	type CountFit,
 	type MarksRoom,
 } from "../marks";
 
@@ -119,6 +121,10 @@ export interface LamHost {
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
+	/** Reveal the sidebar view, reusing its leaf when it is open. */
+	openSidebar(): Promise<void>;
+	/** Open Obsidian's settings on Lam's own tab. */
+	openSettings(): void;
 	/** Open the "new event" form for Lam's own calendar, pre-filled from `seed`. */
 	createEvent(seed: EventSeed): void;
 	editEvent(event: CalendarEvent): void;
@@ -645,12 +651,18 @@ function rowTime(lead: HTMLElement, text: string, target?: DoneTarget, keyword =
 	}
 }
 
+/** The class a row wears when it has no trailing cell: its title then runs to the
+ *  row's own end instead of stopping where a badge would have started. */
+const TITLE_ONLY_CLASS = "is-title-only";
+
 /** The row's trailing cell: nothing but how late it is, when it is. A late task
- *  wears the same one as a late event, and no other row has a third cell. */
-function rowLate(row: HTMLElement, late: string): void {
-	if (late === "") return;
+ *  wears the same one as a late event, and no other row has a third cell — so a row
+ *  that gets none says so, and takes that column back for its title. */
+function rowLate(row: HTMLElement, late: string): boolean {
+	if (late === "") return false;
 	const right = el(row, "span", RIGHT_CLASS);
 	el(right, "span", "lam-row-when is-late lam-row-late", late);
+	return true;
 }
 
 /** Two checkbox characters naming the same status — `[X]` is `[x]`. */
@@ -893,7 +905,7 @@ function renderTaskRow(host: LamHost, parent: HTMLElement, instance: TaskInstanc
 	const color = tasksColor(host.settings.calendars);
 	const edge = markerColor(color);
 	if (edge !== "") row.style.setProperty("--lam-row-edge", edge);
-	rowLate(row, late ?? "");
+	if (!rowLate(row, late ?? "")) row.addClass(TITLE_ONLY_CLASS);
 }
 
 function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent): void {
@@ -931,7 +943,7 @@ function renderEventRow(host: LamHost, parent: HTMLElement, event: CalendarEvent
 	if (status === "tentative") el(title, "span", "lam-row-flag", "tentative");
 
 	// No calendar name: the row's colour edge says which calendar it is.
-	rowLate(row, state.late);
+	if (!rowLate(row, state.late)) row.addClass(TITLE_ONLY_CLASS);
 	row.addEventListener("click", () => showEventModal(host, event));
 	watchEventLongPress(host, row, event);
 }
@@ -1133,7 +1145,7 @@ export function renderDayRows(
  *  run to the edge instead of stopping where a label would have started. */
 function fitRowColumns(list: HTMLElement): void {
 	if (list.querySelector(`.${RIGHT_CLASS}`)) return;
-	list.addClass("is-title-only");
+	list.addClass(TITLE_ONLY_CLASS);
 }
 
 /** How many compact chips a day's slice can produce at most. */
@@ -1188,6 +1200,13 @@ export function renderDayChips(
 	}
 }
 
+/** A row's week number, in either month grid: one leading cell holding the number
+ *  in the day number's own line box, so the two sit on one baseline (styles.css). */
+export function weekNumberCell(parent: HTMLElement, week: number): void {
+	const cell = el(parent, "div", "lam-week-num");
+	el(cell, "span", "lam-week-label", String(week));
+}
+
 /** The one marker-style class a root (or a title line) wears: a style replaces
  *  the last, so a change of setting cannot leave two of them on the element. */
 function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): void {
@@ -1195,9 +1214,11 @@ function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): vo
 	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
 }
 
-/** What a day's marks are drawn with: the "Markers per day" cap, the emoji slot,
- *  the done test, and whether the cell's corner counts what it left out. */
+/** What a day's marks are drawn with: how many to build, the emoji slot, the done
+ *  test, and whether the cell's corner counts what it left out. */
 export interface DayMarksOptions {
+	/** How many marks to build — "Markers per day", which caps the sidebar's cells;
+	 *  a phone panel cell passes the day's whole count and lets the fit decide. */
 	cap?: number;
 	icons?: boolean;
 	done?: (event: CalendarEvent) => boolean;
@@ -1239,8 +1260,9 @@ function writeMarksCount(marks: DayMarks, drawn: number): void {
 	marks.badge.setText(text);
 }
 
-/** A day's marks in a cell: `cap` of them ("Markers per day"), and a corner count
- *  of what was left out — by the cap or by the room the cell has. */
+/** A day's marks in a cell: `cap` of them ("Markers per day", the sidebar's cap, or
+ *  all of them in a phone panel cell), and a corner count of what was left out — by
+ *  that cap or by the room the cell has. */
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
@@ -1300,10 +1322,12 @@ interface MarksBox {
 	gap: number;
 	rowHeight: number;
 	rowGap: number;
-	/** The rows the cell has room for. */
-	rows: number;
-	/** The height those rows may take: the cell's own free height, at most. */
-	free: number;
+	/** The room the cell has for marks: its free height and the whole rows in it,
+	 *  before the corner count's own line is taken (`fitDayMarks`). */
+	room: MarksRoom;
+	/** The corner count this cell would wear: its size, the longest label it can
+	 *  wear, and the day's whole count. */
+	count: CountFit;
 }
 
 /** A computed length in px, or `fallback` when it is not one (`normal`, `auto`). */
@@ -1342,6 +1366,9 @@ function measureDayMarks(
 	const rowWidth = container.clientWidth;
 	if (!(rowWidth > 0) || !(rowHeight > 0)) return null;
 	const room = rowsFor(cell, rowHeight, rowGap);
+	// The count's own line is reserved off the day's whole count, the marks the cap
+	// cut included — those are hidden items the corner has to say.
+	const total = dayMarks.get(container)?.total ?? widths.length;
 	return {
 		container,
 		marks,
@@ -1351,8 +1378,8 @@ function measureDayMarks(
 		gap,
 		rowHeight,
 		rowGap,
-		rows: Math.max(1, room.rows),
-		free: room.free,
+		room,
+		count: { size: cssPx(style.getPropertyValue("--lam-count-size"), MARK_COUNT_SIZE), label: hiddenMarkLabel(total), total },
 	};
 }
 
@@ -1377,14 +1404,16 @@ export function cellMarkRoom(cell: HTMLElement, rowHeight: number, rowGap: numbe
 	});
 }
 
-/** Write one measured box: draw as many marks as its rows hold, drop the rest from
- *  the end into the stash, and let the cell's corner count what is not drawn. */
+/** Write one measured box: draw as many marks as its room holds — the corner
+ *  count's own line taken out when the day has more — drop the rest from the end
+ *  into the stash, and let that corner count what is not drawn. */
 function applyDayMarks(box: MarksBox): void {
 	const all: StashedMark[] = [
 		...box.marks.map((node, index) => ({ node, width: box.widths[index] })),
 		...box.stash,
 	];
-	const drawn = Math.min(fitMarks(box.widths, box.rowWidth, box.rows, box.gap), all.length);
+	const fit = fitDayMarks(box.widths, box.rowWidth, box.room, box.gap, box.rowHeight, box.rowGap, box.count);
+	const drawn = Math.min(fit.drawn, all.length);
 	const keep = all.slice(0, drawn);
 	const kept = new Set(keep.map((item) => item.node));
 	for (const item of all) if (!kept.has(item.node)) item.node.remove();
@@ -1392,11 +1421,10 @@ function applyDayMarks(box: MarksBox): void {
 	stashedMarks.set(box.container, all.slice(keep.length));
 	// Only a cell too short for even one whole row is clipped; the fit itself has
 	// already kept the drawn marks inside the room, so nothing here is measured again.
-	const rows = markRows(keep.map((item) => item.width), box.rowWidth, box.gap);
-	const needed = rows * box.rowHeight + Math.max(0, rows - 1) * box.rowGap;
-	box.container.style.maxHeight = needed > box.free ? `${box.free}px` : "";
+	const needed = fit.rows * box.rowHeight + Math.max(0, fit.rows - 1) * box.rowGap;
+	box.container.style.maxHeight = needed > fit.free ? `${fit.free}px` : "";
 	// A cell with less than one whole row's room lets its own row be cut by its edge.
-	box.container.style.minHeight = box.free < box.rowHeight ? "0px" : "";
+	box.container.style.minHeight = fit.free < box.rowHeight ? "0px" : "";
 	const marks = dayMarks.get(box.container);
 	if (marks) writeMarksCount(marks, keep.length);
 }
@@ -1727,9 +1755,58 @@ const PASSED_TICK_MS = 60_000;
 /** The rows the sidebar month's marks may use: its weeks are one fixed height. */
 const SIDEBAR_MARK_ROWS = 2;
 
+/** Every box a view can put a scrollbar on — the ones `styles.css` gives an
+ *  overflow. A redraw carries their offsets across; nothing else scrolls. */
+const SCROLL_BOXES =
+	".lam-scroll, .lam-month-scroll, .lam-month-grid, .lam-day-detail, .lam-tg-scroll, .lam-cw-scroll, .lam-strip-col, .lam-sidebar-body";
+
+/** Walk every scroll box under `root`, with the key a later redraw finds it under:
+ *  its class list, and which of that name it is in document order. */
+function eachScrollBox(root: HTMLElement, visit: (node: HTMLElement, key: string) => void): void {
+	const seen = new Map<string, number>();
+	for (const node of Array.from(root.querySelectorAll<HTMLElement>(SCROLL_BOXES))) {
+		const classes = Array.from(node.classList).filter((cls) => cls.startsWith("lam-"));
+		const name = classes.join(" ");
+		const ordinal = seen.get(name) ?? 0;
+		seen.set(name, ordinal + 1);
+		visit(node, scrollKey(classes, ordinal));
+	}
+}
+
+/** What each scroll box under `root` is scrolled to. A box at rest, or one with no
+ *  more content than it shows, has nothing worth keeping. */
+function saveScroll(root: HTMLElement): Map<string, number> {
+	const boxes: { key: string; top: number }[] = [];
+	eachScrollBox(root, (node, key) => {
+		if (node.scrollHeight <= node.clientHeight) return;
+		boxes.push({ key, top: node.scrollTop });
+	});
+	return scrollMemo(boxes);
+}
+
+/** Put each box back where it was, by key: the boxes this draw drew again. */
+function restoreScroll(root: HTMLElement, memo: ReadonlyMap<string, number>): void {
+	if (memo.size === 0) return;
+	eachScrollBox(root, (node, key) => {
+		const top = scrollOffset(memo, key);
+		if (top !== null) node.scrollTop = top;
+	});
+}
+
+/** The keys the two 24-hour grids' scroll boxes are remembered under: each is the
+ *  only box of its class in a view, so its class list alone names it. */
+export const TG_SCROLL_KEY = scrollKey(["lam-tg-scroll"]);
+export const CW_SCROLL_KEY = scrollKey(["lam-cw-scroll"]);
+
 export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
+	/** What the last redraw drew (`layoutKey`), so a redraw of the same thing keeps
+	 *  its scroll and a navigation does not. */
+	private drawnLayout = "";
+	/** The offsets the redraw in progress found, read by `keptScroll` while it draws
+	 *  and emptied once it is done. */
+	private scrollMemo: ReadonlyMap<string, number> = new Map();
 	private resizeObserver: ResizeObserver | null = null;
 	/** Re-measures today's marker(s) when their headings change size — one per view. */
 	private todayObserver: ResizeObserver | null = null;
@@ -1746,6 +1823,43 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		super(leaf);
 		this.host = host;
 	}
+
+	/** Obsidian's "More options" for this pane and its tab: Lam's four, each the
+	 *  code something else already calls, plus the one the view itself adds. */
+	onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		menu.addItem((item) =>
+			item
+				.setTitle("Go to today")
+				.setIcon(todayIcon())
+				.onClick(() => this.goToday()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Filters…")
+				.setIcon("filter")
+				.onClick(() => openFilterSheet(this.host, this)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Refresh calendars")
+				.setIcon("refresh-cw")
+				.onClick(() => void this.host.refreshCalendars()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Lam settings")
+				.setIcon("settings")
+				.onClick(() => this.host.openSettings()),
+		);
+		this.paneMenuExtras(menu);
+	}
+
+	/** What only this view's menu carries — the way to the other one. */
+	protected paneMenuExtras(_menu: Menu): void {}
+
+	/** The one thing that goes back to today, whatever the view is showing. */
+	protected abstract goToday(): void;
 
 	/** The header filter menu's "When" (see `FilterMenuView`). */
 	get when(): WhenFilter {
@@ -1837,15 +1951,42 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		}
 	}
 
+	/** A name for what decides the layout: the mode and the day on screen. A redraw
+	 *  that draws the same name again keeps its scroll; a different one is a
+	 *  navigation, and a navigation opens the new view at its top. */
+	protected abstract layoutKey(): string;
+
+	/** Where a scroll box was before this redraw, or `null` when this draw is a
+	 *  navigation — a view with somewhere of its own to go then goes there. */
+	protected keptScroll(key: string): number | null {
+		return scrollOffset(this.scrollMemo, key);
+	}
+
+	/** Empty a box, draw into it, and put back what it had scrolled to. `keep` false
+	 *  for a navigation, which opens at the top; the memo is emptied afterwards, so
+	 *  only a draw reads it. */
+	protected redrawKeepingScroll(container: HTMLElement, keep: boolean, draw: () => void): void {
+		const memo = keep ? saveScroll(container) : new Map<string, number>();
+		this.scrollMemo = memo;
+		container.empty();
+		draw();
+		restoreScroll(container, memo);
+		this.scrollMemo = new Map();
+	}
+
 	redraw(): void {
 		const root = this.contentEl;
-		root.empty();
+		const layout = this.layoutKey();
+		const keep = layout === this.drawnLayout;
+		this.drawnLayout = layout;
 		root.toggleClass("is-narrow", this.narrow);
 		applyMarkerStyle(root, this.host.settings.markerStyle);
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());
-		this.renderView(root);
+		// A filter change or a settings change draws the same view again, so the
+		// calendar stays where it was scrolled to instead of jumping to its top.
+		this.redrawKeepingScroll(root, keep, () => this.renderView(root));
 		// What was just drawn is what the next minute compares against.
 		this.stateFingerprint = this.stateSignature();
 		this.scheduleFit();
@@ -1861,10 +2002,11 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		});
 	}
 
-	/** The rows a day cell's marks may use: the sidebar month's two, or whatever
-	 *  room the cell has (see `LamPanelView`). */
-	protected marksRows(_cell: HTMLElement, _rowHeight: number, _rowGap: number): MarksRoom {
-		return { rows: SIDEBAR_MARK_ROWS, free: Number.POSITIVE_INFINITY };
+	/** The rows a day cell's marks may use: the sidebar month's two, in the room the
+	 *  cell really has (see `LamPanelView`). */
+	protected marksRows(cell: HTMLElement, rowHeight: number, rowGap: number): MarksRoom {
+		const room = cellMarkRoom(cell, rowHeight, rowGap);
+		return { free: room.free, rows: Math.min(SIDEBAR_MARK_ROWS, room.rows) };
 	}
 
 	/** Fit each day cell's marks to the room it really has: every width is read

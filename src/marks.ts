@@ -21,6 +21,29 @@ export const MARK_GAP = 2;
 
 export const MARK_GAP_TIGHT = 1;
 
+/** The space between a day's last mark row and its corner count's line, in px. */
+export const MARK_COUNT_GAP = 1;
+
+/** The count's own font size in px when nothing says otherwise — the sidebar's
+ *  size; a panel cell says 11 (`--lam-count-size` in `styles.css`). */
+export const MARK_COUNT_SIZE = 9;
+
+/** The count's size in a phone panel's month cell (`--lam-count-size` there). */
+export const PANEL_COUNT_SIZE = 11;
+
+/** A month cell's emoji: an 11px glyph in a box with 1px above and below, so a row
+ *  of them is 13px tall (`.lam-icon-mark` in `styles.css`). */
+export const MARK_ICON_SIZE = 11;
+
+export const MARK_ICON_ROW = MARK_ICON_SIZE + 2;
+
+/** A phone panel's month row, in px — the narrow grid's `--lam-cell-h`. It holds a
+ *  day number and two emoji rows with the corner count's own line under them:
+ *  3+3 of padding, an 18px head, its 2px gap, two 13px rows and the 2px between
+ *  them, the count's 12px line, the 1px hairline, and 5px of spare for a taller font. */
+export const PANEL_CELL_HEIGHT =
+	3 + 3 + 18 + 2 + (MARK_ICON_ROW * 2 + MARK_GAP) + (PANEL_COUNT_SIZE + MARK_COUNT_GAP) + 1 + 5;
+
 /** What a cell should draw for one day. */
 interface DayMarkPlan {
 	/** How many event dots to draw, events first. */
@@ -130,6 +153,83 @@ export function hiddenMarkCount(total: number, drawn: number): number {
 export function hiddenMarkLabel(hidden: number): string {
 	const count = Math.max(0, Math.trunc(hidden) || 0);
 	return count === 0 ? "" : `+${count}`;
+}
+
+/** The line a day cell's corner count takes below its marks: the count's own
+ *  font size and the gap above it. */
+export function countLineHeight(size: number): number {
+	const own = Number.isFinite(size) ? Math.max(0, size) : 0;
+	return own + MARK_COUNT_GAP;
+}
+
+/** The width a corner count keeps at the right end of a row it shares: a digit is
+ *  about 0.62em of the count's own size (generous for a tabular figure), plus the
+ *  gap that keeps it off the last mark. */
+export function countWidth(label: string, size: number): number {
+	const em = Number.isFinite(size) ? Math.max(0, size) : 0;
+	return Math.ceil(Math.max(0, label.length) * em * 0.62) + MARK_COUNT_GAP;
+}
+
+/** A day cell's corner count, as a fit reads it: the size its digits are set at,
+ *  the longest label it can wear, and how many items the day really holds — what
+ *  the cap cut included, since that is what the corner has to say. */
+export interface CountFit {
+	size: number;
+	label: string;
+	total: number;
+}
+
+/** What a day's marks fit into, and where the count's room came from. */
+export interface DayFit {
+	/** How many marks to draw, in slot order from the first. */
+	drawn: number;
+	/** The whole rows those marks take. */
+	rows: number;
+	/** The height the marks may take, the count's line already taken out of it. */
+	free: number;
+	/** True when the free height gave up a line to the count. */
+	countLine: boolean;
+}
+
+/** A day cell's fit, its corner count given the room it needs: a day that fits
+ *  whole reserves nothing for it, an overflowing day gives it the bottom line
+ *  (one row fewer, if that is what the line costs), and a cell with only one row
+ *  keeps that row — the count moves to the row's right end and the marks give up
+ *  the width it takes there. */
+export function fitDayMarks(
+	widths: readonly number[],
+	rowWidth: number,
+	room: MarksRoom,
+	gap: number,
+	rowHeight: number,
+	rowGap: number,
+	count: CountFit,
+): DayFit {
+	const rows = Math.max(1, Math.trunc(room.rows) || 1);
+	const total = Math.max(0, Math.trunc(count.total) || 0);
+	const whole = fitMarks(widths, rowWidth, rows, gap);
+	if (whole >= total) {
+		return { drawn: whole, rows: markRows(widths.slice(0, whole), rowWidth, gap), free: room.free, countLine: false };
+	}
+	// The day overflows, so the count needs a line — and a cell with room for it
+	// under the marks gives it one.
+	const free = Math.max(0, room.free - countLineHeight(count.size));
+	if (free >= Math.max(1, rowHeight)) {
+		const below = Math.max(1, Math.min(rows, markRowsInHeight(free, rowHeight, rowGap)));
+		const drawn = fitMarks(widths, rowWidth, below, gap);
+		return { drawn, rows: markRows(widths.slice(0, drawn), rowWidth, gap), free, countLine: true };
+	}
+	// Only one row, and no line under it: keep the row and let the count sit at its
+	// right end. The row is centred, so each side gives up half its leftover width
+	// and the marks give up twice the count's.
+	const share = countWidth(count.label, count.size);
+	const usable = Math.max(0, rowWidth - 2 * share);
+	let drawn = fitMarks(widths, usable, 1, gap);
+	// A mark the count's corner cannot be kept clear off is dropped, even the last
+	// one: the count says what is missing, and a mark under it is a mark lost.
+	const used = widths.slice(0, drawn).reduce((sum, width) => sum + width, 0) + Math.max(0, drawn - 1) * Math.max(0, gap);
+	if (used > usable) drawn = 0;
+	return { drawn, rows: markRows(widths.slice(0, drawn), rowWidth, gap), free: room.free, countLine: false };
 }
 
 /** The rows `widths` wrap into inside `rowWidth`, a `gap` between neighbours. */
