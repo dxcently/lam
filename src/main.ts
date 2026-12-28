@@ -32,6 +32,7 @@ import {
 	type OwnCalendarHost,
 	type SaveOutcome,
 } from "./ui/eventForm";
+import { OpenPicker } from "./ui/openPicker";
 import { LamPanelView } from "./ui/panel";
 import { DEFAULT_SETTINGS, LamSettingTab } from "./ui/settings";
 import { LamSidebarView } from "./ui/sidebar";
@@ -143,8 +144,21 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		});
 
 		this.addCommand({
+			id: "open",
+			name: "Open Lam…",
+			icon: "calendar-days",
+			callback: () => {
+				new OpenPicker(this.app, [
+					{ label: "Sidebar", icon: "panel-right", open: () => void this.activateView() },
+					{ label: "Full calendar", icon: "maximize-2", open: () => void this.activatePanel() },
+				]).open();
+			},
+		});
+
+		this.addCommand({
 			id: "open-calendar",
 			name: "Open calendar view",
+			icon: "panel-right",
 			callback: () => {
 				void this.activateView();
 			},
@@ -153,6 +167,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.addCommand({
 			id: "open-full-calendar",
 			name: "Open full calendar",
+			icon: "maximize-2",
 			callback: () => {
 				void this.activatePanel();
 			},
@@ -161,6 +176,7 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		this.addCommand({
 			id: "reload-calendars",
 			name: "Refresh calendars",
+			icon: "refresh-cw",
 			callback: () => {
 				void this.refreshCalendars();
 			},

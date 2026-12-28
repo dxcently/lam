@@ -2717,3 +2717,14 @@ body:not(.is-phone) .lam-modal-buttons {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
+
+/* "Open Lam…": each choice's icon beside its name. */
+.lam-open-choice {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+.lam-open-choice-icon {
+	display: flex;
+	color: var(--text-muted);
+}
