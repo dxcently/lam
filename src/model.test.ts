@@ -8,6 +8,7 @@ import {
 	eventTimeRange,
 	gridTasks,
 	isPointInTime,
+	isLongSpan,
 	layoutDay,
 	MIN_BLOCK_MINUTES,
 	POINT_BLOCK_MINUTES,
@@ -356,6 +357,35 @@ describe("daySlice", () => {
 		expect(slice.allDay.map((item) => item.title)).toEqual(["allday"]);
 		expect(slice.timed.map((item) => item.title)).toEqual(["timed"]);
 		expect(slice.tasks.map((item) => item.task.text)).toEqual(["task"]);
+	});
+
+	it("puts a whole-day timed event in the strip on every day it touches", () => {
+		const events = new EventIndex([
+			// Exactly 24 hours: a whole-day thing, in the strip on both days.
+			event({ uid: "a", title: "Marathon", start: "2026-01-05T10:00", end: "2026-01-06T10:00" }),
+			// Five hours overnight: an ordinary block, in the hours on both days.
+			event({ uid: "b", title: "Night", start: "2026-01-05T22:00", end: "2026-01-06T03:00" }),
+			// A day and a half.
+			event({ uid: "c", title: "Offsite", start: "2026-01-05T08:00", end: "2026-01-06T20:00" }),
+		]);
+		const first = daySlice("2026-01-05", events, new Map());
+		expect(first.allDay.map((item) => item.title).sort()).toEqual(["Marathon", "Offsite"]);
+		expect(first.timed.map((item) => item.title)).toEqual(["Night"]);
+		const second = daySlice("2026-01-06", events, new Map());
+		expect(second.allDay.map((item) => item.title).sort()).toEqual(["Marathon", "Offsite"]);
+		expect(second.timed.map((item) => item.title)).toEqual(["Night"]);
+		// Nothing of them is left as a block in the hours — the grid draws `timed` only.
+		expect(layoutDay(first.timed, "2026-01-05").map((item) => item.event.title)).toEqual(["Night"]);
+	});
+
+	it("keeps a 23-hour event in the hours, and counts a clock change as a whole day", () => {
+		const short = isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-06T09:00" });
+		expect(short).toBe(false);
+		expect(isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-06T10:00" })).toBe(true);
+		// An all-day event is not a long timed one; it is already in the strip.
+		expect(isLongSpan({ allDay: true, start: "2026-01-05", end: "2026-01-06" })).toBe(false);
+		// A point in time is no span at all.
+		expect(isLongSpan({ allDay: false, start: "2026-01-05T10:00", end: "2026-01-05T10:00" })).toBe(false);
 	});
 });
 

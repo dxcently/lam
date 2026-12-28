@@ -1,6 +1,6 @@
 /** Raw events and task lines into the per-day buckets the views draw. */
 
-import { addDays, dayOf, formatTime, isValidYmd, minutesOfDay } from "./dates";
+import { addDays, dayOf, diffDays, formatTime, isValidYmd, minutesOfDay, parseLocalDateTime } from "./dates";
 import { cascadeLayout, type CascadeOptions, type PlacedSpan, type Span } from "./blocks";
 import { expandOccurrences } from "./recur";
 import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
@@ -140,6 +140,24 @@ export function gridTasks(index: Map<string, TaskInstance[]>): Map<string, TaskI
 	return grids;
 }
 
+/** A day, in minutes: what a timed event has to last to be a whole-day thing. */
+const DAY_MINUTES = 24 * 60;
+
+/** True when a TIMED event lasts 24 hours or more: it belongs in the all-day strip,
+ *  on every day it touches, and never as a block in the hours. Exactly 24 hours
+ *  counts; an ordinary overnight event stays in the hours on both of its days. */
+export function isLongSpan(event: { allDay: boolean; start: string; end: string }): boolean {
+	if (event.allDay) return false;
+	const start = parseLocalDateTime(event.start);
+	const end = parseLocalDateTime(event.end);
+	if (!start || !end) return false;
+	// Wall-clock minutes, day by day: a clock change never makes 24 hours into 23.
+	const span = diffDays(dayOf(event.start), dayOf(event.end)) * DAY_MINUTES
+		+ minutesOfDay(event.end)
+		- minutesOfDay(event.start);
+	return span >= DAY_MINUTES;
+}
+
 /** One day's slice of the calendar, in draw order. */
 export interface DaySlice {
 	day: string;
@@ -152,8 +170,10 @@ export function daySlice(day: string, events: EventIndex, tasks: Map<string, Tas
 	const bucket = events.on(day);
 	return {
 		day,
-		allDay: bucket.filter((event) => event.allDay),
-		timed: bucket.filter((event) => !event.allDay),
+		// A whole-day timed event is shown in the strip on each day it touches, so the
+		// hours hold only the blocks a day really has.
+		allDay: bucket.filter((event) => event.allDay || isLongSpan(event)),
+		timed: bucket.filter((event) => !event.allDay && !isLongSpan(event)),
 		tasks: tasks.get(day) ?? [],
 	};
 }

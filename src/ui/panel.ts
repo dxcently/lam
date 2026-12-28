@@ -100,6 +100,8 @@ const COMPACT_LINE = 13.2;
 const COMPACT_PAD = 1;
 /** The fewest days a narrow time grid needs the width to show a block's time. */
 const TIME_LINE_DAYS = 3;
+/** How many all-day chips a 3-day column draws before its `+N`. */
+const STRIP_CHIP_ROWS = 3;
 /** Half an hour or less: the title alone, on one centred line. */
 const SHORT_MINUTES = 30;
 const WHEEL_ZOOM_RATE = 0.0025;
@@ -122,6 +124,12 @@ function touchSpan(touches: TouchList): number {
 function touchMidY(touches: TouchList): number {
 	const [a, b] = [touches[0], touches[1]];
 	return a && b ? (a.clientY + b.clientY) / 2 : 0;
+}
+
+/** How much of a day's all-day strip a column draws before it counts the rest. */
+interface StripOptions {
+	/** The chips to draw; the rest become a `+N`. Left out, every one of them. */
+	limit?: number;
 }
 
 /** What a positioned thing in the time grid is, which decides its floor height. */
@@ -769,8 +777,12 @@ export class LamPanelView extends LamViewBase {
 		const scroll = el(wrap, "div", "lam-tg-scroll");
 		const inner = el(scroll, "div", "lam-tg-inner");
 
+		// The day headers and the all-day strip pin together at the top of the scrolled
+		// box: the hours slide under both of them.
+		const pin = el(inner, "div", "lam-tg-pin");
+
 		// Row 1: day headers. The row sticks to the top; the corner pins left.
-		const header = el(inner, "div", "lam-tg-header");
+		const header = el(pin, "div", "lam-tg-header");
 		el(header, "div", "lam-tg-corner").setAttribute("aria-hidden", "true");
 		const heads = el(header, "div", "lam-tg-heads");
 		for (const day of days) {
@@ -782,7 +794,7 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		// Row 2: all-day events and tasks, one cell per day.
-		const strip = el(inner, "div", "lam-tg-strip");
+		const strip = el(pin, "div", "lam-tg-strip");
 		el(strip, "div", "lam-tg-strip-corner").setAttribute("aria-hidden", "true");
 		const strips = el(strip, "div", "lam-tg-strips");
 		for (const day of days) {
@@ -935,14 +947,26 @@ export class LamPanelView extends LamViewBase {
 		void this.host.saveSettings();
 	}
 
+	/** One day's all-day strip: its chips, and — in a column with no room for them
+	 *  all — a `+N` that opens the day. */
 	private renderStrip(
 		column: HTMLElement,
 		day: string,
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
+		options: StripOptions = {},
 	): void {
 		const slice = daySlice(day, events, tasks);
-		for (const event of slice.allDay) {
+		// What the strip draws, in its own order: the day's all-day events, then its
+		// untimed tasks. A narrow 3-day column draws only the first few (`limit`) and
+		// counts the rest in a `+N` that opens the day.
+		const allDay = slice.allDay;
+		const untimed = slice.tasks.filter((instance) => !instance.task.time);
+		const rows = allDay.length + untimed.length;
+		const limit = Math.max(0, options.limit ?? rows);
+		const shownEvents = allDay.slice(0, limit);
+		const shownTasks = untimed.slice(0, Math.max(0, limit - shownEvents.length));
+		for (const event of shownEvents) {
 			const chip = clickable(column, "div", "lam-chip lam-strip-chip", (evt) => {
 				evt.stopPropagation();
 				showEventModal(this.host, event);
@@ -954,9 +978,7 @@ export class LamPanelView extends LamViewBase {
 			chip.toggleClass("is-done", this.host.isEventDone(event));
 		}
 		const color = this.tasksColor();
-		for (const instance of slice.tasks) {
-			// A task with a time is drawn in the time grid, not in the all-day strip.
-			if (instance.task.time) continue;
+		for (const instance of shownTasks) {
 			const row = el(column, "div", "lam-strip-task lam-strip-chip");
 			row.style.setProperty("--lam-cal-color", color);
 			row.toggleClass("is-future", instance.future);
@@ -986,6 +1008,16 @@ export class LamPanelView extends LamViewBase {
 				void this.host.openTask(instance.task);
 			});
 		}
+		const hidden = rows - shownEvents.length - shownTasks.length;
+		if (hidden <= 0) return;
+		// `+N` is a control of its own: a chip that opens the day, readable at the
+		// strip's width, never a label over a mark.
+		const more = clickable(column, "div", "lam-chip lam-strip-chip lam-strip-more", () =>
+			this.openDay(day),
+		);
+		el(more, "span", "lam-chip-title", `+${hidden}`);
+		more.title = `${hidden} more on ${longDayLabel(day)} — open the day`;
+		more.setAttribute("aria-label", `${hidden} more on ${longDayLabel(day)}. Open the day.`);
 	}
 
 	private tasksColor(): string {
@@ -1061,8 +1093,12 @@ export class LamPanelView extends LamViewBase {
 		// The one template all three rows share (styles.css reads it).
 		inner.style.setProperty("--lam-cw-cols", `repeat(${days.length}, minmax(0, 1fr))`);
 
+		// The header and the all-day strip are pinned together, so neither scrolls away
+		// above the hours: both rows live in one sticky box.
+		const pin = el(inner, "div", "lam-cw-pin");
+
 		// Row 1: weekday + day number, sticky above the scrolling hours.
-		const head = el(inner, "div", "lam-cw-head");
+		const head = el(pin, "div", "lam-cw-head");
 		el(head, "div", "lam-cw-corner").setAttribute("aria-hidden", "true");
 		for (const day of days) {
 			const cell = clickable(head, "div", "lam-cw-day", () => this.openDay(day));
@@ -1075,21 +1111,31 @@ export class LamPanelView extends LamViewBase {
 		}
 
 		// Row 2: the all-day strip, in the same columns.
-		const strip = el(inner, "div", "lam-cw-strip");
+		const strip = el(pin, "div", "lam-cw-strip");
 		el(strip, "div", "lam-cw-strip-corner").setAttribute("aria-hidden", "true");
 		for (const day of days) {
-			// A day on its own has the width for the full strip — chips, and tasks
-			// with their tick boxes — so nothing Day view could do is lost here.
+			// Day and 3 days have the width for the full strip — chips, and tasks with
+			// their tick boxes. A 3-day column draws three rows of them and a `+N`.
 			if (single) {
 				this.renderStrip(el(strip, "div", "lam-cw-strip-cell lam-strip-col"), day, events, tasks);
 				continue;
 			}
+			if (timeLine) {
+				this.renderStrip(el(strip, "div", "lam-cw-strip-cell lam-strip-col"), day, events, tasks, {
+					limit: STRIP_CHIP_ROWS,
+				});
+				continue;
+			}
+			// The seven-day week keeps its marks — now with an item's own emoji, as a
+			// month cell draws it, and the count on a line of its own under them.
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
+			cell.setAttribute("aria-label", `${longDayLabel(day)} — open the day`);
 			const slice = daySlice(day, events, tasks);
 			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor(), {
 				done: (event) => this.host.isEventDone(event),
 				cap: SMALL_MARK_SLOTS,
+				icons: true,
 				count: true,
 			});
 		}

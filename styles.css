@@ -1129,12 +1129,17 @@
 	min-width: 100%;
 }
 
-/* The sticky rows paint the pane's own colour so the hours scroll under them —
-   the panel lives in the main area, whose background this is. */
-.lam-tg-header {
+/* The weekday header AND the all-day strip pin together, as one box, so neither
+   scrolls away above the hours. It paints the pane's own colour, so the hours slide
+   under it — the panel lives in the main area, whose background this is. */
+.lam-tg-pin {
 	position: sticky;
 	top: 0;
 	z-index: 3;
+	background: var(--background-primary);
+}
+
+.lam-tg-header {
 	display: flex;
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
@@ -1293,6 +1298,22 @@
 
 .lam-strip-task.lam-strip-chip {
 	gap: var(--size-2-2);
+}
+
+/* The strip's `+N`: what a 3-day column had no row for. A chip like the rest, muted,
+   and a control of its own — it opens the day. */
+.lam-strip-chip.lam-strip-more {
+	min-height: 15px;
+	border-left-color: var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	font-weight: var(--font-medium);
+	cursor: pointer;
+}
+
+.lam-strip-chip.lam-strip-more:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
 }
 
 .lam-tg-hours {
@@ -1496,10 +1517,16 @@
 	padding-top: var(--size-4-3);
 }
 
-.lam-cw-head {
+/* The weekday header and the all-day strip, pinned together at the top of the
+   scrolled box; the hours slide under both. */
+.lam-cw-pin {
 	position: sticky;
 	top: 0;
 	z-index: 3;
+	background: var(--background-primary);
+}
+
+.lam-cw-head {
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 }
@@ -1553,14 +1580,33 @@
 	font-weight: var(--font-bold);
 }
 
-/* The all-day strip: up to three dots (events) and rings (tasks) per day, and
-   nothing else — see `renderDayMarks`. A day on its own gets the full strip. */
+/* The all-day strip. A seven-day phone week draws up to three marks — a dot, a
+   ring, or the item's own emoji — which may wrap to a second row; the count of what
+   was left out gets a line of its own under them, never a corner over a mark. A
+   3-day or Day column gets the full chips instead. */
 .lam-cw-strip-cell {
 	min-height: 14px;
 	padding: var(--size-2-2) var(--size-4-1);
 	overflow: hidden;
 	border-right: 1px solid var(--background-modifier-border);
+	--lam-count-size: 10px;
+	--lam-cell-pad-bottom: 1px;
 	cursor: pointer;
+}
+
+.lam-cw-strip-cell .lam-dots {
+	justify-content: flex-start;
+	max-height: none;
+}
+
+/* The count's own line, kept clear of the last row of marks. */
+.lam-cw-strip-cell.lam-marks-host {
+	padding-bottom: calc(var(--lam-count-size) + 3px);
+}
+
+.lam-cw-strip-cell .lam-marks-count {
+	right: 4px;
+	bottom: 1px;
 }
 
 .lam-cw-strip-cell.lam-strip-col {
