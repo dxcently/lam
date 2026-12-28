@@ -30,7 +30,7 @@ import {
 	taskLateLabel,
 } from "../agenda";
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
-import type { FilterMenuView } from "./filterMenu";
+import { openFilterSheet, type FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
 import { scrollKey, scrollMemo, scrollOffset } from "../scroll";
 import { openIconPicker } from "./iconPicker";
@@ -121,6 +121,10 @@ export interface LamHost {
 	openTask(task: VaultTask): Promise<void>;
 	/** Reveal the full calendar panel, reusing its tab when it is open. */
 	openPanel(): Promise<void>;
+	/** Reveal the sidebar view, reusing its leaf when it is open. */
+	openSidebar(): Promise<void>;
+	/** Open Obsidian's settings on Lam's own tab. */
+	openSettings(): void;
 	/** Open the "new event" form for Lam's own calendar, pre-filled from `seed`. */
 	createEvent(seed: EventSeed): void;
 	editEvent(event: CalendarEvent): void;
@@ -1819,6 +1823,43 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		super(leaf);
 		this.host = host;
 	}
+
+	/** Obsidian's "More options" for this pane and its tab: Lam's four, each the
+	 *  code something else already calls, plus the one the view itself adds. */
+	onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		menu.addItem((item) =>
+			item
+				.setTitle("Go to today")
+				.setIcon(todayIcon())
+				.onClick(() => this.goToday()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Filters…")
+				.setIcon("filter")
+				.onClick(() => openFilterSheet(this.host, this)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Refresh calendars")
+				.setIcon("refresh-cw")
+				.onClick(() => void this.host.refreshCalendars()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Lam settings")
+				.setIcon("settings")
+				.onClick(() => this.host.openSettings()),
+		);
+		this.paneMenuExtras(menu);
+	}
+
+	/** What only this view's menu carries — the way to the other one. */
+	protected paneMenuExtras(_menu: Menu): void {}
+
+	/** The one thing that goes back to today, whatever the view is showing. */
+	protected abstract goToday(): void;
 
 	/** The header filter menu's "When" (see `FilterMenuView`). */
 	get when(): WhenFilter {

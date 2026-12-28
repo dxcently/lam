@@ -525,6 +525,22 @@ export default class LamPlugin extends Plugin implements LamHost, OwnCalendarHos
 		await this.activatePanel();
 	}
 
+	async openSidebar(): Promise<void> {
+		await this.activateView();
+	}
+
+	/** Lam's own tab in Obsidian's settings window — what the pane menu's item opens. */
+	openSettings(): void {
+		// Obsidian's settings window is app-level and has no public type; the tab is
+		// found by the id this plugin is registered under.
+		const setting = (this.app as unknown as {
+			setting?: { open(): void; openTabById(id: string): void };
+		}).setting;
+		if (!setting) return;
+		setting.open();
+		setting.openTabById(this.manifest.id);
+	}
+
 	/* ---------------- "Open Lam…": the picker's own search ---------------- */
 
 	/** What the picker finds for a query: the calendar's events and tasks. */

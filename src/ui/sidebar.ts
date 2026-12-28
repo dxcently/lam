@@ -1,6 +1,6 @@
 /** The sidebar: a compact month, its day agenda and the Upcoming list. */
 
-import type { WorkspaceLeaf } from "obsidian";
+import type { Menu, WorkspaceLeaf } from "obsidian";
 import {
 	addDays,
 	addMonths,
@@ -180,6 +180,21 @@ export class LamSidebarView extends LamViewBase {
 		iconButton(actions, "maximize-2", "Open full calendar", () => {
 			void this.host.openPanel();
 		});
+	}
+
+	/** The one thing that goes back to today: today becomes the selected day. */
+	protected goToday(): void {
+		this.select(todayYmd());
+	}
+
+	/** The pane menu's own item: the same calendars, in a full tab. */
+	protected paneMenuExtras(menu: Menu): void {
+		menu.addItem((item) =>
+			item
+				.setTitle("Open full calendar")
+				.setIcon("maximize-2")
+				.onClick(() => void this.host.openPanel()),
+		);
 	}
 
 	/** The month label: "Go to date", jumping the mini-month and selecting the day. */	private goToDate(): void {

@@ -1,6 +1,6 @@
 /** The full calendar: Year, Month, Week, Day and Agenda. */
 
-import { Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
+import { Menu, Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import {
 	addDays,
 	dayLabel,
@@ -371,6 +371,16 @@ export class LamPanelView extends LamViewBase {
 		calendarFilterButton(actions, this.host, this);
 	}
 
+	/** The pane menu's own item: the sidebar has the same month, one click away. */
+	protected paneMenuExtras(menu: Menu): void {
+		menu.addItem((item) =>
+			item
+				.setTitle("Open in sidebar")
+				.setIcon("panel-right")
+				.onClick(() => void this.host.openSidebar()),
+		);
+	}
+
 	private renderFilterChip(parent: HTMLElement): void {
 		const filter = this.filter;
 		if (!filter) return;
@@ -439,7 +449,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	/** The only thing that goes back to today. */
-	private goToday(): void {
+	protected goToday(): void {
 		this.focus = todayYmd();
 		this.redraw();
 	}
