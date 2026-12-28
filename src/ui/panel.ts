@@ -176,7 +176,7 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	getDisplayText(): string {
-		return "Lam — full calendar";
+		return "Full calendar";
 	}
 
 	getIcon(): string {
