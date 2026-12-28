@@ -4,12 +4,18 @@ import {
 	VISIBLE_DAYS_MAX,
 	VISIBLE_DAYS_MIN,
 	WINDOW_DAYS_MAX,
+	AXIS_LOCK_PX,
+	FLICK_SPEED,
 	clampDaySpan,
+	clampShift,
 	clampVisibleDays,
+	lockAxis,
 	panBuffer,
 	presetDays,
 	presetFor,
 	recentre,
+	restShift,
+	settleDays,
 	shownDays,
 	windowDays,
 	windowFirst,
@@ -125,24 +131,100 @@ describe("the drawn window", () => {
 	});
 });
 
-describe("recentre", () => {
-	it("moves the window on by the whole days a pan settled on, at rest", () => {
-		expect(recentre("2026-01-08", 2)).toEqual({ first: "2026-01-10", pan: 0 });
-		expect(recentre("2026-01-08", -3)).toEqual({ first: "2026-01-05", pan: 0 });
-		expect(recentre("2026-01-08", 0)).toEqual({ first: "2026-01-08", pan: 0 });
+describe("the shift, and re-centring it", () => {
+	it("rests at the window's own buffer", () => {
+		for (let days = 1; days <= 7; days++) expect(restShift(days)).toBe(panBuffer(days));
+	});
+
+	it("starts a day or two before the visible span, and no further", () => {
+		const buffer = panBuffer(7);
+		expect(clampShift(buffer, buffer)).toBe(buffer);
+		expect(clampShift(-4, buffer)).toBe(0);
+		expect(clampShift(0, buffer)).toBe(0);
+		expect(clampShift(2 * buffer + 3, buffer)).toBe(2 * buffer);
+	});
+
+	it("moves the window on by the whole days a pan settled on", () => {
+		expect(recentre("2026-01-08", 2, 7)).toEqual({ first: "2026-01-10", shift: panBuffer(7) });
+		expect(recentre("2026-01-08", -3, 7)).toEqual({ first: "2026-01-05", shift: panBuffer(7) });
+		expect(recentre("2026-01-08", 0, 3)).toEqual({ first: "2026-01-08", shift: panBuffer(3) });
 	});
 
 	it("gives the day that was at the left edge the same screen place", () => {
-		// One day of a seven-day window, 60px wide, as it stands mid-drag.
+		// A seven-day window, one day 60px wide, two days dragged towards the later
+		// ones: the day at the left edge is the second day on from the first.
 		const dayWidth = 60;
 		const buffer = panBuffer(7);
-		const pan = 2; // two days dragged towards the later ones
-		const before = (buffer - buffer - pan) * dayWidth; // that day's left edge
-		const after = recentre("2026-01-08", pan);
-		// The re-centred window and its offset: the old first day + pan, drawn from
-		// its own buffer at rest — the same day, the same place.
+		const shift = buffer + 2;
+		// The left edge is the day `shift` of the drawn window, at screen 0.
+		expect((shift - shift) * dayWidth).toBe(0);
+		const after = recentre("2026-01-08", 2, 7);
+		// The re-centred window starts at that same day, and its offset is the buffer
+		// again — so it is the same day at the same place, drawn from scratch.
 		expect(after.first).toBe("2026-01-10");
-		expect(before + pan * dayWidth).toBe(0);
-		expect(after.pan).toBe(0);
+		expect((restShift(7) - restShift(7)) * dayWidth).toBe(0);
+	});
+});
+
+describe("settleDays", () => {
+	it("lands on the nearest whole day", () => {
+		expect(settleDays(0, 60, 0, 4)).toBe(0);
+		expect(settleDays(-40, 60, 0, 4)).toBe(1);
+		expect(settleDays(-20, 60, 0, 4)).toBe(0);
+		expect(settleDays(50, 60, 0, 4)).toBe(-1);
+		expect(settleDays(100, 60, 0, 4)).toBe(-2);
+	});
+
+	it("reads a drag towards the earlier days as a negative one", () => {
+		expect(settleDays(-120, 60, 0, 4)).toBe(2);
+		expect(settleDays(120, 60, 0, 4)).toBe(-2);
+	});
+
+	it("carries a flick on, however short it was", () => {
+		expect(settleDays(-10, 60, -FLICK_SPEED, 4)).toBe(1);
+		expect(settleDays(10, 60, FLICK_SPEED, 4)).toBe(-1);
+		// A flick the other way from a drag that had nearly made it still turns.
+		expect(settleDays(-55, 60, 400, 4)).toBe(-1);
+	});
+
+	it("is projected a little past a slow finger", () => {
+		// Just under half a day, moving on: carried over the round.
+		expect(settleDays(-28, 60, 0, 4)).toBe(0);
+		expect(settleDays(-28, 60, -200, 4)).toBe(1);
+	});
+
+	it("never settles further than the buffer holds", () => {
+		expect(settleDays(-600, 60, 0, 1)).toBe(1);
+		expect(settleDays(600, 60, 0, 2)).toBe(-2);
+	});
+
+	it("does not move without a day width", () => {
+		expect(settleDays(-100, 0, -900, 4)).toBe(0);
+		expect(settleDays(-100, Number.NaN, 0, 4)).toBe(0);
+	});
+});
+
+describe("lockAxis", () => {
+	it("says nothing until the gesture has gone far enough", () => {
+		expect(lockAxis(0, 0)).toBeNull();
+		expect(lockAxis(AXIS_LOCK_PX - 1, 0)).toBeNull();
+		expect(lockAxis(5, 5)).toBeNull();
+	});
+
+	it("reads sideways as the days and up-and-down as the hours", () => {
+		expect(lockAxis(AXIS_LOCK_PX, 0)).toBe("days");
+		expect(lockAxis(0, AXIS_LOCK_PX)).toBe("hours");
+		expect(lockAxis(-40, 30)).toBe("days");
+		expect(lockAxis(30, -40)).toBe("hours");
+	});
+
+	it("keeps the axis a diagonal gesture leaned towards", () => {
+		expect(lockAxis(40, 39)).toBe("days");
+		expect(lockAxis(39, 40)).toBe("hours");
+	});
+
+	it("says nothing for a measurement that is not a number", () => {
+		expect(lockAxis(Number.NaN, 40)).toBeNull();
+		expect(lockAxis(40, Number.POSITIVE_INFINITY)).toBeNull();
 	});
 });

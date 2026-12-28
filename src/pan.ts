@@ -82,11 +82,63 @@ export function daysFrom(first: string, count: number): string[] {
 	return Array.from({ length }, (_unused, index) => addDays(first, index));
 }
 
-/** Where a pan or a day-width pinch leaves the window: `days` further on, drawn
- *  from its buffer again. Both the days and the offset move by the same whole
- *  days, which is why nothing on screen moves — the day that was at the left
- *  edge is still at it, and only the buffer behind it changed. */
-export function recentre(first: string, days: number): { first: string; pan: number } {
+/** The index, inside the drawn window, of the day at its left edge. The drawn days
+ *  and this offset always move by the same whole days, which is why re-centring
+ *  never moves anything on screen: the day that was at the left edge still is, and
+ *  only the buffer behind it changed. It rests at the window's buffer. */
+export function restShift(visibleDays: number): number {
+	return panBuffer(visibleDays);
+}
+
+/** Keep the left edge inside the drawn window: the buffer either side is why a pan
+ *  may start a day or two before — or after — the visible span. */
+export function clampShift(shift: number, buffer: number): number {
+	if (!Number.isFinite(shift) || !Number.isFinite(buffer)) return Math.max(0, buffer);
+	const room = Math.max(0, Math.round(buffer));
+	return Math.min(2 * room, Math.max(0, shift));
+}
+
+/** Where a pan or a day-width pinch leaves the drawn window: `days` further on,
+ *  drawn from its own buffer again. */
+export function recentre(first: string, days: number, visibleDays: number): { first: string; shift: number } {
 	const moved = Number.isFinite(days) ? Math.round(days) : 0;
-	return { first: addDays(first, moved), pan: 0 };
+	return { first: addDays(first, moved), shift: restShift(visibleDays) };
+}
+
+/** How far a finger must travel before the gesture's axis is decided (px). */
+export const AXIS_LOCK_PX = 8;
+
+/** A flick at least this fast carries on for a day of its own (px per second). */
+export const FLICK_SPEED = 320;
+
+/** How far past the finger a flick is carried, in seconds of its own travel. */
+const FLICK_CARRY = 0.15;
+
+/** What a gesture turned out to be: the hours scroll, or the days pan. */
+export type PanAxis = "hours" | "days";
+
+/** Which axis a drag is on once it has gone far enough: `null` while it is still too
+ *  short to say. `dx` is `dy`'s opposite number — sideways is the days. */
+export function lockAxis(dx: number, dy: number, threshold = AXIS_LOCK_PX): PanAxis | null {
+	if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+	if (Math.hypot(dx, dy) < Math.max(0, threshold)) return null;
+	return Math.abs(dx) > Math.abs(dy) ? "days" : "hours";
+}
+
+/** The whole days a released pan settles on. `dxPx` and `velocity` are the finger's
+ *  own, positive towards the earlier days; the answer is in days, positive towards
+ *  the later ones. A flick carries on at least one day, however short it was, and a
+ *  drag never settles further than the window's buffer holds. */
+export function settleDays(dxPx: number, dayWidth: number, velocity: number, maxDays: number): number {
+	if (!Number.isFinite(dayWidth) || dayWidth <= 0) return 0;
+	const dragged = Number.isFinite(dxPx) ? -dxPx / dayWidth : 0;
+	const carried = Number.isFinite(velocity) ? (-velocity / dayWidth) * FLICK_CARRY : 0;
+	let target = Math.round(dragged + carried);
+	if (Number.isFinite(velocity) && Math.abs(velocity) >= FLICK_SPEED) {
+		target = velocity < 0 ? Math.max(1, target) : Math.min(-1, target);
+	}
+	const limit = Math.max(1, Math.round(Math.abs(maxDays)));
+	const settled = Math.min(limit, Math.max(-limit, target));
+	// `-0` is not a day this went by.
+	return settled === 0 ? 0 : settled;
 }
