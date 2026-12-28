@@ -1324,9 +1324,11 @@
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 1px;
+	justify-content: flex-start;
+	gap: 0;
 	min-width: 0;
-	padding: var(--size-2-2) var(--size-4-2);
+	/* `SEGMENT_PAD` in the panel's block maths: the text starts at the top edge. */
+	padding: 2px var(--size-4-2);
 	overflow: hidden;
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
@@ -1338,7 +1340,8 @@
 	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
-	line-height: 1.2;
+	/* `SEGMENT_LINE` in the panel: what a block's whole lines are counted in. */
+	line-height: 15px;
 	text-align: left;
 	cursor: pointer;
 }
@@ -1359,22 +1362,28 @@
 		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
-/* Line 1: the title. */
-/* A block's title line: the emoji and the title side by side. */
+/* The title, wrapping over as many WHOLE lines as the block holds — the count is
+   `--lam-clamp`, written by the renderer from the block's own height, so no line is
+   ever cut in half. A word breaks only when it is wider than the block. */
 .lam-segment-head {
-	display: flex;
-	align-items: baseline;
-	gap: var(--size-2-2);
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lam-clamp, 1);
 	min-width: 0;
 	max-width: 100%;
+	overflow: hidden;
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+/* The emoji stays inline, before the title. */
+.lam-segment-head > .lam-icon {
+	margin-inline-end: var(--size-2-2);
 }
 
 .lam-segment-title {
-	max-width: 100%;
-	overflow: hidden;
 	font-weight: var(--font-semibold);
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	white-space: normal;
 }
 
 .lam-segment-meta {
@@ -1392,15 +1401,11 @@
 	display: none;
 }
 
-/* 30 minutes or less: one line, vertically centred, with a floor on the height
-   so the title stays readable. */
+/* 30 minutes or less: one line at the top edge, with a floor on the height so the
+   title stays readable. */
 .lam-segment.is-short {
-	flex-direction: row;
-	align-items: center;
-	gap: 0;
 	min-height: 18px;
 	padding: 0 var(--size-4-2);
-	line-height: 1.1;
 }
 
 .lam-segment.is-short .lam-segment-title {
@@ -1591,10 +1596,13 @@
 .lam-cw-event {
 	position: absolute;
 	display: flex;
-	align-items: center;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
 	min-width: 0;
 	min-height: 16px;
-	padding: 0 var(--size-2-2);
+	/* `COMPACT_PAD` in the panel: tight, and the text starts at the top edge. */
+	padding: 1px 2px;
 	overflow: hidden;
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
@@ -1603,8 +1611,9 @@
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
 	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.15;
+	/* A phone column's own size: 11px at 1.2 — `COMPACT_LINE` in the panel. */
+	font-size: 11px;
+	line-height: 13.2px;
 	text-align: left;
 	cursor: pointer;
 }
@@ -1622,12 +1631,38 @@
 		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
-.lam-cw-event-title {
-	display: block;
-	max-width: 100%;
+/* The title wraps from the top over the whole lines the block holds, the emoji
+   inline before it. */
+.lam-cw-event-head {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lam-clamp, 1);
+	min-width: 0;
 	overflow: hidden;
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+.lam-cw-event-head > .lam-icon {
+	margin-inline-end: 2px;
+}
+
+.lam-cw-event-title {
+	display: inline;
+}
+
+/* The start — and the range when the block is tall enough — on its own small
+   muted line under the title. Empty, and it takes no room at all. */
+.lam-cw-event-time {
+	color: var(--text-muted);
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	line-height: 12px;
 	white-space: nowrap;
-	text-overflow: ellipsis;
+}
+
+.lam-cw-event-time.is-empty {
+	display: none;
 }
 
 .lam-cw-event.is-done {
@@ -2770,8 +2805,7 @@ body:not(.is-phone) .lam-modal-buttons {
 	line-height: 1;
 }
 
-.lam-strip-chip > .lam-icon,
-.lam-cw-event > .lam-icon {
+.lam-strip-chip > .lam-icon {
 	margin-inline-end: var(--size-2-2);
 }
 

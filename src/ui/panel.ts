@@ -6,6 +6,7 @@ import {
 	dayLabel,
 	dayOfYear,
 	firstOfMonth,
+	formatTime,
 	isValidYmd,
 	longDayLabel,
 	monthGrid,
@@ -20,7 +21,7 @@ import { calendarFilterButton } from "./filterMenu";
 import { dayNumberClass, focusRange, stepFocus, weekDays } from "../focus";
 import { IcsCalendar } from "../ics";
 import { paletteColor } from "../icsFiles";
-import { moreChipTop, NARROW_SLOT_LIMIT } from "../blocks";
+import { blockLines, blockText, moreChipTop, NARROW_SLOT_LIMIT } from "../blocks";
 import { SMALL_MARK_SLOTS } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, gridTasks, layoutDay, taskEvent, type PlacedSegment } from "../model";
 import { resolveIcsTarget, sessionEvents, type SessionCalendar } from "../openFile";
@@ -88,6 +89,15 @@ const SEGMENT_MIN_HEIGHT = 20;
 const SEGMENT_META_HEIGHT = 36;
 /** A block whose narrow-column minimum keeps one line of small text readable. */
 const COMPACT_MIN_HEIGHT = 16;
+/** A wide block's line box and the padding above and below it, in px. `styles.css`
+ *  sets the very same numbers on `.lam-segment`, so the clamp counts real lines. */
+const SEGMENT_LINE = 15;
+const SEGMENT_PAD = 2;
+/** A narrow block's: 11px text at 1.2, tight padding — `.lam-cw-event` in the CSS. */
+const COMPACT_LINE = 13.2;
+const COMPACT_PAD = 1;
+/** The fewest days a narrow time grid needs the width to show a block's time. */
+const TIME_LINE_DAYS = 3;
 /** Half an hour or less: the title alone, on one centred line. */
 const SHORT_MINUTES = 30;
 const WHEEL_ZOOM_RATE = 0.0025;
@@ -125,6 +135,36 @@ function placeBlock(node: HTMLElement, start: number, minutes: number, hourHeigh
 	const height = Math.max(floor, (minutes / 60) * hourHeight - SEGMENT_GAP);
 	node.style.height = `${height}px`;
 	if (kind === "segment") node.toggleClass("is-tall", minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT);
+	fitBlockText(node, height, kind);
+}
+
+/** Give a block's text the whole lines its own height holds: the title clamped to
+ *  them — never a line cut in half — and, in a narrow view wide enough for it, the
+ *  time on a line of its own under the title. Re-run by the zoom, which changes the
+ *  height without drawing the grid again. */
+function fitBlockText(node: HTMLElement, height: number, kind: PlacedKind): void {
+	if (kind !== "segment" && kind !== "compact") return;
+	const line = Number(node.dataset.lamLine);
+	if (!Number.isFinite(line) || line <= 0) return;
+	const padding = Number(node.dataset.lamPad) || 0;
+	if (kind === "segment") {
+		// A block tall enough for its time and place gives that line up first.
+		const reserve = node.classList.contains("is-tall") ? SEGMENT_LINE : 0;
+		node.style.setProperty("--lam-clamp", String(blockLines(height, line, padding, reserve)));
+		return;
+	}
+	const text = blockText(
+		height,
+		line,
+		padding,
+		{ start: node.dataset.lamTimeStart ?? "", range: node.dataset.lamTimeRange ?? "" },
+		node.classList.contains("is-timed"),
+	);
+	node.style.setProperty("--lam-clamp", String(text.lines));
+	const time = node.querySelector<HTMLElement>(".lam-cw-event-time");
+	if (!time) return;
+	time.setText(text.time);
+	time.toggleClass("is-empty", text.time === "");
 }
 
 /** `HH:MM – HH:MM` for a timed event, `HH:MM` for one with no end of its own. */
@@ -957,6 +997,8 @@ export class LamPanelView extends LamViewBase {
 		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
 		else watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
+		block.dataset.lamLine = String(SEGMENT_LINE);
+		block.dataset.lamPad = String(SEGMENT_PAD);
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
@@ -968,9 +1010,8 @@ export class LamPanelView extends LamViewBase {
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
 
-		// A block stacks its title over its time, so the emoji joins the title in a
-		// row of its own rather than taking a line above it.
-		const head = segment.event.icon ? el(block, "div", "lam-segment-head") : block;
+		// The title wraps from the block's top edge, the emoji inline before it.
+		const head = el(block, "div", "lam-segment-head");
 		if (segment.event.icon) el(head, "span", "lam-icon", segment.event.icon);
 		el(head, "span", "lam-segment-title", segment.event.title);
 		if (minutes > SHORT_MINUTES) {
@@ -986,6 +1027,8 @@ export class LamPanelView extends LamViewBase {
 		const events = this.eventIndex();
 		const tasks = this.gridIndex();
 		const single = days.length === 1;
+		// Day and 3 days are wide enough to write a block's time under its title.
+		const timeLine = days.length <= TIME_LINE_DAYS;
 		const hourHeight = this.hourHeight();
 		this.applyHourHeight(hourHeight);
 
@@ -1043,7 +1086,7 @@ export class LamPanelView extends LamViewBase {
 					this.host.createEvent({ day, allDay: false, time: `${pad2(hour)}:00` }),
 				);
 			}
-			this.renderCompactDay(column, day, events, tasks);
+			this.renderCompactDay(column, day, events, tasks, timeLine);
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
 
@@ -1066,6 +1109,7 @@ export class LamPanelView extends LamViewBase {
 		day: string,
 		events: EventIndex,
 		tasks: Map<string, TaskInstance[]>,
+		timeLine: boolean,
 	): void {
 		// A narrow column draws the cascade too, but a start slot it cannot hold
 		// keeps two blocks and counts the rest in a `+N` rather than squeezing them.
@@ -1083,12 +1127,12 @@ export class LamPanelView extends LamViewBase {
 
 		for (const members of groups.values()) {
 			const drawn = members.filter((segment) => !segment.hidden);
-			for (const segment of drawn) this.renderCompactBlock(column, segment, drawn.length);
+			for (const segment of drawn) this.renderCompactBlock(column, segment, timeLine);
 			if (drawn.length < members.length) this.renderCompactMore(column, day, members, drawn);
 		}
 	}
 
-	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, drawn: number): void {
+	private renderCompactBlock(column: HTMLElement, segment: PlacedSegment, timeLine: boolean): void {
 		const instance = segment.event.task;
 		const minutes = Math.max(1, segment.end - segment.start);
 		let consume = (): boolean => false;
@@ -1101,16 +1145,30 @@ export class LamPanelView extends LamViewBase {
 		if (instance) consume = watchTaskStatusMenu(this.host, block, instance);
 		else watchEventLongPress(this.host, block, segment.event);
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
+		block.title = instance ? instance.task.text : eventTooltip(segment.event);
+		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
+
+		// From the block's top edge: the emoji inline, the title wrapping under it, and
+		// the time on a line of its own when the height has one to give.
+		const head = el(block, "div", "lam-cw-event-head");
+		if (segment.event.icon) el(head, "span", "lam-icon", segment.event.icon);
+		el(head, "span", "lam-cw-event-title", segment.event.title);
+		el(block, "span", "lam-cw-event-time");
+
+		// Its own line box and the times it may write: `placeBlock` reads both, here
+		// and again on a zoom, and fills the line in when there is room for it.
+		block.dataset.lamLine = String(COMPACT_LINE);
+		block.dataset.lamPad = String(COMPACT_PAD);
+		block.toggleClass("is-timed", timeLine);
+		const range = blockTimeRange(segment.event);
+		const mark = segment.continuesBefore ? "↦ " : "";
+		block.dataset.lamTimeStart = `${mark}${formatTime(segment.event.start)}`;
+		block.dataset.lamTimeRange = range === "" ? "" : `${mark}${range}`;
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
-		// The cascade's own place, over the blocks a `+N` counts; its own group is
-		// `drawn` wide whatever the rest of the slot held.
+		// The cascade's own place, over the blocks a `+N` counts.
 		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
 		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
 		block.style.zIndex = String(BLOCK_Z + segment.z);
-		block.title = instance ? instance.task.text : eventTooltip(segment.event);
-		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
-		if (segment.event.icon) el(block, "span", "lam-icon", segment.event.icon);
-		el(block, "span", "lam-cw-event-title", segment.event.title);
 	}
 
 	/** The `+N` a narrow column's start slot counts what it could not draw in: a chip
