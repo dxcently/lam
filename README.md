@@ -139,6 +139,17 @@ A day heading names today with a coloured **· Today**: the whole word whenever
 the heading still fits on one line, and **· T** only when it would wrap (it goes
 back to the whole word as soon as there is room again).
 
+## Commands
+
+**Open Lam…** asks where to go: with an empty field it offers **Sidebar** and **Full
+calendar**, and as soon as you type it also searches the calendar — the same
+matcher the header search uses, over events and tasks from six months back to a
+year ahead. A repeating item appears once, at its next occurrence on or after
+today (or the latest one behind it), and the upcoming come first, nearest today
+first. Picking a found item opens the full calendar on its day, with the item's
+own popup over it. **Open calendar view** and **Open full calendar** skip the
+question and open one straight away.
+
 ## The event popup
 
 Tap an event — a row, a block, a chip — and it opens: the title in full (it wraps,
@@ -378,7 +389,8 @@ a Replace with, the calendar it applies to, moved up or down or removed.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
-markers a day shows before a `+` (*Markers per day*, 3–10), the week's first
+markers a day shows (*Markers per day*, 3–10 — a day cell fills every whole row it
+has room for and counts what it left out as `+N` in its corner), the week's first
 day, week numbers, day numbers.
 
 ## Privacy

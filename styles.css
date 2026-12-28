@@ -306,6 +306,18 @@
 	min-height: var(--lam-cell-h);
 }
 
+/* A square panel cell is tall enough for several mark rows: the fit pass, not a
+   fixed two-row clip, decides how many (see `fitGridMarks`). */
+.lam-month-grid.is-square .lam-dots {
+	max-height: none;
+}
+
+.lam-month-grid.is-square .lam-marks-count {
+	top: 2px;
+	right: 4px;
+	font-size: 11px;
+}
+
 .lam-has-weeks .lam-weekday-row,
 .lam-has-weeks .lam-month-grid {
 	grid-template-columns: 2.4ch repeat(7, minmax(0, 1fr));
@@ -541,9 +553,9 @@
 	outline-offset: -2px;
 }
 
-/* A day's marks: one line when they fit, a second centred row when they do not —
-   two rows at most, never a third and never a shrunken mark. What the cap leaves
-   out, and what the two rows cannot hold, is the `+` (see `renderDayMarks`). */
+/* A day's marks: whole rows only — as many as the cell has room for, never a mark
+   cut in half. What the cap leaves out, and what those rows cannot hold, is a
+   count in the cell's corner (see `renderDayMarks`), so a mark never loses a place. */
 .lam-dots {
 	display: flex;
 	flex-wrap: wrap;
@@ -561,6 +573,21 @@
 	container-name: lam-day;
 }
 
+/* The corner a day cell's hidden count sits in. */
+.lam-marks-host {
+	position: relative;
+}
+
+.lam-marks-count {
+	position: absolute;
+	top: 1px;
+	right: 3px;
+	color: var(--text-muted);
+	font-size: 9px;
+	line-height: 1;
+	pointer-events: none;
+}
+
 @container lam-day (max-width: 40px) {
 	.lam-dots {
 		gap: 1px;
@@ -573,16 +600,6 @@
 	height: 5px;
 	border-radius: 50%;
 	background: var(--text-muted);
-}
-
-.lam-mark-more {
-	flex: 0 0 auto;
-	width: 5px;
-	height: 5px;
-	color: var(--text-faint);
-	font-size: 9px;
-	line-height: 5px;
-	text-align: center;
 }
 
 .lam-dot.is-done {
@@ -1591,10 +1608,11 @@
 	flex: 0 0 auto;
 }
 
-/* The mini-month is hairlines only — one under each week, none around the box. */
+/* The mini-month is hairlines only — one under each week, none around the box.
+   Every week is one height, so a busy week cannot stretch its own row alone. */
 .lam-compact-grid {
 	flex: 0 0 auto;
-	grid-template-rows: repeat(6, minmax(28px, auto));
+	grid-template-rows: repeat(6, 48px);
 	overflow: visible;
 }
 
@@ -1607,7 +1625,9 @@
 	justify-content: flex-start;
 	gap: 0;
 	min-height: 28px;
-	padding: var(--size-2-1);
+	/* Lighter than a panel cell: the day number and its marks sit close, and the
+	   padding above and below is the hairline's room and nothing more. */
+	padding: 3px var(--size-2-1);
 	border: 0;
 	/* One hairline under each week; the last week ends on nothing. */
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -1647,6 +1667,11 @@
 .lam-compact-cell .lam-day-num {
 	margin: 0 auto;
 	justify-content: center;
+}
+
+/* The number's line is the compact grid's own: two mark rows and no more. */
+.lam-compact-cell .lam-cell-head {
+	min-height: 14px;
 }
 
 .lam-compact-cell .lam-dots {
@@ -2656,24 +2681,25 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-icon-mark {
 	flex: 0 0 auto;
 	box-sizing: border-box;
-	width: 13px;
+	width: 11px;
 	padding: 1px 0;
-	font-size: 13px;
+	font-size: 11px;
 	line-height: 1;
 	text-align: center;
 }
 
 /* The panel's month cells are bigger than the sidebar's, so their emoji follow the
-   cell — a quarter of it, 11px at the least and 16px at the most — box and font alike. */
+   cell — a fifth of it, 11px at the least and 16px at the most — box and font alike,
+   so a phone's cell holds whole rows rather than one it barely fits. */
 .lam-month-grid.is-square .lam-icon-mark {
-	width: clamp(11px, 25cqw, 16px);
-	font-size: clamp(11px, 25cqw, 16px);
+	width: clamp(11px, 20cqw, 16px);
+	font-size: clamp(11px, 20cqw, 16px);
 }
 
 /* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it.
    How many rows that is, is measured (see `fitGridMarks`) — never assumed. */
 .lam-dots:has(.lam-icon-mark) {
-	min-height: 13px;
+	min-height: 11px;
 	max-height: none;
 }
 
@@ -2727,4 +2753,37 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-open-choice-icon {
 	display: flex;
 	color: var(--text-muted);
+}
+
+/* A found item: its own emoji (or the calendar's colour dot), its title, and the
+   day and time it sits at, right-aligned on the row. */
+.lam-open-emoji {
+	flex: 0 0 auto;
+	width: 16px;
+	font-size: 14px;
+	line-height: 1;
+	text-align: center;
+}
+
+.lam-open-dot {
+	flex: 0 0 auto;
+	width: 8px;
+	height: 8px;
+	margin: 0 4px;
+	border-radius: 50%;
+	background: var(--text-muted);
+}
+
+.lam-open-title {
+	flex: 1 1 auto;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.lam-open-note {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
 }

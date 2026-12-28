@@ -556,15 +556,12 @@ export class LamPanelView extends LamViewBase {
 		consumePress = watchLongPress(cell, () => this.host.createEvent({ day, allDay: true }));
 
 		if (this.narrow) {
-			renderDayMarks(
-				cell,
-				[...slice.allDay, ...slice.timed],
-				slice.tasks,
-				this.tasksColor(),
-				(event) => this.host.isEventDone(event),
-				this.host.settings.markersPerDay,
-				true,
-			);
+			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor(), {
+				done: (event) => this.host.isEventDone(event),
+				cap: this.host.settings.markersPerDay,
+				icons: true,
+				count: true,
+			});
 			return;
 		}
 
@@ -993,14 +990,11 @@ export class LamPanelView extends LamViewBase {
 			const cell = clickable(strip, "div", "lam-cw-strip-cell", () => this.openDay(day));
 			cell.title = `${longDayLabel(day)} — open the day`;
 			const slice = daySlice(day, events, tasks);
-			renderDayMarks(
-				cell,
-				slice.allDay,
-				slice.tasks,
-				this.tasksColor(),
-				(event) => this.host.isEventDone(event),
-				SMALL_MARK_SLOTS,
-			);
+			renderDayMarks(cell, slice.allDay, slice.tasks, this.tasksColor(), {
+				done: (event) => this.host.isEventDone(event),
+				cap: SMALL_MARK_SLOTS,
+				count: true,
+			});
 		}
 
 		// Row 3: the hours, one gutter of labels beside one column per day.
@@ -1155,6 +1149,13 @@ export class LamPanelView extends LamViewBase {
 	/** Year → Day, for the day that was tapped. */
 	private openDay(day: string): void {
 		this.mode = "day";
+		this.focus = day;
+		this.redraw();
+	}
+
+	/** Show one day where it belongs: the month that holds it, that day selected. */
+	showDay(day: string): void {
+		if (this.mode === "year" || this.mode === "agenda") this.mode = "month";
 		this.focus = day;
 		this.redraw();
 	}

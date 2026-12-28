@@ -84,12 +84,52 @@ export function markerColor(color: string | null | undefined): string {
 	}
 }
 
-/** What a cell's marks come to once the room it really has is measured. */
-export interface FittedMarks {
-	/** How many of the widths to draw, from the front; the rest did not fit. */
-	count: number;
-	/** True when a trailing `+` stands in for what was left out. */
-	more: boolean;
+/** What a day cell's marks may use: the free height under the day number, and
+ *  the whole rows of marks that height holds. */
+export interface MarksRoom {
+	/** The free height in px, below the day number — never negative. */
+	free: number;
+	/** The whole rows that height holds; at least one, so a cell always draws one. */
+	rows: number;
+}
+
+/** A day cell's own geometry in px, as a fit pass reads it off the element. */
+export interface CellMetrics {
+	/** The cell's border box: its top and bottom edges. */
+	top: number;
+	bottom: number;
+	paddingTop: number;
+	paddingBottom: number;
+	borderBottom: number;
+	/** The bottom of the day number (its margin included), or null with no head. */
+	headBottom: number | null;
+	/** The cell's own gap between its day number and its marks. */
+	gap: number;
+	rowHeight: number;
+	rowGap: number;
+}
+
+/** The room a day cell really has for marks: from the bottom of its day number
+ *  down to its content box's floor, and the whole rows of that height. */
+export function markRoom(metrics: CellMetrics): MarksRoom {
+	const headBottom = metrics.headBottom ?? metrics.top + metrics.paddingTop;
+	const floor = metrics.bottom - metrics.paddingBottom - metrics.borderBottom;
+	const free = Math.max(0, floor - headBottom - Math.max(0, metrics.gap));
+	return { free, rows: markRowsInHeight(free, metrics.rowHeight, metrics.rowGap) };
+}
+
+/** How many of a day's items a cell left out: what the "Markers per day" cap cut
+ *  and what the fit could not hold, counted together. */
+export function hiddenMarkCount(total: number, drawn: number): number {
+	const all = Math.max(0, Math.trunc(total) || 0);
+	const seen = Math.max(0, Math.trunc(drawn) || 0);
+	return Math.max(0, all - seen);
+}
+
+/** A day cell's corner count: `+3`, or "" when the cell left nothing out. */
+export function hiddenMarkLabel(hidden: number): string {
+	const count = Math.max(0, Math.trunc(hidden) || 0);
+	return count === 0 ? "" : `+${count}`;
 }
 
 /** The rows `widths` wrap into inside `rowWidth`, a `gap` between neighbours. */
@@ -118,21 +158,15 @@ export function markRowsInHeight(free: number, rowHeight: number, rowGap: number
 }
 
 /** How many of `widths` — dots and emoji, each its own width — fit in `rows` rows
- *  of `rowWidth`, keeping one slot for a trailing `+` when any had to be dropped:
- *  every one of them when they all fit, and then no `+`. */
-export function fitMarks(
-	widths: readonly number[],
-	rowWidth: number,
-	rows: number,
-	gap: number,
-	moreWidth: number,
-): FittedMarks {
+ *  of `rowWidth`, a `gap` between neighbours: all of them when they all fit, and
+ *  never a mark the rows cannot hold whole. */
+export function fitMarks(widths: readonly number[], rowWidth: number, rows: number, gap: number): number {
 	const allowed = Math.max(1, Math.trunc(rows) || 1);
-	if (markRows(widths, rowWidth, gap) <= allowed) return { count: widths.length, more: false };
+	if (markRows(widths, rowWidth, gap) <= allowed) return widths.length;
 	for (let count = widths.length - 1; count > 0; count--) {
-		if (markRows([...widths.slice(0, count), moreWidth], rowWidth, gap) <= allowed) return { count, more: true };
+		if (markRows(widths.slice(0, count), rowWidth, gap) <= allowed) return count;
 	}
-	return { count: 0, more: true };
+	return 0;
 }
 
 export function dayMarkPlan(eventCount: number, taskCount: number, cap: number = MARK_SLOTS): DayMarkPlan {

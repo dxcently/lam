@@ -41,10 +41,16 @@ import {
 	MARKER_STYLE_CLASSES,
 	dayMarkPlan,
 	fitMarks,
-	markRowsInHeight,
+	hiddenMarkCount,
+	hiddenMarkLabel,
+	markRoom,
+	markRows,
 	markerColor,
 	markerStyleClass,
+	type MarksRoom,
 } from "../marks";
+
+export type { MarksRoom } from "../marks";
 import { EventIndex, daySlice, eventTimeRange, taskTimeText, timedItems, type DaySlice } from "../model";
 import { eventDueRow, eventStateLine, type EventState } from "../passed";
 import { matchesTask, parseQuery, type SearchQuery } from "../search";
@@ -1189,24 +1195,68 @@ function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): vo
 	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
 }
 
-/** A day's marks in a cell: `cap` of them ("Markers per day"), and a `+` when the
- *  day holds more. The cell wraps them onto a second row rather than shrinking. */
+/** What a day's marks are drawn with: the "Markers per day" cap, the emoji slot,
+ *  the done test, and whether the cell's corner counts what it left out. */
+export interface DayMarksOptions {
+	cap?: number;
+	icons?: boolean;
+	done?: (event: CalendarEvent) => boolean;
+	/** A month cell counts its hidden items in its corner; a strip keeps them quiet. */
+	count?: boolean;
+}
+
+/** The class on the span that says how many of a day's items a cell left out. */
+const MARKS_COUNT_CLASS = "lam-marks-count";
+
+/** The class a cell wears so that count has a corner to sit in. */
+const MARKS_HOST_CLASS = "lam-marks-host";
+
+/** One day's marks, by the container they are drawn in: the day's whole item
+ *  count and the corner that says what was left out. */
+interface DayMarks {
+	container: HTMLElement;
+	total: number;
+	badge: HTMLElement | null;
+}
+
+const dayMarks = new WeakMap<HTMLElement, DayMarks>();
+
+/** Write the corner count: the day's total less what the cell really drew. */
+function writeMarksCount(marks: DayMarks, drawn: number): void {
+	const text = hiddenMarkLabel(hiddenMarkCount(marks.total, drawn));
+	if (text === "") {
+		marks.badge?.remove();
+		marks.badge = null;
+		return;
+	}
+	if (marks.badge === null || !marks.badge.isConnected) {
+		const cell = marks.container.parentElement;
+		if (!cell) return;
+		cell.addClass(MARKS_HOST_CLASS);
+		marks.badge = el(cell, "span", MARKS_COUNT_CLASS);
+		marks.badge.setAttribute("aria-hidden", "true");
+	}
+	marks.badge.setText(text);
+}
+
+/** A day's marks in a cell: `cap` of them ("Markers per day"), and a corner count
+ *  of what was left out — by the cap or by the room the cell has. */
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
 	tasks: TaskInstance[],
 	tasksColor: string,
-	done?: (event: CalendarEvent) => boolean,
-	cap: number = MARK_SLOTS,
-	icons = false,
+	options: DayMarksOptions = {},
 ): void {
+	const cap = options.cap ?? MARK_SLOTS;
+	const done = options.done;
 	const plan = dayMarkPlan(events.length, tasks.length, cap);
 	const dots = el(parent, "div", "lam-dots");
 	if (tasks.length > 0) dots.style.setProperty("--lam-cal-color", tasksColor);
 	for (const event of events.slice(0, plan.events)) {
 		// A month grid draws an item's own emoji in its place; the week strip's
 		// slots are smaller than one and keep their marks.
-		if (icons && event.icon) {
+		if (options.icons && event.icon) {
 			const mark = el(dots, "span", "lam-icon-mark", event.icon);
 			mark.toggleClass("is-done", done?.(event) === true);
 			continue;
@@ -1216,23 +1266,18 @@ export function renderDayMarks(
 		dot.toggleClass("is-done", done?.(event) === true);
 	}
 	for (const instance of tasks.slice(0, plan.tasks)) {
-		if (icons && instance.task.icon) {
+		if (options.icons && instance.task.icon) {
 			const mark = el(dots, "span", "lam-icon-mark", instance.task.icon);
 			mark.toggleClass("is-done", isDone(instance.task));
 			continue;
 		}
 		el(dots, "span", "lam-ring").toggleClass("is-done", isDone(instance.task));
 	}
-	// The day holds more than the cell drew: the last place says so, quietly.
-	if (plan.more) el(dots, "span", "lam-mark-more", "+");
+	// What the cap left out is said in the corner, where it takes no mark's place.
+	const marks: DayMarks = { container: dots, total: events.length + tasks.length, badge: null };
+	dayMarks.set(dots, marks);
+	if (options.count) writeMarksCount(marks, plan.events + plan.tasks);
 }
-
-/** The rows the sidebar month's marks may use — the two the plan assumed. */
-const SIDEBAR_MARK_ROWS = 2;
-
-/** The class on a `+` a fit pass added itself, so a roomier pass can take it back:
- *  the cap's own `+` is always owed, this one only while something is left out. */
-const FITTED_MORE_CLASS = "lam-mark-more-fitted";
 
 /** One mark a pass left out, with the width it had, so a bigger cell takes it back. */
 interface StashedMark {
@@ -1246,14 +1291,11 @@ const stashedMarks = new WeakMap<HTMLElement, StashedMark[]>();
 /** A day cell's marks as measured: what a fit needs, and nothing it does not. */
 interface MarksBox {
 	container: HTMLElement;
-	/** The marks standing in the cell (`+` aside), in their slot order. */
+	/** The marks standing in the cell, in their slot order. */
 	marks: HTMLElement[];
 	widths: number[];
 	/** The marks an earlier pass left out, in slot order after what stands there. */
 	stash: StashedMark[];
-	/** The `+` the cap already left to draw, if it did. */
-	more: HTMLElement | null;
-	moreWidth: number;
 	rowWidth: number;
 	gap: number;
 	rowHeight: number;
@@ -1262,21 +1304,12 @@ interface MarksBox {
 	rows: number;
 	/** The height those rows may take: the cell's own free height, at most. */
 	free: number;
-	/** The height the marks really need, unclipped by the box's own max-height. */
-	height: number;
 }
 
 /** A computed length in px, or `fallback` when it is not one (`normal`, `auto`). */
 function cssPx(value: string, fallback: number): number {
 	const px = Number.parseFloat(value);
 	return Number.isFinite(px) ? px : fallback;
-}
-
-/** What a day cell's marks may use: the whole rows that fit under the day number,
- *  and the free height they may take — never more than the cell itself holds. */
-export interface MarksRoom {
-	rows: number;
-	free: number;
 }
 
 /** Read one cell's marks without writing anything: every width, the gaps, and the
@@ -1290,9 +1323,7 @@ function measureDayMarks(
 		if (child.classList.contains("lam-dots")) container = child as HTMLElement;
 	}
 	if (!container) return null;
-	const children = Array.from(container.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
-	const more = children.find((node) => node.classList.contains("lam-mark-more")) ?? null;
-	const marks = children.filter((node) => node !== more);
+	const marks = Array.from(container.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
 	if (marks.length === 0) return null;
 	// A dot, a ring, an emoji: each is its own width, so a row's fit is arithmetic.
 	const widths: number[] = [];
@@ -1316,68 +1347,58 @@ function measureDayMarks(
 		marks,
 		widths,
 		stash,
-		more,
-		moreWidth: more ? more.getBoundingClientRect().width : MARK_SIZE,
 		rowWidth,
 		gap,
 		rowHeight,
 		rowGap,
 		rows: Math.max(1, room.rows),
 		free: room.free,
-		height: container.scrollHeight,
 	};
 }
 
-/** The rows a day cell's marks really hold below its day number — the whole ones in
+/** The room a day cell's marks really hold below its day number — the whole ones in
  *  the cell's content box, counted from the number's bottom margin to the padding. */
 export function cellMarkRoom(cell: HTMLElement, rowHeight: number, rowGap: number): MarksRoom {
 	const rect = cell.getBoundingClientRect();
 	const style = window.getComputedStyle(cell);
-	const head = cell.firstElementChild;
-	const headStyle = head ? window.getComputedStyle(head) : null;
-	const headBottom = head
-		? head.getBoundingClientRect().bottom + cssPx(headStyle?.marginBottom ?? "", 0)
-		: rect.top + cssPx(style.paddingTop, 0);
-	// The content box's floor, and the cell's own gap above the marks.
-	const floor = rect.bottom - cssPx(style.paddingBottom, 0) - cssPx(style.borderBottomWidth, 0);
-	const free = Math.max(0, floor - headBottom - cssPx(style.rowGap, 0));
-	return { rows: markRowsInHeight(free, rowHeight, rowGap), free };
+	// The day number's own line, wherever a cell puts it: the head, or the cell's
+	// first element when a view draws the number bare.
+	const head = cell.querySelector<HTMLElement>(":scope > .lam-cell-head") ?? cell.firstElementChild;
+	return markRoom({
+		top: rect.top,
+		bottom: rect.bottom,
+		paddingTop: cssPx(style.paddingTop, 0),
+		paddingBottom: cssPx(style.paddingBottom, 0),
+		borderBottom: cssPx(style.borderBottomWidth, 0),
+		headBottom: head ? head.getBoundingClientRect().bottom + cssPx(window.getComputedStyle(head).marginBottom, 0) : null,
+		gap: cssPx(style.rowGap, 0),
+		rowHeight,
+		rowGap,
+	});
 }
 
-/** Write one measured box: draw as many marks as its rows hold, drop the rest
- *  from the end, and keep a `+` last — whole — when anything was left out. */
+/** Write one measured box: draw as many marks as its rows hold, drop the rest from
+ *  the end into the stash, and let the cell's corner count what is not drawn. */
 function applyDayMarks(box: MarksBox): void {
-	const rows = box.rows * box.rowHeight + Math.max(0, box.rows - 1) * box.rowGap;
-	// Never taller than the cell's own free height: a cell with less than one row's
-	// room clips its row inside itself, and the `+` stays whole.
-	const room = Math.max(0, Math.min(box.free, rows));
-	box.container.style.minHeight = box.free < box.rowHeight ? "0px" : "";
-	box.container.style.maxHeight = `${room}px`;
-	if (box.height <= room + 0.5 && box.stash.length === 0) return;
-	const fit = fitMarks(box.widths, box.rowWidth, box.rows, box.gap, box.moreWidth);
 	const all: StashedMark[] = [
 		...box.marks.map((node, index) => ({ node, width: box.widths[index] })),
 		...box.stash,
 	];
-	const ours = box.more !== null && box.more.classList.contains(FITTED_MORE_CLASS);
-	let drawn = Math.min(fit.count, all.length);
-	// The cap's `+` is owed whatever happens, so it takes a slot of its own: with
-	// nothing dropped for it yet, one more mark goes and the `+` is drawn whole.
-	if (box.more !== null && !ours && !fit.more && drawn === all.length) drawn -= 1;
-	const keep = all.slice(0, Math.max(0, drawn));
+	const drawn = Math.min(fitMarks(box.widths, box.rowWidth, box.rows, box.gap), all.length);
+	const keep = all.slice(0, drawn);
 	const kept = new Set(keep.map((item) => item.node));
 	for (const item of all) if (!kept.has(item.node)) item.node.remove();
 	for (const item of keep) if (item.node.parentElement !== box.container) box.container.appendChild(item.node);
 	stashedMarks.set(box.container, all.slice(keep.length));
-	const hidden = keep.length < all.length || fit.more;
-	let more = box.more;
-	if (more && !hidden && ours) {
-		// A roomier cell holds the whole day now, so this pass's own `+` is over.
-		more.remove();
-		more = null;
-	}
-	if (hidden) more = more ?? el(box.container, "span", `lam-mark-more ${FITTED_MORE_CLASS}`, "+");
-	if (more && box.container.lastElementChild !== more) box.container.appendChild(more);
+	// Only a cell too short for even one whole row is clipped; the fit itself has
+	// already kept the drawn marks inside the room, so nothing here is measured again.
+	const rows = markRows(keep.map((item) => item.width), box.rowWidth, box.gap);
+	const needed = rows * box.rowHeight + Math.max(0, rows - 1) * box.rowGap;
+	box.container.style.maxHeight = needed > box.free ? `${box.free}px` : "";
+	// A cell with less than one whole row's room lets its own row be cut by its edge.
+	box.container.style.minHeight = box.free < box.rowHeight ? "0px" : "";
+	const marks = dayMarks.get(box.container);
+	if (marks) writeMarksCount(marks, keep.length);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1703,12 +1724,18 @@ export function showEventModal(host: LamHost, event: CalendarEvent): void {
 
 const PASSED_TICK_MS = 60_000;
 
+/** The rows the sidebar month's marks may use: its weeks are one fixed height. */
+const SIDEBAR_MARK_ROWS = 2;
+
 export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
 	private resizeObserver: ResizeObserver | null = null;
 	/** Re-measures today's marker(s) when their headings change size — one per view. */
 	private todayObserver: ResizeObserver | null = null;
+	/** Re-fits the month's marks when a day cell changes size — one per view. */
+	private markObserver: ResizeObserver | null = null;
+	private readonly watchedCells = new Set<HTMLElement>();
 	private readonly watchedHeadings = new Set<HTMLElement>();
 	/** The "When" choice on screen — never written to settings. */
 	private whenChoice: WhenFilter = "all";
@@ -1787,6 +1814,9 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		this.resizeObserver = null;
 		this.todayObserver?.disconnect();
 		this.todayObserver = null;
+		this.markObserver?.disconnect();
+		this.markObserver = null;
+		this.watchedCells.clear();
 		this.watchedHeadings.clear();
 	}
 
@@ -1841,11 +1871,29 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	 *  before anything is written, and one pass per render or resize. */
 	private fitGridMarks(): void {
 		const boxes: MarksBox[] = [];
-		for (const cell of Array.from(this.contentEl.querySelectorAll<HTMLElement>(".lam-cell"))) {
+		const cells = Array.from(this.contentEl.querySelectorAll<HTMLElement>(".lam-cell"));
+		for (const cell of cells) {
 			const box = measureDayMarks(cell, (node, height, gap) => this.marksRows(node, height, gap));
 			if (box) boxes.push(box);
 		}
 		for (const box of boxes) applyDayMarks(box);
+		this.watchMarkCells(cells);
+	}
+
+	/** Watch the fitted cells themselves: a grid row that stretches after the first
+	 *  frame — or a cell a neighbour's content pushed shorter — refits on its own. */
+	private watchMarkCells(cells: readonly HTMLElement[]): void {
+		const observer = (this.markObserver ??= new ResizeObserver(() => this.scheduleFit()));
+		for (const cell of Array.from(this.watchedCells)) {
+			if (cell.isConnected) continue;
+			observer.unobserve(cell);
+			this.watchedCells.delete(cell);
+		}
+		for (const cell of cells) {
+			if (this.watchedCells.has(cell)) continue;
+			this.watchedCells.add(cell);
+			observer.observe(cell);
+		}
 	}
 
 	/** The days currently on screen, so the plugin can keep its cache covering them. */
