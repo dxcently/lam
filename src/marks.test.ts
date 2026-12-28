@@ -502,19 +502,19 @@ describe("a phone panel cell against the sidebar's", () => {
 		});
 	}
 
-	// The phone panel: the narrow grid's fixed 68px row, a 14px head, the 4px gap.
-	const panelRoom = cellRoom(PANEL_CELL_HEIGHT, 14, 4);
+	// The phone panel: the narrow grid's fixed 72px row, an 18px head, the 2px gap.
+	const panelRoom = cellRoom(PANEL_CELL_HEIGHT, 18, 2);
 	// The sidebar: the compact grid's 48px row, the same tight padding and head.
 	const sideRoom = cellRoom(48, 14, 0);
 	// The sidebar's view caps its marks at two rows, whatever the room says.
 	const sideRows: MarksRoom = { free: sideRoom.free, rows: Math.min(2, sideRoom.rows) };
 
-	it("is 68px: two emoji rows and the count's own line under the day number", () => {
-		const sum = 3 + 3 + 14 + 4 + (emoji * 2 + MARK_GAP) + countLineHeight(PANEL_COUNT_SIZE) + 1 + 3;
+	it("is 72px: two emoji rows and the count's own line under the day number", () => {
+		const sum = 3 + 3 + 18 + 2 + (emoji * 2 + MARK_GAP) + countLineHeight(PANEL_COUNT_SIZE) + 1 + 5;
 		expect(sum).toBe(PANEL_CELL_HEIGHT);
-		expect(PANEL_CELL_HEIGHT).toBe(68);
-		// 68 less 3+3 of padding, the 1px hairline, the 14px head and its 4px gap.
-		expect(panelRoom.free).toBe(43);
+		expect(PANEL_CELL_HEIGHT).toBe(72);
+		// 72 less 3+3 of padding, the 1px hairline, the 18px head and its 2px gap.
+		expect(panelRoom.free).toBe(45);
 		expect(panelRoom.rows).toBe(3);
 	});
 

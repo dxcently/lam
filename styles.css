@@ -125,6 +125,7 @@
 	padding: 0 var(--size-4-2);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 0;
+	padding: var(--size-2-3) var(--size-4-2);
 	background: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -295,16 +296,16 @@
 }
 
 .lam-month-grid.is-fixed-rows {
-	/* 68px — PANEL_CELL_HEIGHT in `src/marks.ts`: three pixels of padding either
-	   side, the 14px day head, its 4px gap, two 13px emoji rows and the 2px between
-	   them, the corner count's own 12px line, the 1px hairline and 3px of spare. */
-	--lam-cell-h: 68px;
+	/* 72px — PANEL_CELL_HEIGHT in `src/marks.ts`: three pixels of padding either
+	   side, the 18px day head, its 2px gap, two 13px emoji rows and the 2px between
+	   them, the corner count's own 12px line, the 1px hairline and 5px of spare. */
+	--lam-cell-h: 72px;
 	flex: 0 0 auto;
 	grid-template-rows: repeat(6, var(--lam-cell-h));
 	overflow: visible;
 }
 
-/* A phone's month cell is as wide as its column and 68px tall: the sidebar cell's
+/* A phone's month cell is as wide as its column and 72px tall: the sidebar cell's
    tight box, so the day number and two emoji rows fit under it. */
 .lam-month-grid.is-fixed-rows .lam-cell {
 	box-sizing: border-box;
@@ -2869,8 +2870,8 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-filter-kinds {
 	display: flex;
 	flex-direction: column;
-	gap: var(--size-4-1);
-	padding-bottom: var(--size-4-2);
+	gap: var(--size-4-3);
+	padding-bottom: var(--size-4-3);
 }
 
 /* "Show   [Events ⚫] [Tasks ⚫]": the name is a fixed muted column, so the two
@@ -2896,6 +2897,10 @@ body:not(.is-phone) .lam-modal-buttons {
 	align-items: center;
 	gap: var(--size-4-1);
 	min-width: 0;
+}
+
+.lam-filter-switches {
+	column-gap: var(--size-4-4);
 }
 
 .lam-filter-switch {
@@ -2941,8 +2946,9 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-filter-calendar {
 	display: flex;
 	align-items: center;
-	gap: var(--size-4-1);
-	min-height: 24px;
+	gap: var(--size-4-2);
+	min-height: 36px;
+	font-size: var(--font-ui-medium);
 }
 
 .lam-filter-dot {
@@ -2982,6 +2988,7 @@ body:not(.is-phone) .lam-modal-buttons {
 
 .lam-filter-action {
 	flex: 1 1 auto;
+	min-height: 36px;
 	padding: var(--size-4-1) var(--size-4-2);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);

@@ -39,10 +39,10 @@ export const MARK_ICON_ROW = MARK_ICON_SIZE + 2;
 
 /** A phone panel's month row, in px — the narrow grid's `--lam-cell-h`. It holds a
  *  day number and two emoji rows with the corner count's own line under them:
- *  3+3 of padding, a 14px head, its 4px gap, two 13px rows and the 2px between
- *  them, the count's 12px line, the 1px hairline, and 3px of spare. */
+ *  3+3 of padding, an 18px head, its 2px gap, two 13px rows and the 2px between
+ *  them, the count's 12px line, the 1px hairline, and 5px of spare for a taller font. */
 export const PANEL_CELL_HEIGHT =
-	3 + 3 + 14 + 4 + (MARK_ICON_ROW * 2 + MARK_GAP) + (PANEL_COUNT_SIZE + MARK_COUNT_GAP) + 1 + 3;
+	3 + 3 + 18 + 2 + (MARK_ICON_ROW * 2 + MARK_GAP) + (PANEL_COUNT_SIZE + MARK_COUNT_GAP) + 1 + 5;
 
 /** What a cell should draw for one day. */
 interface DayMarkPlan {

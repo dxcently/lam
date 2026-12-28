@@ -217,7 +217,7 @@ the panel's **Month** that box is a quarter of the cell's width (11 to 16px) so 
 phone's narrow cell still holds three. A cell draws only the whole rows of them it
 really has room for, with a row cut in half never counted: two in the sidebar's
 month, under the **Markers per day** cap, and in the panel's **Month** whatever
-fits in its fixed 68px row — no cap there, only the room — and the corner's `+N`
+fits in its fixed 72px row — no cap there, only the room — and the corner's `+N`
 counts the rest, always drawn whole, so nothing spills into the week below.
 **Year** keeps its plain marks.
 Everywhere else — lists, chips, week and day blocks, the popup's title line — it
@@ -402,7 +402,7 @@ calendars; Add server. **Lists** — Upcoming range, overdue on today, warning d
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
 markers a sidebar day cell shows (*Markers per day*, 3–10 — a cell fills every whole row it
 has room for and counts what it left out as `+N` in its bottom-right corner; the full
-calendar's month cells are capped by their own 68px row instead), the week's first
+calendar's month cells are capped by their own 72px row instead), the week's first
 day, week numbers, day numbers.
 
 ## Privacy

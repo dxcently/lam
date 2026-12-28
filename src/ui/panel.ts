@@ -577,7 +577,7 @@ export class LamPanelView extends LamViewBase {
 
 		if (this.narrow) {
 			// A phone's cell is limited only by what fits: every mark is built, the
-			// fit pass keeps the ones its 68px hold, and the corner counts the rest.
+			// fit pass keeps the ones its 72px hold, and the corner counts the rest.
 			// "Markers per day" caps the sidebar, not this grid.
 			renderDayMarks(cell, [...slice.allDay, ...slice.timed], slice.tasks, this.tasksColor(), {
 				done: (event) => this.host.isEventDone(event),
