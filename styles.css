@@ -1608,10 +1608,11 @@
 	flex: 0 0 auto;
 }
 
-/* The mini-month is hairlines only — one under each week, none around the box. */
+/* The mini-month is hairlines only — one under each week, none around the box.
+   Every week is one height, so a busy week cannot stretch its own row alone. */
 .lam-compact-grid {
 	flex: 0 0 auto;
-	grid-template-rows: repeat(6, minmax(28px, auto));
+	grid-template-rows: repeat(6, 48px);
 	overflow: visible;
 }
 
@@ -1624,7 +1625,9 @@
 	justify-content: flex-start;
 	gap: 0;
 	min-height: 28px;
-	padding: var(--size-2-1);
+	/* Lighter than a panel cell: the day number and its marks sit close, and the
+	   padding above and below is the hairline's room and nothing more. */
+	padding: 3px var(--size-2-1);
 	border: 0;
 	/* One hairline under each week; the last week ends on nothing. */
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -1664,6 +1667,11 @@
 .lam-compact-cell .lam-day-num {
 	margin: 0 auto;
 	justify-content: center;
+}
+
+/* The number's line is the compact grid's own: two mark rows and no more. */
+.lam-compact-cell .lam-cell-head {
+	min-height: 14px;
 }
 
 .lam-compact-cell .lam-dots {
@@ -2673,9 +2681,9 @@ body:not(.is-phone) .lam-modal-buttons {
 .lam-icon-mark {
 	flex: 0 0 auto;
 	box-sizing: border-box;
-	width: 13px;
+	width: 11px;
 	padding: 1px 0;
-	font-size: 13px;
+	font-size: 11px;
 	line-height: 1;
 	text-align: center;
 }
@@ -2691,7 +2699,7 @@ body:not(.is-phone) .lam-modal-buttons {
 /* A mark is 5px tall; an emoji is not, so a row that holds one grows to fit it.
    How many rows that is, is measured (see `fitGridMarks`) — never assumed. */
 .lam-dots:has(.lam-icon-mark) {
-	min-height: 13px;
+	min-height: 11px;
 	max-height: none;
 }
 
