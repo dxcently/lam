@@ -30,9 +30,11 @@ import { isDone } from "../tasks";
 import { checkboxLook } from "../statuses";
 import type { CalendarEvent, TaskInstance, ViewMode } from "../types";
 import {
+	CW_SCROLL_KEY,
 	GoToDateModal,
 	HeaderSearch,
 	LamViewBase,
+	TG_SCROLL_KEY,
 	VIEW_TYPE_LAM_PANEL,
 	attachSwipe,
 	cellMarkRoom,
@@ -322,14 +324,21 @@ export class LamPanelView extends LamViewBase {
 			this.redraw();
 			return;
 		}
-		body.empty();
-		this.renderBody(body);
+		// A search keystroke draws the body again around the same mode and day, so
+		// what was scrolled stays scrolled.
+		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
 		this.scheduleFit();
 	}
 
 	/** The days currently on screen — the window their events are expanded for. */
 	visibleRange(): { from: string; to: string } {
 		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
+	}
+
+	/** What decides the layout: the mode, the day, and which grid a pane that narrow
+	 *  gets. A redraw that draws the same one again keeps its scroll. */
+	protected layoutKey(): string {
+		return `${this.mode} ${this.focus} ${this.narrow ? "narrow" : "wide"}`;
 	}
 
 	/** A month cell's marks use every whole row of free height below its day
@@ -729,12 +738,14 @@ export class LamPanelView extends LamViewBase {
 
 		this.attachZoom(scroll, grid);
 
-		// Open on the current hour — or on 08:00 when today is not on screen.
+		// Open on the current hour — or on 08:00 when today is not on screen — unless
+		// this draw is the same week drawn again, which stays where it was scrolled to.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		const kept = this.keptScroll(TG_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * hourHeight - header.offsetHeight);
+			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - header.offsetHeight);
 		});
 	}
 
@@ -1023,12 +1034,14 @@ export class LamPanelView extends LamViewBase {
 		// The same zoom as the wide grid: one height, shared by every time grid.
 		this.attachZoom(scroll, grid);
 
-		// Open on the current hour — or on 08:00 when today is not on screen.
+		// Open on the current hour — or on 08:00 when today is not on screen — unless
+		// this draw is the same week drawn again, which stays where it was scrolled to.
 		const focus = days.includes(todayYmd()) ? new Date().getHours() : 8;
+		const kept = this.keptScroll(CW_SCROLL_KEY);
 		window.requestAnimationFrame(() => {
 			if (!scroll.isConnected) return;
 			const top = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-			scroll.scrollTop = Math.max(0, top + focus * hourHeight - head.offsetHeight);
+			scroll.scrollTop = kept ?? Math.max(0, top + focus * hourHeight - head.offsetHeight);
 		});
 	}
 

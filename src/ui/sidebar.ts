@@ -75,6 +75,11 @@ export class LamSidebarView extends LamViewBase {
 		return "calendar-days";
 	}
 
+	/** What decides the layout: the month on screen and the day selected in it. */
+	protected layoutKey(): string {
+		return `${this.month} ${this.selectedDay}`;
+	}
+
 	/** The month grid plus the span Upcoming looks ahead — the events needed. */
 	visibleRange(): { from: string; to: string } {
 		const days = monthGrid(this.month, this.host.settings.weekStart);
@@ -151,8 +156,9 @@ export class LamSidebarView extends LamViewBase {
 			this.redraw();
 			return;
 		}
-		body.empty();
-		this.renderBody(body);
+		// A search keystroke draws the body again around the same month and day, so
+		// what was scrolled stays scrolled.
+		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
 		this.scheduleFit();
 	}
 

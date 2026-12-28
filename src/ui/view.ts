@@ -32,6 +32,7 @@ import {
 import { filterSlice, listFilter, overdueInstances, overdueSlice, type ListFilter, type WhenFilter } from "../filter";
 import type { FilterMenuView } from "./filterMenu";
 import { fitModal, stretchModalTitle } from "./modalFit";
+import { scrollKey, scrollMemo, scrollOffset } from "../scroll";
 import { openIconPicker } from "./iconPicker";
 import { descriptionDoc, type BlockNode, type InlineNode } from "../description";
 import {
@@ -1750,9 +1751,58 @@ const PASSED_TICK_MS = 60_000;
 /** The rows the sidebar month's marks may use: its weeks are one fixed height. */
 const SIDEBAR_MARK_ROWS = 2;
 
+/** Every box a view can put a scrollbar on — the ones `styles.css` gives an
+ *  overflow. A redraw carries their offsets across; nothing else scrolls. */
+const SCROLL_BOXES =
+	".lam-scroll, .lam-month-scroll, .lam-month-grid, .lam-day-detail, .lam-tg-scroll, .lam-cw-scroll, .lam-strip-col, .lam-sidebar-body";
+
+/** Walk every scroll box under `root`, with the key a later redraw finds it under:
+ *  its class list, and which of that name it is in document order. */
+function eachScrollBox(root: HTMLElement, visit: (node: HTMLElement, key: string) => void): void {
+	const seen = new Map<string, number>();
+	for (const node of Array.from(root.querySelectorAll<HTMLElement>(SCROLL_BOXES))) {
+		const classes = Array.from(node.classList).filter((cls) => cls.startsWith("lam-"));
+		const name = classes.join(" ");
+		const ordinal = seen.get(name) ?? 0;
+		seen.set(name, ordinal + 1);
+		visit(node, scrollKey(classes, ordinal));
+	}
+}
+
+/** What each scroll box under `root` is scrolled to. A box at rest, or one with no
+ *  more content than it shows, has nothing worth keeping. */
+function saveScroll(root: HTMLElement): Map<string, number> {
+	const boxes: { key: string; top: number }[] = [];
+	eachScrollBox(root, (node, key) => {
+		if (node.scrollHeight <= node.clientHeight) return;
+		boxes.push({ key, top: node.scrollTop });
+	});
+	return scrollMemo(boxes);
+}
+
+/** Put each box back where it was, by key: the boxes this draw drew again. */
+function restoreScroll(root: HTMLElement, memo: ReadonlyMap<string, number>): void {
+	if (memo.size === 0) return;
+	eachScrollBox(root, (node, key) => {
+		const top = scrollOffset(memo, key);
+		if (top !== null) node.scrollTop = top;
+	});
+}
+
+/** The keys the two 24-hour grids' scroll boxes are remembered under: each is the
+ *  only box of its class in a view, so its class list alone names it. */
+export const TG_SCROLL_KEY = scrollKey(["lam-tg-scroll"]);
+export const CW_SCROLL_KEY = scrollKey(["lam-cw-scroll"]);
+
 export abstract class LamViewBase extends ItemView implements FilterMenuView {
 	protected readonly host: LamHost;
 	protected narrow = false;
+	/** What the last redraw drew (`layoutKey`), so a redraw of the same thing keeps
+	 *  its scroll and a navigation does not. */
+	private drawnLayout = "";
+	/** The offsets the redraw in progress found, read by `keptScroll` while it draws
+	 *  and emptied once it is done. */
+	private scrollMemo: ReadonlyMap<string, number> = new Map();
 	private resizeObserver: ResizeObserver | null = null;
 	/** Re-measures today's marker(s) when their headings change size — one per view. */
 	private todayObserver: ResizeObserver | null = null;
@@ -1860,15 +1910,42 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		}
 	}
 
+	/** A name for what decides the layout: the mode and the day on screen. A redraw
+	 *  that draws the same name again keeps its scroll; a different one is a
+	 *  navigation, and a navigation opens the new view at its top. */
+	protected abstract layoutKey(): string;
+
+	/** Where a scroll box was before this redraw, or `null` when this draw is a
+	 *  navigation — a view with somewhere of its own to go then goes there. */
+	protected keptScroll(key: string): number | null {
+		return scrollOffset(this.scrollMemo, key);
+	}
+
+	/** Empty a box, draw into it, and put back what it had scrolled to. `keep` false
+	 *  for a navigation, which opens at the top; the memo is emptied afterwards, so
+	 *  only a draw reads it. */
+	protected redrawKeepingScroll(container: HTMLElement, keep: boolean, draw: () => void): void {
+		const memo = keep ? saveScroll(container) : new Map<string, number>();
+		this.scrollMemo = memo;
+		container.empty();
+		draw();
+		restoreScroll(container, memo);
+		this.scrollMemo = new Map();
+	}
+
 	redraw(): void {
 		const root = this.contentEl;
-		root.empty();
+		const layout = this.layoutKey();
+		const keep = layout === this.drawnLayout;
+		this.drawnLayout = layout;
 		root.toggleClass("is-narrow", this.narrow);
 		applyMarkerStyle(root, this.host.settings.markerStyle);
 		// Tell the plugin what is on screen: with a CalDAV server configured this
 		// is what keeps its cache covering the visible window.
 		this.host.ensureRange(this.visibleRange());
-		this.renderView(root);
+		// A filter change or a settings change draws the same view again, so the
+		// calendar stays where it was scrolled to instead of jumping to its top.
+		this.redrawKeepingScroll(root, keep, () => this.renderView(root));
 		// What was just drawn is what the next minute compares against.
 		this.stateFingerprint = this.stateSignature();
 		this.scheduleFit();
