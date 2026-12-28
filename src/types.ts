@@ -75,6 +75,9 @@ export interface LamData {
 	/** How many marks a day cell draws before it summarises the rest with `+`. */
 	markersPerDay: number;
 	hourHeight: number;
+	/** How many days one narrow pane's time grid holds across — its zoom, which the
+	 *  Day / 3 days / Week tabs set to 1, 3 and 7. */
+	narrowDays: number;
 	showWeekNumbers: boolean;
 	showDayNumbers: boolean;
 	showEvents: boolean;

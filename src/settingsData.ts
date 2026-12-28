@@ -11,6 +11,7 @@ import { COLORS_SEPARATED, migrateTasksPublishOff, readMigrations } from "./migr
 import { newServerId, withTasksCalendar } from "./sources";
 import { readTitleRules } from "./titleRules";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
+import { clampVisibleDays } from "./pan";
 import { clampHourHeight } from "./zoom";
 import type { CalDavCacheEntry, CalDavServer, CalendarSettings } from "./types";
 import type LamPlugin from "./main";
@@ -72,6 +73,7 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 		markerStyle: readMarkerStyle(stored.markerStyle),
 		markersPerDay: clampMarkersPerDay(stored.markersPerDay),
 		hourHeight: clampHourHeight(stored.hourHeight),
+		narrowDays: clampVisibleDays(stored.narrowDays),
 		showWeekNumbers: stored.showWeekNumbers === true,
 		showDayNumbers: stored.showDayNumbers === true,
 		showEvents: stored.showEvents !== false,

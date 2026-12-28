@@ -46,6 +46,7 @@ import {
 	tasksColor,
 	TASKS_KEY,
 } from "../sources";
+import { VISIBLE_DAYS_DEFAULT } from "../pan";
 import type { CalDavServer, CalendarSettings, LamData, TitleRule } from "../types";
 import { HOUR_HEIGHT_DEFAULT } from "../zoom";
 
@@ -79,6 +80,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	markerStyle: "dots",
 	markersPerDay: MARKERS_PER_DAY_DEFAULT,
 	hourHeight: HOUR_HEIGHT_DEFAULT,
+	narrowDays: VISIBLE_DAYS_DEFAULT,
 	showWeekNumbers: false,
 	showDayNumbers: false,
 	showEvents: true,
