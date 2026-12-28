@@ -122,7 +122,7 @@ const FLICK_CARRY = 0.15;
 export type PanAxis = "hours" | "days";
 
 /** Which axis a drag is on once it has gone far enough: `null` while it is still too
- *  short to say. `dx` is `dy`'s opposite number — sideways is the days. */
+ *  short to say. Sideways (`dx`) is the days, up-and-down (`dy`) the hours. */
 export function lockAxis(dx: number, dy: number, threshold = AXIS_LOCK_PX): PanAxis | null {
 	if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
 	if (Math.hypot(dx, dy) < Math.max(0, threshold)) return null;

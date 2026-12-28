@@ -29,6 +29,7 @@ import {
 	panBuffer,
 	presetDays,
 	presetFor,
+	recentre,
 	shownDays,
 	windowDays,
 } from "../pan";
@@ -1359,7 +1360,9 @@ export class LamPanelView extends LamViewBase {
 		const visible = across === null ? this.narrowDays : clampVisibleDays(across);
 		if (moved === 0 && visible === this.narrowDays) return;
 		if (visible !== this.narrowDays) this.rememberNarrowDays(visible);
-		if (moved !== 0) this.narrowFirst = addDays(this.narrowStart(), moved);
+		// The window and its own offset move by the same whole days (`recentre`), which
+		// is what puts the day that was at the left edge back at it.
+		if (moved !== 0) this.narrowFirst = recentre(this.narrowStart(), moved, visible).first;
 		// The new window is what the server's events are expanded for, and the range
 		// label follows the days that settled. The layout key of this grid does not
 		// change, so the hours stay where they were scrolled to.
