@@ -4,6 +4,8 @@ import {
 	MARK_COUNT_SIZE,
 	MARK_GAP,
 	MARK_GAP_TIGHT,
+	MARK_ICON_ROW,
+	MARK_ICON_SIZE,
 	MARK_SIZE,
 	MARK_SLOTS,
 	MARKERS_DOTS_CLASS,
@@ -13,6 +15,8 @@ import {
 	MARKERS_SQUARES_CLASS,
 	MARKERS_SQUIRCLES_CLASS,
 	MARKER_STYLE_CLASSES,
+	PANEL_CELL_HEIGHT,
+	PANEL_COUNT_SIZE,
 	SMALL_MARK_SLOTS,
 	clampMarkersPerDay,
 	countLineHeight,
@@ -29,6 +33,7 @@ import {
 	markerColor,
 	markerStyleClass,
 	readMarkerStyle,
+	type MarksRoom,
 } from "./marks";
 
 describe("markRowWidth", () => {
@@ -473,5 +478,96 @@ describe("fitDayMarks", () => {
 			free: fiveRows,
 			countLine: false,
 		});
+	});
+});
+
+describe("a phone panel cell against the sidebar's", () => {
+	// The boxes styles.css gives each cell (0.6.48). A month cell's emoji is an
+	// 11px glyph in a box with 1px above and below: a 13px row.
+	const emoji = MARK_ICON_ROW;
+	const rowGap = MARK_GAP;
+
+	/** A day cell's room, from its height, its head line and its own gap. */
+	function cellRoom(height: number, head: number, gap: number): MarksRoom {
+		return markRoom({
+			top: 0,
+			bottom: height,
+			paddingTop: 3,
+			paddingBottom: 3,
+			borderBottom: 1,
+			headBottom: 3 + head,
+			gap,
+			rowHeight: emoji,
+			rowGap,
+		});
+	}
+
+	// The phone panel: the narrow grid's fixed 68px row, a 14px head, the 4px gap.
+	const panelRoom = cellRoom(PANEL_CELL_HEIGHT, 14, 4);
+	// The sidebar: the compact grid's 48px row, the same tight padding and head.
+	const sideRoom = cellRoom(48, 14, 0);
+	// The sidebar's view caps its marks at two rows, whatever the room says.
+	const sideRows: MarksRoom = { free: sideRoom.free, rows: Math.min(2, sideRoom.rows) };
+
+	it("is 68px: two emoji rows and the count's own line under the day number", () => {
+		const sum = 3 + 3 + 14 + 4 + (emoji * 2 + MARK_GAP) + countLineHeight(PANEL_COUNT_SIZE) + 1 + 3;
+		expect(sum).toBe(PANEL_CELL_HEIGHT);
+		expect(PANEL_CELL_HEIGHT).toBe(68);
+		// 68 less 3+3 of padding, the 1px hairline, the 14px head and its 4px gap.
+		expect(panelRoom.free).toBe(43);
+		expect(panelRoom.rows).toBe(3);
+	});
+
+	it("draws at least as many of twelve emoji as the sidebar does, and counts the rest", () => {
+		const widths = new Array(12).fill(MARK_ICON_SIZE);
+		const panel = fitDayMarks(
+			widths,
+			44,
+			panelRoom,
+			MARK_GAP,
+			emoji,
+			rowGap,
+			{ size: PANEL_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+		);
+		const sidebar = fitDayMarks(
+			widths,
+			35,
+			sideRows,
+			MARK_GAP_TIGHT,
+			emoji,
+			rowGap,
+			{ size: MARK_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+		);
+		// Two rows of three across a 44px cell, and the count's own line under them.
+		expect(panel.drawn).toBe(6);
+		expect(panel.countLine).toBe(true);
+		expect(panel.free).toBe(panelRoom.free - countLineHeight(PANEL_COUNT_SIZE));
+		expect(panel.drawn).toBeGreaterThanOrEqual(sidebar.drawn);
+	});
+
+	it("is never behind the sidebar's cell, however narrow the phone's column is", () => {
+		const widths = new Array(12).fill(MARK_ICON_SIZE);
+		for (let panelWidth = 30; panelWidth <= 44; panelWidth++) {
+			const gap = panelWidth <= 40 ? MARK_GAP_TIGHT : MARK_GAP;
+			const panel = fitDayMarks(
+				widths,
+				panelWidth,
+				panelRoom,
+				gap,
+				emoji,
+				rowGap,
+				{ size: PANEL_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+			);
+			const sidebar = fitDayMarks(
+				widths,
+				panelWidth - 9,
+				sideRows,
+				MARK_GAP_TIGHT,
+				emoji,
+				rowGap,
+				{ size: MARK_COUNT_SIZE, label: hiddenMarkLabel(12), total: 12 },
+			);
+			expect(panel.drawn).toBeGreaterThanOrEqual(sidebar.drawn);
+		}
 	});
 });

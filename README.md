@@ -203,15 +203,15 @@ title** whenever a rule changed it, and search finds an event by either title.
 
 Any event — even one in a calendar Lam may not write — and any task can wear one
 emoji instead of its marker. In the sidebar's month and in the panel's **Month**
-the emoji is drawn where the day's dot or ring would be, in the same slot order
-and under the same **Markers per day** cap; its box is exactly as wide as its
-font, so a row's width is predictable, and in the panel's **Month** that box is a
-quarter of the cell's width (11 to 16px) so a phone's narrow cell still holds
-three. A cell draws only the whole rows of them it really has room for — two in
-the sidebar's month, and in the panel's **Month** whatever fits between the day
-number and the cell's own content box, with a row cut in half never counted — and
-drops the last ones for a `+` that is always drawn whole, so nothing spills into
-the week below. **Year** keeps its plain marks.
+the emoji is drawn where the day's dot or ring would be, in the same slot order;
+its box is exactly as wide as its font, so a row's width is predictable, and in
+the panel's **Month** that box is a quarter of the cell's width (11 to 16px) so a
+phone's narrow cell still holds three. A cell draws only the whole rows of them it
+really has room for, with a row cut in half never counted: two in the sidebar's
+month, under the **Markers per day** cap, and in the panel's **Month** whatever
+fits in its fixed 68px row — no cap there, only the room — and the corner's `+N`
+counts the rest, always drawn whole, so nothing spills into the week below.
+**Year** keeps its plain marks.
 Everywhere else — lists, chips, week and day blocks, the popup's title line — it
 sits before the title, a small gap away. It is never part of the title, so search,
 title rules and sorting still see the text alone.
@@ -389,8 +389,9 @@ a Replace with, the calendar it applies to, moved up or down or removed.
 **Servers** — per-server URL, account, password, owner, refresh interval,
 calendars; Add server. **Lists** — Upcoming range, overdue on today, warning days,
 excluded folders and notes. **Appearance** — marker style (dots, squares or squircles), how many
-markers a day shows (*Markers per day*, 3–10 — a day cell fills every whole row it
-has room for and counts what it left out as `+N` in its bottom-right corner), the week's first
+markers a sidebar day cell shows (*Markers per day*, 3–10 — a cell fills every whole row it
+has room for and counts what it left out as `+N` in its bottom-right corner; the full
+calendar's month cells are capped by their own 68px row instead), the week's first
 day, week numbers, day numbers.
 
 ## Privacy

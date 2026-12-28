@@ -1203,9 +1203,11 @@ function applyMarkerStyle(root: HTMLElement, style: MarkerStyle | undefined): vo
 	for (const cls of MARKER_STYLE_CLASSES) root.toggleClass(cls, cls === styleClass);
 }
 
-/** What a day's marks are drawn with: the "Markers per day" cap, the emoji slot,
- *  the done test, and whether the cell's corner counts what it left out. */
+/** What a day's marks are drawn with: how many to build, the emoji slot, the done
+ *  test, and whether the cell's corner counts what it left out. */
 export interface DayMarksOptions {
+	/** How many marks to build — "Markers per day", which caps the sidebar's cells;
+	 *  a phone panel cell passes the day's whole count and lets the fit decide. */
 	cap?: number;
 	icons?: boolean;
 	done?: (event: CalendarEvent) => boolean;
@@ -1247,8 +1249,9 @@ function writeMarksCount(marks: DayMarks, drawn: number): void {
 	marks.badge.setText(text);
 }
 
-/** A day's marks in a cell: `cap` of them ("Markers per day"), and a corner count
- *  of what was left out — by the cap or by the room the cell has. */
+/** A day's marks in a cell: `cap` of them ("Markers per day", the sidebar's cap, or
+ *  all of them in a phone panel cell), and a corner count of what was left out — by
+ *  that cap or by the room the cell has. */
 export function renderDayMarks(
 	parent: HTMLElement,
 	events: CalendarEvent[],
