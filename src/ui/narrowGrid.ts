@@ -93,6 +93,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	/** A settle in flight: where it is going, and what to tell the grid when it is
 	 *  there. */
 	let pending: { target: number; days: number; across: number | null } | null = null;
+	/** A finger is down, and the grid it is on may not be redrawn until it is up and
+	 *  the days have settled — the redraw would pull them out from under it. */
+	let holding = false;
 	let frame = 0;
 	let wheelTimer = 0;
 	let swallowUntil = 0;
@@ -109,6 +112,14 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	/** Where the finger was when the axis was decided: the days follow it from there,
 	 *  so the 8px the gesture needed to make up its mind are never a jump. */
 	let lockX = 0;
+
+	/** The gesture is over: the grid may be redrawn again, at the window the settle
+	 *  left it on. */
+	const release = (): void => {
+		if (!holding) return;
+		holding = false;
+		grid.onHold(false);
+	};
 
 	const writeShift = (value: number): void => {
 		shift = value;
@@ -150,6 +161,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		writeShift(waiting.target);
 		if (waiting.across !== null) writeVisible(waiting.across);
 		if (deliver && inner.isConnected) grid.onSettle(waiting.days, waiting.across);
+		release();
 	};
 
 	/** Slide the days onto `shift` — and the day width onto `across`, when a pinch
@@ -161,6 +173,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 			writeShift(target);
 			if (across !== null) writeVisible(across);
 			if (inner.isConnected) grid.onSettle(days, across);
+			release();
 			return;
 		}
 		const from = shift;
@@ -181,6 +194,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 			pending = null;
 			// The gesture may have outlived the grid it began on.
 			if (inner.isConnected) grid.onSettle(days, across);
+			release();
 		};
 		frame = window.requestAnimationFrame(step);
 	};
@@ -200,7 +214,11 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	const endPinch = (): void => {
 		const ended = pinch;
 		pinch = null;
-		if (!ended || ended.axis !== "days") return;
+		if (!ended || ended.axis === null) return;
+		// A pinch is no tap on the day or the block it ended over, however long the
+		// fingers were down.
+		swallowUntil = Date.now() + TAP_SUPPRESS_MS;
+		if (ended.axis !== "days") return;
 		// The width settles on a whole number of days, and the days on the nearest
 		// whole one; the window is then drawn again around both.
 		const across = Math.min(VISIBLE_DAYS_MAX, Math.max(VISIBLE_DAYS_MIN, Math.round(visible)));
@@ -295,6 +313,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 			settle(restShift(visible), 0);
 			return;
 		}
+		// The click the drag ends with belongs to the gesture, not to whatever it
+		// started over — an hour line would otherwise make an event on the lift.
+		swallowUntil = Date.now() + TAP_SUPPRESS_MS;
 		const days = settleDays(dragged, dayWidth, velocity, buffer);
 		settle(startShift + days, days);
 	};
@@ -308,6 +329,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 				dropSettle(true);
 				return;
 			}
+			holding = true;
 			grid.onHold(true);
 			grid.onRoom(scroll.clientHeight);
 			if (evt.touches.length >= 2) {
@@ -340,8 +362,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		if (evt.touches.length > 0) return;
 		const wasTracking = tracking;
 		tracking = false;
-		grid.onHold(false);
+		// The lift settles the days first; `release` lets the grid be redrawn then.
 		if (wasTracking) endDrag();
+		else release();
 	};
 	for (const kind of ["touchend", "touchcancel"] as const) {
 		scroll.addEventListener(kind, end, { passive: true });
