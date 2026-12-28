@@ -3,11 +3,11 @@
 import { normalizeServerUrl } from "./caldav";
 import { todayYmd } from "./dates";
 import { pruneDoneEvents, readDoneEvents } from "./done";
-import { paletteColor, readSources } from "./icsFiles";
+import { separateColors, paletteColor, readSources } from "./icsFiles";
 import { readEventIcons, readRecentIcons } from "./icon";
 import { clampMarkersPerDay, readMarkerStyle } from "./marks";
 import { clampUpcomingRange } from "./model";
-import { migrateTasksPublishOff, readMigrations } from "./migrations";
+import { COLORS_SEPARATED, migrateTasksPublishOff, readMigrations } from "./migrations";
 import { newServerId, withTasksCalendar } from "./sources";
 import { readTitleRules } from "./titleRules";
 import { DEFAULT_REFRESH_MINUTES, DEFAULT_SETTINGS } from "./ui/settings";
@@ -97,7 +97,12 @@ export async function loadLamData(plugin: LamPlugin): Promise<LoadOutcome> {
 	});
 	plugin.settings.publishTasks = migration.publishTasks;
 	plugin.settings.migrations = migration.migrations;
-	return { changed: migration.applied, turnedOff: migration.turnedOff };
+	const separate = !migration.migrations.includes(COLORS_SEPARATED);
+	if (separate) {
+		plugin.settings.calendars = separateColors(plugin.settings.calendars);
+		plugin.settings.migrations = [...migration.migrations, COLORS_SEPARATED];
+	}
+	return { changed: migration.applied || separate, turnedOff: migration.turnedOff };
 function readWeekStart(raw: unknown, legacyMondayStart: unknown): number {
 	if (raw !== undefined && raw !== null) {
 		const value = Number(raw);

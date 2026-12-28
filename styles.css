@@ -231,13 +231,21 @@
 }
 
 /* A phone header has no room for the switcher beside the range: it takes a line
-   of its own, under `‹ Month YYYY › [icons]`. */
+   of its own, under `‹ Month YYYY › [icons]`. Six tabs fit one 412px row, so the
+   row never scrolls and no tab is clipped at its end. */
 .lam-root.is-narrow .lam-modes {
 	order: 4;
-	flex: 1 1 100%;
-	justify-content: flex-start;
+	flex: 0 1 100%;
+	flex-wrap: nowrap;
+	justify-content: space-between;
 	margin-left: 0;
-	overflow-x: auto;
+	overflow: visible;
+}
+
+/* Tighter than the wide header's, so all six fit — "3 days" included. */
+.lam-root.is-narrow .lam-modes .lam-mode {
+	padding: var(--size-4-1) 5px;
+	font-size: var(--font-ui-smaller);
 }
 
 .lam-body {
@@ -1121,12 +1129,19 @@
 	min-width: 100%;
 }
 
-/* The sticky rows paint the pane's own colour so the hours scroll under them —
-   the panel lives in the main area, whose background this is. */
-.lam-tg-header {
+/* The weekday header AND the all-day strip pin together, as one box, so neither
+   scrolls away above the hours. It paints the pane's own colour, so the hours slide
+   under it — the panel lives in the main area, whose background this is. */
+.lam-tg-pin {
 	position: sticky;
 	top: 0;
-	z-index: 3;
+	/* Well above the blocks (which stack from 2 up) and above the hour gutter, so
+	   nothing in the hours can paint over the pinned rows. */
+	z-index: 500;
+	background: var(--background-primary);
+}
+
+.lam-tg-header {
 	display: flex;
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
@@ -1287,6 +1302,22 @@
 	gap: var(--size-2-2);
 }
 
+/* The strip's `+N`: what a 3-day column had no row for. A chip like the rest, muted,
+   and a control of its own — it opens the day. */
+.lam-strip-chip.lam-strip-more {
+	min-height: 15px;
+	border-left-color: var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	font-weight: var(--font-medium);
+	cursor: pointer;
+}
+
+.lam-strip-chip.lam-strip-more:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
 .lam-tg-hours {
 	width: var(--lam-gutter-w);
 }
@@ -1324,18 +1355,24 @@
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 1px;
+	justify-content: flex-start;
+	gap: 0;
 	min-width: 0;
-	padding: var(--size-2-2) var(--size-4-2);
+	/* `SEGMENT_PAD` in the panel's block maths: the text starts at the top edge. */
+	padding: 2px var(--size-4-2);
 	overflow: hidden;
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: 0;
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
-	box-shadow: none;
+	/* OPAQUE: the calendar's colour mixed over the pane's own, never a tint the hours
+	   show through — a cascaded block lies over another one. */
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
+	/* A hairline of the pane's colour separates two stacked blocks. */
+	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
-	line-height: 1.2;
+	/* `SEGMENT_LINE` in the panel: what a block's whole lines are counted in. */
+	line-height: 15px;
 	text-align: left;
 	cursor: pointer;
 }
@@ -1344,32 +1381,40 @@
    gains a border or moves. */
 .lam-segment:hover,
 .lam-segment:active {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, var(--background-primary));
 }
 
 /* Selected/focused: a 1px inset line in the CALENDAR's colour — not the accent,
    which belongs to the things the user can act on. */
 .lam-segment:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
+	box-shadow:
+		0 0 0 1px var(--background-primary),
+		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
 }
 
-/* Line 1: the title. */
-/* A block's title line: the emoji and the title side by side. */
+/* The title, wrapping over as many WHOLE lines as the block holds — the count is
+   `--lam-clamp`, written by the renderer from the block's own height, so no line is
+   ever cut in half. A word breaks only when it is wider than the block. */
 .lam-segment-head {
-	display: flex;
-	align-items: baseline;
-	gap: var(--size-2-2);
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lam-clamp, 1);
 	min-width: 0;
 	max-width: 100%;
+	overflow: hidden;
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+/* The emoji stays inline, before the title. */
+.lam-segment-head > .lam-icon {
+	margin-inline-end: var(--size-2-2);
 }
 
 .lam-segment-title {
-	max-width: 100%;
-	overflow: hidden;
 	font-weight: var(--font-semibold);
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	white-space: normal;
 }
 
 .lam-segment-meta {
@@ -1387,23 +1432,20 @@
 	display: none;
 }
 
-/* 30 minutes or less: one line, vertically centred, with a floor on the height
-   so the title stays readable. */
+/* 30 minutes or less: one line at the top edge, with a floor on the height so the
+   title stays readable. */
 .lam-segment.is-short {
-	flex-direction: row;
-	align-items: center;
-	gap: 0;
 	min-height: 18px;
 	padding: 0 var(--size-4-2);
-	line-height: 1.1;
 }
 
 .lam-segment.is-short .lam-segment-title {
 	font-weight: var(--font-medium);
 }
 
+/* Done keeps its dimmed look and stays opaque, so a block under it is still hidden. */
 .lam-segment.is-done {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, var(--background-primary));
 }
 
 .lam-segment.is-done .lam-segment-title {
@@ -1422,7 +1464,9 @@
 	height: 0;
 	border-top: 2px solid var(--color-red);
 	pointer-events: none;
-	z-index: 2;
+	/* Over the blocks, which stack from 2 up (`BLOCK_Z` in the panel), and under the
+	   pinned rows (500). */
+	z-index: 95;
 }
 
 .lam-now::before {
@@ -1476,10 +1520,18 @@
 	padding-top: var(--size-4-3);
 }
 
-.lam-cw-head {
+/* The weekday header and the all-day strip, pinned together at the top of the
+   scrolled box; the hours slide under both. */
+.lam-cw-pin {
 	position: sticky;
 	top: 0;
-	z-index: 3;
+	/* Well above the blocks, the `+N` chip and the now line, so the hours slide under
+	   the pinned rows instead of over them. */
+	z-index: 500;
+	background: var(--background-primary);
+}
+
+.lam-cw-head {
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 }
@@ -1533,14 +1585,33 @@
 	font-weight: var(--font-bold);
 }
 
-/* The all-day strip: up to three dots (events) and rings (tasks) per day, and
-   nothing else — see `renderDayMarks`. A day on its own gets the full strip. */
+/* The all-day strip. A seven-day phone week draws up to three marks — a dot, a
+   ring, or the item's own emoji — which may wrap to a second row; the count of what
+   was left out gets a line of its own under them, never a corner over a mark. A
+   3-day or Day column gets the full chips instead. */
 .lam-cw-strip-cell {
 	min-height: 14px;
 	padding: var(--size-2-2) var(--size-4-1);
 	overflow: hidden;
 	border-right: 1px solid var(--background-modifier-border);
+	--lam-count-size: 10px;
+	--lam-cell-pad-bottom: 1px;
 	cursor: pointer;
+}
+
+.lam-cw-strip-cell .lam-dots {
+	justify-content: flex-start;
+	max-height: none;
+}
+
+/* The count's own line, kept clear of the last row of marks. */
+.lam-cw-strip-cell.lam-marks-host {
+	padding-bottom: calc(var(--lam-count-size) + 3px);
+}
+
+.lam-cw-strip-cell .lam-marks-count {
+	right: 4px;
+	bottom: 1px;
 }
 
 .lam-cw-strip-cell.lam-strip-col {
@@ -1584,44 +1655,77 @@
 .lam-cw-event {
 	position: absolute;
 	display: flex;
-	align-items: center;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
 	min-width: 0;
 	min-height: 16px;
-	padding: 0 var(--size-2-2);
+	/* `COMPACT_PAD` in the panel: tight, and the text starts at the top edge. */
+	padding: 1px 2px;
 	overflow: hidden;
 	border: 0;
 	border-left: 3px solid var(--lam-cal-color, var(--interactive-accent));
 	border-radius: 0;
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, transparent);
-	box-shadow: none;
+	/* Opaque, like the wide grid's blocks: a cascaded one lies over another. */
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
+	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.15;
+	/* A phone column's own size: 11px at 1.2 — `COMPACT_LINE` in the panel. */
+	font-size: 11px;
+	line-height: 13.2px;
 	text-align: left;
 	cursor: pointer;
 }
 
 .lam-cw-event:hover,
 .lam-cw-event:active {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 32%, var(--background-primary));
 }
 
 /* Focused: the calendar's own colour as a 1px inset line, not the accent. */
 .lam-cw-event:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
+	box-shadow:
+		0 0 0 1px var(--background-primary),
+		inset 0 0 0 1px var(--lam-cal-color, var(--interactive-accent));
+}
+
+/* The title wraps from the top over the whole lines the block holds, the emoji
+   inline before it. */
+.lam-cw-event-head {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lam-clamp, 1);
+	min-width: 0;
+	overflow: hidden;
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+.lam-cw-event-head > .lam-icon {
+	margin-inline-end: 2px;
 }
 
 .lam-cw-event-title {
-	display: block;
-	max-width: 100%;
-	overflow: hidden;
+	display: inline;
+}
+
+/* The start — and the range when the block is tall enough — on its own small
+   muted line under the title. Empty, and it takes no room at all. */
+.lam-cw-event-time {
+	color: var(--text-muted);
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	line-height: 12px;
 	white-space: nowrap;
-	text-overflow: ellipsis;
+}
+
+.lam-cw-event-time.is-empty {
+	display: none;
 }
 
 .lam-cw-event.is-done {
-	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, transparent);
+	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 10%, var(--background-primary));
 }
 
 .lam-cw-event.is-done .lam-cw-event-title {
@@ -1629,16 +1733,36 @@
 	text-decoration: line-through;
 }
 
-/* `+N`: how many overlapping events the column had no room for. A label, so a
-   tap falls through to the hour line underneath it. */
+/* `+N`: how many blocks the column had no room for in one start slot. A real
+   control across the whole column — never a label squeezed into a block's width —
+   that opens the day. */
 .lam-cw-more {
 	position: absolute;
-	padding: 1px 2px;
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	padding: 0 2px;
 	overflow: hidden;
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.2;
-	pointer-events: none;
+	border-radius: 0;
+	background: var(--background-secondary);
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: 10px;
+	font-weight: var(--font-medium);
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.lam-cw-more:hover,
+.lam-cw-more:active {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.lam-cw-more:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
 
 /* ---------------- agenda ---------------- */
@@ -2740,8 +2864,7 @@ body:not(.is-phone) .lam-modal-buttons {
 	line-height: 1;
 }
 
-.lam-strip-chip > .lam-icon,
-.lam-cw-event > .lam-icon {
+.lam-strip-chip > .lam-icon {
 	margin-inline-end: var(--size-2-2);
 }
 
@@ -2996,6 +3119,10 @@ body:not(.is-phone) .lam-modal-buttons {
 	box-shadow: none;
 	color: var(--text-normal);
 	cursor: pointer;
+}
+
+.lam-filter-action.lam-filter-setup {
+	flex: 0 0 auto;
 }
 
 .lam-filter-action:hover {

@@ -33,3 +33,15 @@ export function scrollOffset(memo: ReadonlyMap<string, number>, key: string): nu
 	const top = memo.get(key);
 	return typeof top === "number" && top > 0 ? top : null;
 }
+
+/** Where a time grid scrolls to when it opens: the hour it aims at, less the pinned
+ *  rows (the weekday header and the all-day strip) that cover the top of the scrolled
+ *  box — so the target hour is never hidden under them. `gridTop` is the hours' own
+ *  offset inside the scrolled content. */
+export function gridScrollTop(gridTop: number, hour: number, hourHeight: number, pinned: number): number {
+	const top = Number.isFinite(gridTop) ? gridTop : 0;
+	const height = Number.isFinite(hourHeight) ? Math.max(0, hourHeight) : 0;
+	const at = Number.isFinite(hour) ? Math.max(0, hour) : 0;
+	const covered = Number.isFinite(pinned) ? Math.max(0, pinned) : 0;
+	return Math.max(0, top + at * height - covered);
+}

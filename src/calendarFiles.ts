@@ -8,6 +8,8 @@ import {
 	calendarPaths,
 	isCoveredCalendar,
 	paletteColor,
+	unusedColor,
+	usedColors,
 	reconcileCalendarSettings,
 } from "./icsFiles";
 import { eventIconAt } from "./icon";
@@ -68,7 +70,7 @@ export async function syncCalendars(plugin: LamPlugin, force: boolean): Promise<
 	if (!plugin.settings.calendars[OWN_KEY]) {
 		plugin.settings.calendars = {
 			...plugin.settings.calendars,
-			[OWN_KEY]: { color: paletteColor(paths.length), show: true },
+			[OWN_KEY]: { color: unusedColor(usedColors(plugin.settings.calendars), paths.length), show: true },
 		};
 		dirty = true;
 	}
@@ -77,13 +79,13 @@ export async function syncCalendars(plugin: LamPlugin, force: boolean): Promise<
 	if (!tasks) {
 		plugin.settings.calendars = {
 			...plugin.settings.calendars,
-			[TASKS_KEY]: { color: paletteColor(paths.length + 1), show: true },
+			[TASKS_KEY]: { color: unusedColor(usedColors(plugin.settings.calendars), paths.length + 1), show: true },
 		};
 		dirty = true;
 	} else if (!tasks.color) {
 		plugin.settings.calendars = {
 			...plugin.settings.calendars,
-			[TASKS_KEY]: { ...tasks, color: paletteColor(paths.length + 1) },
+			[TASKS_KEY]: { ...tasks, color: unusedColor(usedColors(plugin.settings.calendars), paths.length + 1) },
 		};
 		dirty = true;
 	}

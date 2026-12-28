@@ -57,6 +57,36 @@ export function paletteColor(index: number): string {
 	return PALETTE[((index % size) + size) % size];
 }
 
+/** The first palette colour not in `used`; with none left, the nth one again. */
+export function unusedColor(used: ReadonlySet<string>, index: number): string {
+	return PALETTE.find((color) => !used.has(color)) ?? paletteColor(index);
+}
+
+/** Every colour the stored calendars wear. */
+export function usedColors(stored: Record<string, CalendarSettings>): Set<string> {
+	return new Set(Object.values(stored).map((calendar) => calendar.color).filter((color) => color !== ""));
+}
+
+/** Palette colours two calendars share, taken apart: the first keeps it, a later one
+ *  gets an unused colour. A colour from outside the palette was picked by hand, so
+ *  it is left alone. */
+export function separateColors(stored: Record<string, CalendarSettings>): Record<string, CalendarSettings> {
+	const used = usedColors(stored);
+	const seen = new Set<string>();
+	const next: Record<string, CalendarSettings> = {};
+	for (const [key, calendar] of Object.entries(stored)) {
+		const free = PALETTE.find((color) => !used.has(color));
+		if (seen.has(calendar.color) && PALETTE.includes(calendar.color) && free !== undefined) {
+			next[key] = { ...calendar, color: free };
+			used.add(free);
+		} else {
+			next[key] = calendar;
+		}
+		seen.add(next[key].color);
+	}
+	return next;
+}
+
 /* ------------------------------------------------------------------ */
 /* The source list                                                     */
 /* ------------------------------------------------------------------ */
@@ -116,12 +146,15 @@ export function calendarEntries(
 	stored: Record<string, CalendarSettings>,
 	exclude: readonly string[] = [],
 ): CalendarEntry[] {
+	const used = usedColors(stored);
 	return calendarPaths(sources, vaultPaths, exclude).map((path, index) => {
 		const known = stored[path];
+		const color = known?.color || unusedColor(used, index);
+		used.add(color);
 		return {
 			path,
 			name: calendarName(path),
-			color: known?.color || paletteColor(index),
+			color,
 			show: known?.show !== false,
 		};
 	});

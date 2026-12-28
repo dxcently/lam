@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scrollKey, scrollMemo, scrollOffset } from "./scroll";
+import { gridScrollTop, scrollKey, scrollMemo, scrollOffset } from "./scroll";
 
 describe("scrollKey", () => {
 	it("is the box's own classes", () => {
@@ -52,5 +52,27 @@ describe("scrollOffset", () => {
 		expect(scrollOffset(new Map(), "a#0")).toBeNull();
 		expect(scrollOffset(new Map([["a#0", 0]]), "a#0")).toBeNull();
 		expect(scrollOffset(new Map([["a#0", 90]]), "b#0")).toBeNull();
+	});
+});
+
+describe("gridScrollTop", () => {
+	it("puts the hour it aims at under the pinned rows, not behind them", () => {
+		// 08:00 at 30px an hour, a grid that starts 12px down the content, a header and
+		// strip 70px tall over it.
+		expect(gridScrollTop(12, 8, 30, 70)).toBe(12 + 240 - 70);
+	});
+
+	it("takes out whatever the pinned rows really are", () => {
+		expect(gridScrollTop(0, 8, 30, 0)).toBe(240);
+		expect(gridScrollTop(0, 8, 30, 120)).toBe(120);
+	});
+
+	it("never scrolls above the content", () => {
+		expect(gridScrollTop(0, 0, 30, 70)).toBe(0);
+	});
+
+	it("reads a broken measure as none of it", () => {
+		expect(gridScrollTop(Number.NaN, Number.NaN, Number.NaN, Number.NaN)).toBe(0);
+		expect(gridScrollTop(0, -3, 30, -70)).toBe(0);
 	});
 });
