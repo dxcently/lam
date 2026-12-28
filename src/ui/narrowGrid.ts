@@ -5,7 +5,18 @@
  *  days with a buffer either side; a pan slides it by writing a CSS variable, and
  *  only the settle redraws anything. */
 
-import { clampShift, lockAxis, panBuffer, restShift, settleDays, type PanAxis } from "../pan";
+import {
+	VISIBLE_DAYS_MAX,
+	VISIBLE_DAYS_MIN,
+	clampShift,
+	lockAxis,
+	panBuffer,
+	pinchAxis,
+	restShift,
+	settleDays,
+	shiftAtDayWidth,
+	type PanAxis,
+} from "../pan";
 
 /** How long a released pan takes to land on its whole day (ms). */
 const SETTLE_MS = 200;
@@ -22,6 +33,18 @@ const SAMPLE_MS = 100;
 /** Out of the way quickly, then gently onto the day. */
 function easeOut(t: number): number {
 	return 1 - (1 - t) * (1 - t);
+}
+
+/** The two fingers' own spread — across, up-and-down — and where they are across. */
+function pinchSpan(touches: TouchList): { width: number; height: number; x: number; y: number } {
+	const [a, b] = [touches[0], touches[1]];
+	if (!a || !b) return { width: 0, height: 0, x: 0, y: 0 };
+	return {
+		width: Math.abs(a.clientX - b.clientX),
+		height: Math.abs(a.clientY - b.clientY),
+		x: (a.clientX + b.clientX) / 2,
+		y: (a.clientY + b.clientY) / 2,
+	};
 }
 
 /** Whether the reader asked for no animation. */
@@ -43,11 +66,17 @@ export interface NarrowGrid {
 	track: HTMLElement;
 	/** The days across, and the drawn window's buffer, as rendered. */
 	visibleDays: number;
+	/** The lowest hour height this pane admits — a phone's whole day may fit. */
+	minHourHeight(): number;
+	/** Zoom the hours around a y, exactly as the wide grid does. */
+	zoomHours(clientY: number, factor: number): void;
 	/** The gesture settled: whole days sideways, and — when a pinched day width
 	 *  settled — the days across. */
 	onSettle(days: number, visibleDays: number | null): void;
 	/** A finger is down (true) or has been lifted (false). */
 	onHold(held: boolean): void;
+	/** The room the hours have, which is what the lowest hour height fits 24 into. */
+	onRoom(height: number): void;
 }
 
 export function attachNarrowGrid(grid: NarrowGrid): void {
@@ -63,7 +92,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 
 	/** A settle in flight: where it is going, and what to tell the grid when it is
 	 *  there. */
-	let pending: { target: number; days: number } | null = null;
+	let pending: { target: number; days: number; across: number | null } | null = null;
 	let frame = 0;
 	let wheelTimer = 0;
 	let swallowUntil = 0;
@@ -84,6 +113,11 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	const writeShift = (value: number): void => {
 		shift = value;
 		inner.style.setProperty("--lam-cw-shift", value.toFixed(4));
+	};
+	/** A pinch changes the width of a day as it goes: one style write, no redraw. */
+	const writeVisible = (days: number): void => {
+		visible = days;
+		inner.style.setProperty("--lam-cw-visible", days.toFixed(4));
 	};
 	const dayPx = (): number => track.clientWidth / Math.max(1, visible);
 
@@ -114,23 +148,31 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		pending = null;
 		if (!waiting) return;
 		writeShift(waiting.target);
-		if (deliver && inner.isConnected) grid.onSettle(waiting.days, null);
+		if (waiting.across !== null) writeVisible(waiting.across);
+		if (deliver && inner.isConnected) grid.onSettle(waiting.days, waiting.across);
 	};
 
-	/** Slide the days onto `shift`, then let the grid redraw the window around them. */
-	const settle = (target: number, days: number): void => {
+	/** Slide the days onto `shift` — and the day width onto `across`, when a pinch
+	 *  settled one — then let the grid redraw the window around them. */
+	const settle = (target: number, days: number, across: number | null = null): void => {
 		dropSettle(false);
-		if (reducedMotion() || target === shift) {
+		const atRest = target === shift && (across === null || across === visible);
+		if (reducedMotion() || atRest) {
 			writeShift(target);
-			if (inner.isConnected) grid.onSettle(days, null);
+			if (across !== null) writeVisible(across);
+			if (inner.isConnected) grid.onSettle(days, across);
 			return;
 		}
 		const from = shift;
-		pending = { target, days };
+		const fromVisible = visible;
+		const toVisible = across ?? visible;
+		pending = { target, days, across };
 		const started = performance.now();
 		const step = (now: number): void => {
 			const t = Math.min(1, (now - started) / SETTLE_MS);
-			writeShift(from + (target - from) * easeOut(t));
+			const eased = easeOut(t);
+			writeShift(from + (target - from) * eased);
+			if (across !== null) writeVisible(fromVisible + (toVisible - fromVisible) * eased);
 			if (t < 1) {
 				frame = window.requestAnimationFrame(step);
 				return;
@@ -138,9 +180,67 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 			frame = 0;
 			pending = null;
 			// The gesture may have outlived the grid it began on.
-			if (inner.isConnected) grid.onSettle(days, null);
+			if (inner.isConnected) grid.onSettle(days, across);
 		};
 		frame = window.requestAnimationFrame(step);
+	};
+
+	/* ---------------- two fingers: the hours, or the days across ---------------- */
+
+	/** The pinch as it began: the two spans it may change, and which one it is. */
+	let pinch: { axis: PanAxis | null; width: number; height: number; span: number } | null = null;
+
+	const beginPinch = (touches: TouchList): void => {
+		const span = pinchSpan(touches);
+		pinch = { axis: null, width: span.width, height: span.height, span: 0 };
+		tracking = false;
+		axis = null;
+	};
+
+	const endPinch = (): void => {
+		const ended = pinch;
+		pinch = null;
+		if (!ended || ended.axis !== "days") return;
+		// The width settles on a whole number of days, and the days on the nearest
+		// whole one; the window is then drawn again around both.
+		const across = Math.min(VISIBLE_DAYS_MAX, Math.max(VISIBLE_DAYS_MIN, Math.round(visible)));
+		const whole = Math.round(shift);
+		settle(whole, whole - buffer, across);
+	};
+
+	const movePinch = (evt: TouchEvent): void => {
+		const active = pinch;
+		if (!active || evt.touches.length < 2) return;
+		const span = pinchSpan(evt.touches);
+		if (active.axis === null) {
+			// Which of the two it is, decided once: a mostly upright pinch is the hours'
+			// height, a mostly sideways one the days' width.
+			const locked = pinchAxis(span.width - active.width, span.height - active.height);
+			if (locked === null) return;
+			active.axis = locked;
+			active.span = locked === "hours" ? span.height : span.width;
+			swallowUntil = Date.now() + TAP_SUPPRESS_MS;
+			return;
+		}
+		const next = active.axis === "hours" ? span.height : span.width;
+		const previous = active.span;
+		active.span = next;
+		if (previous <= 0 || next <= 0) return;
+		// Ours, not the browser's: a pinch must not also zoom the whole app.
+		if (evt.cancelable) evt.preventDefault();
+		if (active.axis === "hours") {
+			// The same zoom as the wide grid's: the time under the fingers stays put, and
+			// the blocks are re-fitted in place rather than redrawn.
+			grid.zoomHours(span.y, next / previous);
+			return;
+		}
+		// Across: the day under the fingers keeps its place, and the redraw waits for
+		// the release — a whole pinch is one style write per move.
+		const across = Math.min(VISIBLE_DAYS_MAX, Math.max(VISIBLE_DAYS_MIN, visible * (previous / next)));
+		const at = span.x - track.getBoundingClientRect().left;
+		const nextShift = shiftAtDayWidth(shift, visible, across, track.clientWidth, at);
+		writeVisible(across);
+		writeShift(clampShift(nextShift, buffer));
 	};
 
 	/* ---------------- one finger: the days, sideways ---------------- */
@@ -209,6 +309,11 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 				return;
 			}
 			grid.onHold(true);
+			grid.onRoom(scroll.clientHeight);
+			if (evt.touches.length >= 2) {
+				beginPinch(evt.touches);
+				return;
+			}
 			const touch = evt.touches[0];
 			if (evt.touches.length === 1 && touch) beginDrag(touch);
 			else tracking = false;
@@ -219,6 +324,10 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	scroll.addEventListener(
 		"touchmove",
 		(evt) => {
+			if (pinch) {
+				movePinch(evt);
+				return;
+			}
 			const touch = evt.touches[0];
 			if (!tracking || evt.touches.length !== 1 || !touch) return;
 			moveDrag(evt, touch);
@@ -227,6 +336,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 	);
 
 	const end = (evt: TouchEvent): void => {
+		if (pinch && evt.touches.length < 2) endPinch();
 		if (evt.touches.length > 0) return;
 		const wasTracking = tracking;
 		tracking = false;
@@ -266,4 +376,7 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		},
 		{ passive: false },
 	);
+
+	// The room the hours have is what the lowest hour height has to fit 24 into.
+	grid.onRoom(scroll.clientHeight);
 }

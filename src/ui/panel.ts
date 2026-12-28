@@ -74,7 +74,7 @@ import {
 } from "./view";
 import { gridScrollTop } from "../scroll";
 import { attachNarrowGrid } from "./narrowGrid";
-import { clampHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
+import { clampHourHeight, HOUR_HEIGHT_MIN, minHourHeight, zoomScrollTop, zoomedHourHeight } from "../zoom";
 
 /** What each view mode is called in the header's switcher. */
 const MODE_LABELS: Record<ViewMode, string> = {
@@ -248,6 +248,8 @@ export class LamPanelView extends LamViewBase {
 	 *  gesture waits for it — `heldRedraw` is the one it asked for meanwhile. */
 	private holding = false;
 	private heldRedraw = false;
+	/** The room the narrow grid's hours have, which decides the lowest hour height. */
+	private narrowRoom = 0;
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
@@ -946,8 +948,15 @@ export class LamPanelView extends LamViewBase {
 		});
 	}
 
+	/** The hour height in use. A narrow grid admits a lower one, so that a phone may
+	 *  zoom right out and still see all 24 hours in the room it has. */
 	private hourHeight(): number {
-		return clampHourHeight(this.host.settings.hourHeight);
+		return clampHourHeight(this.host.settings.hourHeight, this.narrow ? this.minHourHeight() : HOUR_HEIGHT_MIN);
+	}
+
+	/** The lowest hour height this pane admits. */
+	private minHourHeight(): number {
+		return minHourHeight(this.narrowRoom);
 	}
 
 	/** Write the hour height onto the view root, which the two grids read. */
@@ -1021,7 +1030,7 @@ export class LamPanelView extends LamViewBase {
 
 	private zoomAt(scroll: HTMLElement, grid: HTMLElement, clientY: number, factor: number): void {
 		const from = this.hourHeight();
-		const to = zoomedHourHeight(from, factor);
+		const to = zoomedHourHeight(from, factor, this.narrow ? this.minHourHeight() : HOUR_HEIGHT_MIN);
 		if (to === from) return;
 		const rect = scroll.getBoundingClientRect();
 		// The grid's own offset inside the SCROLLED content — the header and the
@@ -1200,6 +1209,8 @@ export class LamPanelView extends LamViewBase {
 		// Three days across (or fewer) is wide enough to write a block's time under its
 		// title, and to draw the strip as chips; a seventh of a phone draws marks.
 		const timeLine = visibleDays <= TIME_LINE_DAYS;
+		// The pane's own height stands in until the box is drawn and can be measured.
+		this.narrowRoom = this.contentEl.clientHeight;
 		const hourHeight = this.hourHeight();
 		this.applyHourHeight(hourHeight);
 
@@ -1260,14 +1271,19 @@ export class LamPanelView extends LamViewBase {
 			if (day === todayYmd()) this.renderNowLine(column);
 		}
 
-		// One finger pans these days; two zoom the hours or their width.
+		// One finger pans these days; two zoom the hours, or their width.
 		attachNarrowGrid({
 			scroll,
 			inner,
 			track,
 			visibleDays,
+			minHourHeight: () => this.minHourHeight(),
+			zoomHours: (clientY, factor) => this.zoomAt(scroll, grid, clientY, factor),
 			onSettle: (moved, across) => this.settleNarrow(moved, across),
 			onHold: (held) => this.holdRedraw(held),
+			onRoom: (height) => {
+				this.narrowRoom = height;
+			},
 		});
 
 		// Open on the current hour — or on 08:00 when today is not on screen — unless
@@ -1329,15 +1345,11 @@ export class LamPanelView extends LamViewBase {
 		if (moved === 0 && visible === this.narrowDays) return;
 		if (visible !== this.narrowDays) this.rememberNarrowDays(visible);
 		if (moved !== 0) this.narrowFirst = addDays(this.narrowStart(), moved);
-		// The new window is what the server's events are expanded for.
+		// The new window is what the server's events are expanded for, and the range
+		// label follows the days that settled. The layout key of this grid does not
+		// change, so the hours stay where they were scrolled to.
 		this.host.ensureRange(this.visibleRange());
-		const body = this.bodyEl;
-		if (!body || !body.isConnected) {
-			this.redraw();
-			return;
-		}
-		this.redrawKeepingScroll(body, true, () => this.renderBody(body));
-		this.scheduleFit();
+		this.redraw();
 	}
 
 	/** A finger is on the narrow grid: a redraw now would pull the days out from

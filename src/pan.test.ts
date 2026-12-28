@@ -11,11 +11,13 @@ import {
 	clampVisibleDays,
 	lockAxis,
 	panBuffer,
+	pinchAxis,
 	presetDays,
 	presetFor,
 	recentre,
 	restShift,
 	settleDays,
+	shiftAtDayWidth,
 	shownDays,
 	windowDays,
 	windowFirst,
@@ -201,6 +203,45 @@ describe("settleDays", () => {
 	it("does not move without a day width", () => {
 		expect(settleDays(-100, 0, -900, 4)).toBe(0);
 		expect(settleDays(-100, Number.NaN, 0, 4)).toBe(0);
+	});
+});
+
+describe("pinchAxis", () => {
+	it("says nothing while both spans are still small", () => {
+		expect(pinchAxis(4, 0)).toBeNull();
+		expect(pinchAxis(0, 4)).toBeNull();
+	});
+
+	it("reads a spreading pair of fingers as the days across", () => {
+		expect(pinchAxis(20, 2)).toBe("days");
+		expect(pinchAxis(2, 20)).toBe("hours");
+	});
+
+	it("waits longer than a drag, whose axis is decided sooner", () => {
+		expect(lockAxis(10, 0)).toBe("days");
+		expect(pinchAxis(10, 0)).toBeNull();
+	});
+});
+
+describe("shiftAtDayWidth", () => {
+	it("keeps the day under the fingers where it is", () => {
+		// Seven 60px days across a 420px box, zoomed in to three 140px ones, the
+		// pinch centred halfway across.
+		const shift = shiftAtDayWidth(4, 7, 3, 420, 210);
+		const before = 4 + 210 / 60;
+		const after = shift + 210 / 140;
+		expect(after).toBeCloseTo(before, 10);
+	});
+
+	it("keeps it too when the fingers are off centre, and when zooming out", () => {
+		const wide = shiftAtDayWidth(2, 3, 7, 300, 30);
+		expect(wide + 30 / (300 / 7)).toBeCloseTo(2 + 30 / 100, 10);
+	});
+
+	it("leaves the days alone when there is no width to measure", () => {
+		expect(shiftAtDayWidth(4, 7, 3, 0, 210)).toBe(4);
+		expect(shiftAtDayWidth(4, 0, 3, 420, 210)).toBe(4);
+		expect(shiftAtDayWidth(4, 7, 3, 420, Number.NaN)).toBe(4);
 	});
 });
 

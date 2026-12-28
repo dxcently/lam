@@ -108,6 +108,10 @@ export function recentre(first: string, days: number, visibleDays: number): { fi
 /** How far a finger must travel before the gesture's axis is decided (px). */
 export const AXIS_LOCK_PX = 8;
 
+/** A two-finger pinch waits a little longer than a drag before it says which way it
+ *  is going: its fingers are diagonal by nature. */
+export const PINCH_LOCK_PX = 12;
+
 /** A flick at least this fast carries on for a day of its own (px per second). */
 export const FLICK_SPEED = 320;
 
@@ -123,6 +127,31 @@ export function lockAxis(dx: number, dy: number, threshold = AXIS_LOCK_PX): PanA
 	if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
 	if (Math.hypot(dx, dy) < Math.max(0, threshold)) return null;
 	return Math.abs(dx) > Math.abs(dy) ? "days" : "hours";
+}
+
+/** Which measure a two-finger pinch is changing: the fingers' height (`"hours"`, the
+ *  grid's own zoom) or their spread (`"days"`, the width of a day). `dWidth` and
+ *  `dHeight` are how much each has grown since the pinch began. */
+export function pinchAxis(dWidth: number, dHeight: number, threshold = PINCH_LOCK_PX): PanAxis | null {
+	return lockAxis(dWidth, dHeight, threshold);
+}
+
+/** Where the days sit while a pinch changes the width of one: the day under
+ *  `anchorX` keeps its place, and the release settles on a whole day. `shift` is the
+ *  index of the day at the window's left edge, `from` and `to` the days across it
+ *  before and after, and `trackWidth` the px it has to draw them in. */
+export function shiftAtDayWidth(
+	shift: number,
+	from: number,
+	to: number,
+	trackWidth: number,
+	anchorX: number,
+): number {
+	if (!Number.isFinite(shift)) return 0;
+	if (!Number.isFinite(trackWidth) || trackWidth <= 0) return shift;
+	if (!Number.isFinite(from) || !Number.isFinite(to) || from <= 0 || to <= 0) return shift;
+	if (!Number.isFinite(anchorX)) return shift;
+	return shift + (anchorX * (from - to)) / trackWidth;
 }
 
 /** The whole days a released pan settles on. `dxPx` and `velocity` are the finger's
