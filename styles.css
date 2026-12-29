@@ -1400,7 +1400,7 @@
 
 /* Selected/focused: a 1px inset line in the CALENDAR's colour — not the accent,
    which belongs to the things the user can act on. */
-.lam-segment:focus-visible {
+.lam-tg-col > .lam-segment:focus-visible {
 	outline: none;
 	box-shadow:
 		0 0 0 1px var(--background-primary),
