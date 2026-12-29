@@ -1,6 +1,7 @@
 /** "Open Lam…": what a typed query finds in the calendar, as the picker lists it. */
 
 import { addMonths, compactDayLabel, firstOfMonth, formatTime, lastOfMonth, monthKey } from "./dates";
+import { taskEndDay } from "./tasks";
 import type { EventIndex } from "./model";
 import { isEmptyQuery, matchesEvent, matchesTask, type OccurrenceState, type SearchQuery } from "./search";
 import type { CalendarEvent, TaskInstance } from "./types";
@@ -58,7 +59,7 @@ function taskHitEvent(instance: TaskInstance, color: string): CalendarEvent {
 		title: instance.task.text,
 		allDay: !time,
 		start: time ? at(time.start) : instance.date,
-		end: time ? at(time.end ?? time.start) : instance.date,
+		end: time ? `${taskEndDay(instance.date, time)}T${time.end ?? time.start}` : instance.date,
 		location: "",
 		description: "",
 		calendarPath: instance.task.file,

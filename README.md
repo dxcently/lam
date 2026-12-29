@@ -116,13 +116,12 @@ Both views share one parsed index, so they always agree about a day.
 - **Sidebar** — a month grid, the selected day's agenda, and **Upcoming**. Tap a
   day to change the agenda; it never opens the panel.
 - **Panel** — Year (twelve mini-months), Month (a grid plus the selected day's
-  list), Week, 3 days, Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom),
+  list), Week, Day (a time grid you can pinch or Ctrl/⌘-scroll to zoom),
   and Agenda (a run of days, one row per item).
-- **Day, 3 days and Week are one grid at three zooms** in a narrow pane — a phone,
-  or a split pane. It holds between one and seven days across, and **Day**,
-  **3 days** and **Week** are its presets of 1, 3 and 7: the tab lit is the nearest
-  preset at or below what is on screen, so a pane zoomed to five days highlights
-  **3 days**. Drag the days sideways to carry them on across week boundaries and
+- **Day and Week are one grid at two zooms** in a narrow pane — a phone, or a
+  split pane. **Day** is one day across; **Week** opens at three, pinches between
+  two and seven, and comes back at the zoom you left it at. Tap **Week** again to
+  put it back to three. Drag the days sideways to carry them on across week boundaries and
   they settle on a whole one — a flick moves on at least one — and `‹` `›` step the
   days the pane holds. The hours stay pinned on the left and the weekday header
   and all-day strip on top, moving sideways with their own columns; the range in
@@ -131,8 +130,7 @@ Both views share one parsed index, so they always agree about a day.
   settles on a whole value on release. A zoomed-out phone may see all 24 hours at
   once. `Ctrl`/`⌘`-scroll zooms a mouse's grid, and a trackpad's sideways travel —
   or shift+wheel — pans a narrow one. A wide pane keeps the plain week and day it
-  always had, and offers no **3 days** tab; a mode saved as **3 days** draws the
-  whole week there, without rewriting what the pane saved.
+  always had.
 
 Every list row — either view, the Agenda's High priority section, a search
 result, a `lam` block — wears a 3px colour edge down its left side in its
@@ -143,7 +141,7 @@ overdue. A row with no `N d. late` runs its title to the row's own end, so the
 column that badge would have used is never left empty; rows that do carry one
 keep their columns, so every title still starts at one left.
 
-The time grids — Week, 3 days and Day, narrow or wide — never squeeze two
+The time grids — Week and Day, narrow or wide — never squeeze two
 overlapping blocks into half a column each. A block that starts inside another
 is drawn on top of it, indented a step and keeping the rest of the column, so
 the block underneath keeps its left edge and the start of its title; only starts

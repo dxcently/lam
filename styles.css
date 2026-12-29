@@ -242,7 +242,7 @@
 	overflow: visible;
 }
 
-/* Tighter than the wide header's, so all six fit — "3 days" included. */
+/* Tighter than the wide header's, so all five fit with room to tap. */
 .lam-root.is-narrow .lam-modes .lam-mode {
 	padding: var(--size-4-1) 5px;
 	font-size: var(--font-ui-smaller);

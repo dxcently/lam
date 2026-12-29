@@ -11,6 +11,7 @@ import {
 	statusChar,
 	toggleTaskLine,
 	withTaskIcon,
+	taskEndDay,
 } from "./tasks";
 import type { TaskFormat } from "./types";
 import { expandOccurrences } from "./recur";
@@ -640,5 +641,23 @@ describe("the icon field", () => {
 		expect(withTaskIcon("- [ ] Buy cake [icon:: 🎂]", "")).toBe("- [ ] Buy cake");
 		expect(withTaskIcon("- [ ] Buy cake", "")).toBe("- [ ] Buy cake");
 		expect(withTaskIcon("not a task", "🎂")).toBeNull();
+	});
+});
+
+describe("a task's range past midnight", () => {
+	it("keeps its end, on the next day", () => {
+		const time = leadingTaskTime("23:30–00:30 Late one")?.time;
+		expect(time).toEqual({ start: "23:30", end: "00:30" });
+		expect(time && taskEndDay("2027-01-01", time)).toBe("2027-01-02");
+	});
+
+	it("stays on its own day for an ordinary range or a single time", () => {
+		expect(taskEndDay("2027-01-01", { start: "09:00", end: "10:00" })).toBe("2027-01-01");
+		expect(taskEndDay("2027-01-01", { start: "23:59" })).toBe("2027-01-01");
+	});
+
+	it("reads an end more than half a day back as a slip, not a night", () => {
+		expect(leadingTaskTime("9:30-1:15 Lunch")?.time).toEqual({ start: "09:30" });
+		expect(leadingTaskTime("9:30-9:30 Same")?.time).toEqual({ start: "09:30" });
 	});
 });

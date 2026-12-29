@@ -5,7 +5,7 @@ import ICAL from "ical.js";
 import { isValidYmd, parseLocalDateTime } from "./dates";
 import { noteUri, OWN_PRODID, contentHash } from "./own";
 import { parseRecurrence, type RecurRule } from "./recur";
-import { isDone } from "./tasks";
+import { isDone, taskEndDay } from "./tasks";
 import type { TaskTime, VaultTask } from "./types";
 
 /** The `UID` prefix of every resource this module publishes. */
@@ -124,7 +124,7 @@ function taskEventIcs(input: {
 	if (start) {
 		event.updatePropertyWithValue("dtstart", start);
 		// No end: `DTSTART` alone, exactly as a no-end own event is written.
-		const end = input.time?.end ? localTime(input.day, input.time.end) : null;
+		const end = input.time?.end ? localTime(taskEndDay(input.day, input.time), input.time.end) : null;
 		if (end) event.updatePropertyWithValue("dtend", end);
 	} else {
 		event.updatePropertyWithValue("dtstart", ICAL.Time.fromDateString(input.day));
