@@ -1350,6 +1350,22 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
+/* Every block starts on a line of the grid's own colour: the hour's when it starts
+   on one, its own when it follows another block. */
+.lam-tg-col > .lam-segment,
+.lam-cw-col > .lam-cw-event {
+	box-shadow: 0 -1px 0 var(--background-modifier-border);
+}
+
+/* One lying on another is outlined the same way, so it never blots a line out. */
+.lam-tg-col > .lam-segment.is-stacked,
+.lam-cw-col > .lam-cw-event.is-stacked {
+	box-shadow:
+		-1px 0 0 var(--background-modifier-border),
+		0 -1px 0 var(--background-modifier-border),
+		0 1px 0 var(--background-modifier-border);
+}
+
 .lam-segment {
 	position: absolute;
 	display: flex;
@@ -1367,8 +1383,6 @@
 	/* OPAQUE: the calendar's colour mixed over the pane's own, never a tint the hours
 	   show through — a cascaded block lies over another one. */
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
-	/* A hairline of the pane's colour separates two stacked blocks. */
-	box-shadow: 0 0 0 1px var(--background-primary);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
 	/* `SEGMENT_LINE` in the panel: what a block's whole lines are counted in. */
@@ -1386,7 +1400,7 @@
 
 /* Selected/focused: a 1px inset line in the CALENDAR's colour — not the accent,
    which belongs to the things the user can act on. */
-.lam-segment:focus-visible {
+.lam-tg-col > .lam-segment:focus-visible {
 	outline: none;
 	box-shadow:
 		0 0 0 1px var(--background-primary),
@@ -1705,7 +1719,7 @@
 	border-radius: 0;
 	/* Opaque, like the wide grid's blocks: a cascaded one lies over another. */
 	background: color-mix(in srgb, var(--lam-cal-color, var(--interactive-accent)) 22%, var(--background-primary));
-	box-shadow: 0 0 0 1px var(--background-primary);
+	box-shadow: none;
 	color: var(--text-normal);
 	/* A phone column's own size: 11px at 1.2 — `COMPACT_LINE` in the panel. */
 	font-size: 11px;
@@ -1720,7 +1734,7 @@
 }
 
 /* Focused: the calendar's own colour as a 1px inset line, not the accent. */
-.lam-cw-event:focus-visible {
+.lam-cw-col > .lam-cw-event:focus-visible {
 	outline: none;
 	box-shadow:
 		0 0 0 1px var(--background-primary),

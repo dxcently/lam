@@ -121,9 +121,8 @@ Both views share one parsed index, so they always agree about a day.
 - **Day and Week are one grid at two zooms** in a narrow pane — a phone, or a
   split pane. **Day** is one day across; **Week** opens at three, pinches between
   two and seven, and comes back at the zoom you left it at. Tap **Week** again to
-  put it back to three. Drag the days sideways to carry them on across week boundaries and
-  they settle on a whole one — a flick moves on at least one — and `‹` `›` step the
-  days the pane holds. The hours stay pinned on the left and the weekday header
+  put it back to three. Swipe sideways to turn a page: the days on screen move on by
+  exactly as many as there are — three at three days, seven at a week — as `‹` `›` do. The hours stay pinned on the left and the weekday header
   and all-day strip on top, moving sideways with their own columns; the range in
   the header follows the days that settled. Two fingers decide by direction: mostly
   upright changes the hour height, mostly sideways the width of a day, and either

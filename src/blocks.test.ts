@@ -322,3 +322,16 @@ describe("blockText", () => {
 		});
 	});
 });
+
+describe("clear", () => {
+	it("is where the first block on top starts, else the block's own end", () => {
+		const [under, over, after] = cascadeLayout([
+			{ start: 540, end: 780 },
+			{ start: 600, end: 660 },
+			{ start: 700, end: 720 },
+		]);
+		expect(under.clear).toBe(600);
+		expect(over.clear).toBe(660);
+		expect(after.clear).toBe(720);
+	});
+});

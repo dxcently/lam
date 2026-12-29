@@ -13,12 +13,12 @@ import {
 	panBuffer,
 	pinchAxis,
 	restShift,
-	settleDays,
+	settlePage,
 	shiftAtDayWidth,
 	type PanAxis,
 } from "../pan";
 
-/** How long a released pan takes to land on its whole day (ms). */
+/** How long a released pan takes to land on its page (ms). */
 const SETTLE_MS = 200;
 
 /** How long a pan or a pinch swallows the clicks it would otherwise end with (ms). */
@@ -316,9 +316,9 @@ export function attachNarrowGrid(grid: NarrowGrid): void {
 		// The click the drag ends with belongs to the gesture, not to whatever it
 		// started over — an hour line would otherwise make an event on the lift.
 		swallowUntil = Date.now() + TAP_SUPPRESS_MS;
-		// A finger that stopped before it lifted was placing the days, not flicking them.
+		// A finger that stopped before it lifted was no flick.
 		const speed = at - lastAt < SAMPLE_MS ? velocity : 0;
-		const days = settleDays(dragged, dayWidth, speed, buffer);
+		const days = settlePage(dragged, dayWidth, speed, buffer);
 		settle(startShift + days, days);
 	};
 

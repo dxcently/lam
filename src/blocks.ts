@@ -40,6 +40,9 @@ export interface PlacedSpan<T extends Span = Span> {
 	slots: number;
 	/** True when the column had no room for it: the group's `+N` counts it. */
 	hidden: boolean;
+	/** The minute the first block lying on it starts, or its own end: its text has
+	 *  the space above that to itself. */
+	clear: number;
 	/** The start group it belongs to, unique within the day. */
 	group: number;
 	/** The run of transitive overlaps it belongs to. */
@@ -98,6 +101,7 @@ export function cascadeLayout<T extends Span>(
 				slot: shown,
 				slots: drawn,
 				hidden,
+				clear: member.end,
 				group,
 				cluster,
 			});
@@ -131,6 +135,12 @@ export function cascadeLayout<T extends Span>(
 	}
 	if (members.length > 0) place(group, cluster, members);
 
+	for (const under of placed) {
+		for (const over of placed) {
+			if (over.group <= under.group || over.cluster !== under.cluster) continue;
+			if (over.item.start < under.item.end) under.clear = Math.min(under.clear, over.item.start);
+		}
+	}
 	return placed;
 }
 
