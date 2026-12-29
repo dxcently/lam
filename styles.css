@@ -1350,10 +1350,16 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/* A block lying on another is outlined in the grid lines' own colour, so it never
-   blots one out; every other block sits flush against them. */
-.lam-segment.is-stacked,
-.lam-cw-event.is-stacked {
+/* Every block starts on a line of the grid's own colour: the hour's when it starts
+   on one, its own when it follows another block. */
+.lam-tg-col > .lam-segment,
+.lam-cw-col > .lam-cw-event {
+	box-shadow: 0 -1px 0 var(--background-modifier-border);
+}
+
+/* One lying on another is outlined the same way, so it never blots a line out. */
+.lam-tg-col > .lam-segment.is-stacked,
+.lam-cw-col > .lam-cw-event.is-stacked {
 	box-shadow:
 		-1px 0 0 var(--background-modifier-border),
 		0 -1px 0 var(--background-modifier-border),
@@ -1728,7 +1734,7 @@
 }
 
 /* Focused: the calendar's own colour as a 1px inset line, not the accent. */
-.lam-cw-event:focus-visible {
+.lam-cw-col > .lam-cw-event:focus-visible {
 	outline: none;
 	box-shadow:
 		0 0 0 1px var(--background-primary),
