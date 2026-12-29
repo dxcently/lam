@@ -17,7 +17,7 @@ import {
 	tabFor,
 	recentre,
 	restShift,
-	settleDays,
+	settlePage,
 	shiftAtDayWidth,
 	shownDays,
 	windowDays,
@@ -86,7 +86,7 @@ describe("the drawn window", () => {
 	it("keeps a buffer of whole spans either side, and never less than a day", () => {
 		expect(panBuffer(1)).toBe(1);
 		expect(panBuffer(3)).toBe(3);
-		expect(panBuffer(7)).toBe(4);
+		expect(panBuffer(7)).toBe(7);
 	});
 
 	it("never draws more than the most days a window holds", () => {
@@ -157,41 +157,31 @@ describe("the shift, and re-centring it", () => {
 	});
 });
 
-describe("settleDays", () => {
-	it("lands on the nearest whole day", () => {
-		expect(settleDays(0, 60, 0, 4)).toBe(0);
-		expect(settleDays(-40, 60, 0, 4)).toBe(1);
-		expect(settleDays(-20, 60, 0, 4)).toBe(0);
-		expect(settleDays(50, 60, 0, 4)).toBe(-1);
-		expect(settleDays(100, 60, 0, 4)).toBe(-2);
+describe("settlePage", () => {
+	it("turns a whole page past halfway, at any zoom", () => {
+		expect(settlePage(-200, 120, 0, 3)).toBe(3);
+		expect(settlePage(200, 120, 0, 3)).toBe(-3);
+		expect(settlePage(-200, 52, 0, 7)).toBe(7);
+		expect(settlePage(-200, 360, 0, 1)).toBe(1);
 	});
 
-	it("reads a drag towards the earlier days as a negative one", () => {
-		expect(settleDays(-120, 60, 0, 4)).toBe(2);
-		expect(settleDays(120, 60, 0, 4)).toBe(-2);
+	it("goes back when a slow drag stops short", () => {
+		expect(settlePage(-150, 120, 0, 3)).toBe(0);
+		expect(settlePage(0, 120, 0, 3)).toBe(0);
 	});
 
-	it("carries a flick on, however short it was", () => {
-		expect(settleDays(-10, 60, -FLICK_SPEED, 4)).toBe(1);
-		expect(settleDays(10, 60, FLICK_SPEED, 4)).toBe(-1);
-		// A flick the other way from a drag that had nearly made it still turns.
-		expect(settleDays(-55, 60, 400, 4)).toBe(-1);
+	it("turns the page on a flick, however short", () => {
+		expect(settlePage(-10, 120, -FLICK_SPEED, 3)).toBe(3);
+		expect(settlePage(10, 52, FLICK_SPEED, 7)).toBe(-7);
 	});
 
-	it("is projected a little past a slow finger", () => {
-		// Just under half a day, moving on: carried over the round.
-		expect(settleDays(-28, 60, 0, 4)).toBe(0);
-		expect(settleDays(-28, 60, -200, 4)).toBe(1);
-	});
-
-	it("never settles further than the buffer holds", () => {
-		expect(settleDays(-600, 60, 0, 1)).toBe(1);
-		expect(settleDays(600, 60, 0, 2)).toBe(-2);
+	it("puts the page back when the flick goes back on the drag", () => {
+		expect(settlePage(-150, 120, 400, 3)).toBe(0);
 	});
 
 	it("does not move without a day width", () => {
-		expect(settleDays(-100, 0, -900, 4)).toBe(0);
-		expect(settleDays(-100, Number.NaN, 0, 4)).toBe(0);
+		expect(settlePage(-100, 0, -900, 3)).toBe(0);
+		expect(settlePage(-100, Number.NaN, 0, 3)).toBe(0);
 	});
 });
 

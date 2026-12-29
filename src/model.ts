@@ -323,6 +323,8 @@ export interface PlacedSegment {
 	width: number;
 	depth: number;
 	z: number;
+	/** The minute the first block lying on it starts, or its own end. */
+	clear: number;
 	/** Which of its start group's side-by-side slots it takes, and how many there
 	 *  are; `hidden` when the column had no room for it. */
 	slot: number;

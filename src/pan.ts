@@ -50,14 +50,13 @@ export function clampVisibleDays(value: unknown): number {
 }
 
 /** The most days one drawn window holds — the visible span and both buffers. */
-export const WINDOW_DAYS_MAX = 15;
+export const WINDOW_DAYS_MAX = 3 * VISIBLE_DAYS_MAX;
 
-/** How many days the window keeps either side of the visible span: a whole span
- *  where that still fits in `WINDOW_DAYS_MAX`, and never less than one, so a day
- *  may always be dragged fully off before the window is re-centred. */
+/** How many days the window keeps either side of the visible span: a whole span, so
+ *  a swipe always has its next page drawn. */
 export function panBuffer(visibleDays: number): number {
 	const days = clampVisibleDays(visibleDays);
-	return Math.max(1, Math.min(days, Math.floor((WINDOW_DAYS_MAX - days) / 2)));
+	return days;
 }
 
 /** The first day of the window drawn for a visible span starting at `first`. */
@@ -159,20 +158,20 @@ export function shiftAtDayWidth(
 	return shift + (anchorX * (from - to)) / trackWidth;
 }
 
-/** The whole days a released pan settles on. `dxPx` and `velocity` are the finger's
- *  own, positive towards the earlier days; the answer is in days, positive towards
- *  the later ones. A flick carries on at least one day, however short it was, and a
- *  drag never settles further than the window's buffer holds. */
-export function settleDays(dxPx: number, dayWidth: number, velocity: number, maxDays: number): number {
+/** The whole days a released pan settles on: one page of `page` days either way, or
+ *  none. A flick turns the page however short it was — unless it goes back on the
+ *  drag before it, which puts the page back — and a slow drag turns it past halfway.
+ *  `dxPx` and `velocity` are the finger's own, positive towards the earlier days. */
+export function settlePage(dxPx: number, dayWidth: number, velocity: number, page: number): number {
 	if (!Number.isFinite(dayWidth) || dayWidth <= 0) return 0;
-	const dragged = Number.isFinite(dxPx) ? -dxPx / dayWidth : 0;
-	const carried = Number.isFinite(velocity) ? (-velocity / dayWidth) * FLICK_CARRY : 0;
-	let target = Math.round(dragged + carried);
-	if (Number.isFinite(velocity) && Math.abs(velocity) >= FLICK_SPEED) {
-		target = velocity < 0 ? Math.max(1, target) : Math.min(-1, target);
+	const days = clampVisibleDays(page);
+	const dx = Number.isFinite(dxPx) ? dxPx : 0;
+	const speed = Number.isFinite(velocity) ? velocity : 0;
+	if (Math.abs(speed) >= FLICK_SPEED) {
+		if (dx !== 0 && Math.sign(dx) !== Math.sign(speed)) return 0;
+		return speed < 0 ? days : -days;
 	}
-	const limit = Math.max(1, Math.round(Math.abs(maxDays)));
-	const settled = Math.min(limit, Math.max(-limit, target));
-	// `-0` is not a day this went by.
-	return settled === 0 ? 0 : settled;
+	const turned = -(dx + speed * FLICK_CARRY) / (dayWidth * days);
+	if (Math.abs(turned) < 0.5) return 0;
+	return turned > 0 ? days : -days;
 }

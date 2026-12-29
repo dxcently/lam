@@ -164,6 +164,15 @@ interface StripOptions {
 /** What a positioned thing in the time grid is, which decides its floor height. */
 type PlacedKind = "segment" | "compact" | "more" | "now";
 
+/** Put a block across its column: flush with the grid lines on both sides, a gap
+ *  only before a neighbour, and an outline only where it lies on another block. */
+function placeAcross(node: HTMLElement, segment: PlacedSegment): void {
+	const gap = segment.left + segment.width < 0.999 ? SEGMENT_GAP : 0;
+	node.style.left = `${segment.left * 100}%`;
+	node.style.width = `calc(${segment.width * 100}% - ${gap}px)`;
+	node.toggleClass("is-stacked", segment.depth > 0);
+}
+
 function placeBlock(node: HTMLElement, start: number, minutes: number, hourHeight: number, kind: PlacedKind): void {
 	node.dataset.lamStart = String(start);
 	node.dataset.lamMinutes = String(minutes);
@@ -173,8 +182,11 @@ function placeBlock(node: HTMLElement, start: number, minutes: number, hourHeigh
 	const floor = kind === "segment" ? SEGMENT_MIN_HEIGHT : COMPACT_MIN_HEIGHT;
 	const height = Math.max(floor, (minutes / 60) * hourHeight - SEGMENT_GAP);
 	node.style.height = `${height}px`;
-	if (kind === "segment") node.toggleClass("is-tall", minutes > SHORT_MINUTES && height >= SEGMENT_META_HEIGHT);
-	fitBlockText(node, height, kind);
+	// Text keeps to what no later block covers, so no line of it is half hidden.
+	const clear = Number(node.dataset.lamClear);
+	const open = Number.isFinite(clear) ? Math.min(height, ((clear - start) / 60) * hourHeight - SEGMENT_GAP) : height;
+	if (kind === "segment") node.toggleClass("is-tall", minutes > SHORT_MINUTES && open >= SEGMENT_META_HEIGHT);
+	fitBlockText(node, open, kind);
 }
 
 /** Give a block's text the whole lines its own height holds: the title clamped to
@@ -1186,13 +1198,13 @@ export class LamPanelView extends LamViewBase {
 		block.style.setProperty("--lam-cal-color", instance ? this.tasksColor() : segment.event.color);
 		block.dataset.lamLine = String(SEGMENT_LINE);
 		block.dataset.lamPad = String(SEGMENT_PAD);
+		block.dataset.lamClear = String(segment.clear);
 		// Its place and size come from `placeBlock`, so a zoom can re-run the very
 		// same sum on this block without re-rendering the grid.
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "segment");
 		// The cascade's own place: an overlap indents a step and keeps the rest, so
 		// the block beneath keeps its left edge and stays on top of nothing.
-		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		placeAcross(block, segment);
 		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 		block.toggleClass("is-short", minutes <= SHORT_MINUTES);
 		block.toggleClass("is-done", instance ? isDone(instance.task) : this.host.isEventDone(segment.event));
@@ -1431,6 +1443,7 @@ export class LamPanelView extends LamViewBase {
 		// and again on a zoom, and fills the line in when there is room for it.
 		block.dataset.lamLine = String(COMPACT_LINE);
 		block.dataset.lamPad = String(COMPACT_PAD);
+		block.dataset.lamClear = String(segment.clear);
 		block.toggleClass("is-timed", timeLine);
 		const range = blockTimeRange(segment.event);
 		const mark = segment.continuesBefore ? "↦ " : "";
@@ -1441,8 +1454,7 @@ export class LamPanelView extends LamViewBase {
 		block.dataset.lamTimeRange = range === "" || cramped ? "" : `${mark}${range}`;
 		placeBlock(block, segment.start, minutes, this.hourHeight(), "compact");
 		// The cascade's own place, over the blocks a `+N` counts.
-		block.style.left = `calc(${segment.left * 100}% + ${SEGMENT_GAP}px)`;
-		block.style.width = `calc(${segment.width * 100}% - ${SEGMENT_GAP * 2}px)`;
+		placeAcross(block, segment);
 		block.style.zIndex = String(BLOCK_Z + Math.min(segment.z, BLOCK_Z_MAX));
 	}
 
@@ -1465,8 +1477,8 @@ export class LamPanelView extends LamViewBase {
 			this.openDay(day);
 		});
 		placeBlock(more, top, chipMinutes, hourHeight, "more");
-		more.style.left = `${SEGMENT_GAP}px`;
-		more.style.width = `calc(100% - ${SEGMENT_GAP * 2}px)`;
+		more.style.left = "0";
+		more.style.width = "100%";
 		more.style.zIndex = String(MORE_Z);
 		const count = members.length - drawn.length;
 		el(more, "span", "lam-cw-more-text", `+${count}`);
