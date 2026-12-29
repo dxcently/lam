@@ -75,9 +75,8 @@ export interface LamData {
 	/** How many marks a day cell draws before it summarises the rest with `+`. */
 	markersPerDay: number;
 	hourHeight: number;
-	/** How many days one narrow pane's time grid holds across — its zoom, which the
-	 *  Day / 3 days / Week tabs set to 1, 3 and 7. */
-	narrowDays: number;
+	/** How many days Week holds across in a narrow pane — its zoom, 2 to 7. */
+	weekSpan: number;
 	showWeekNumbers: boolean;
 	showDayNumbers: boolean;
 	showEvents: boolean;
@@ -143,11 +142,10 @@ export interface EventSeed {
 }
 
 /** The full panel's switcher; the sidebar shows one compact month instead. */
-export type ViewMode = "year" | "month" | "week" | "3day" | "day" | "agenda";
+export type ViewMode = "year" | "month" | "week" | "day" | "agenda";
 
-/** Every view mode, in the order the header lists them. `"3day"` is a narrow pane's
- *  own view: a wide pane shows the whole week for it and does not offer the tab. */
-export const VIEW_MODES: readonly ViewMode[] = ["year", "month", "week", "3day", "day", "agenda"];
+/** Every view mode, in the order the header lists them. */
+export const VIEW_MODES: readonly ViewMode[] = ["year", "month", "week", "day", "agenda"];
 
 /** A `VEVENT`'s `STATUS`. A missing `STATUS` reads as confirmed. */
 export type EventStatus = "confirmed" | "tentative" | "cancelled";
@@ -180,7 +178,7 @@ export type TaskTimeKind = "start" | "end" | "due";
 export interface TaskTime {
 	/** `HH:MM`, 24-hour. */
 	start: string;
-	/** `HH:MM`, when the text gave a range and its end is after its start. */
+	/** `HH:MM`, when the text gave a range; before `start` it is on the next day. */
 	end?: string;
 	/** The keyword the text put before a single time, or absent when it put none. */
 	kind?: TaskTimeKind;

@@ -1,7 +1,7 @@
 /** The full calendar: Year, Month, Week, Day and Agenda.
 
  *  A wide pane draws Week and Day as the two time grids they always were. A narrow
- *  one draws Week, 3 days and Day as ONE grid of N days across — 1 to 7, panned and
+ *  one draws Week and Day as ONE grid of N days across — 1 to 7, panned and
  *  pinched — whose arithmetic is `pan.ts` and whose gestures are `narrowGrid.ts`. */
 
 import { Menu, Notice, WorkspaceLeaf, type ViewStateResult } from "obsidian";
@@ -23,12 +23,15 @@ import {
 	weekdayHeaders,
 } from "../dates";
 import { calendarFilterButton } from "./filterMenu";
-import { dayNumberClass, focusRange, readViewMode, shownMode, stepFocus, weekDays } from "../focus";
+import { dayNumberClass, focusRange, readViewMode, stepFocus, weekDays } from "../focus";
 import {
 	clampVisibleDays,
 	panBuffer,
-	presetDays,
-	presetFor,
+	VISIBLE_DAYS_MAX,
+	tabFor,
+	tabDays,
+	keptDays,
+	isPanMode,
 	recentre,
 	shownDays,
 	windowDays,
@@ -86,7 +89,6 @@ const MODE_LABELS: Record<ViewMode, string> = {
 	year: "Year",
 	month: "Month",
 	week: "Week",
-	"3day": "3 days",
 	day: "Day",
 	agenda: "Agenda",
 };
@@ -242,10 +244,10 @@ export class LamPanelView extends LamViewBase {
 	/** The pending debounced save of the grids' zoom, so a pinch writes once. */
 	private zoomSaveTimer: number | null = null;
 	/** The narrow grid's zoom: how many days one pane width holds. `hourHeight`'s
-	 *  sibling, and what the Day / 3 days / Week tabs are presets of. */
+	 *  sibling: one day is Day, anything wider is Week. */
 	private narrowDays: number;
 	/** The first day the narrow grid shows, once a pan has carried it off the start
-	 *  its preset gives it; `null` puts it back at that start. */
+	 *  its zoom gives it; `null` puts it back at that start. */
 	private narrowFirst: string | null = null;
 	/** Until when a click is still the two-finger zoom that preceded it. */
 	private tapSuppressedUntil = 0;
@@ -258,7 +260,7 @@ export class LamPanelView extends LamViewBase {
 
 	constructor(leaf: WorkspaceLeaf, host: LamHost) {
 		super(leaf, host);
-		this.narrowDays = clampVisibleDays(host.settings.narrowDays);
+		this.narrowDays = keptDays(host.settings.weekSpan);
 		this.search = new HeaderSearch(
 			() => this.redraw(),
 			() => this.refreshBody(),
@@ -280,7 +282,7 @@ export class LamPanelView extends LamViewBase {
 	/* ---------------- opened from a file, and what a reload restores ---------------- */
 
 	getState(): Record<string, unknown> {
-		return { ...super.getState(), mode: this.mode, focus: this.focus, days: this.narrowDays };
+		return { ...super.getState(), mode: this.mode, focus: this.focus, zoom: this.narrowDays };
 	}
 
 	async setState(state: any, result: ViewStateResult): Promise<void> {
@@ -301,16 +303,14 @@ export class LamPanelView extends LamViewBase {
 	}
 
 	/** Put the view, the day and the grid's zoom back from a leaf's saved state, when
-	 *  they are sane. A pane saved before there was a zoom keeps the days its mode
-	 *  then stood for: 3 days stays three days. */
+	 *  they are sane. A pane saved without a zoom opens at its mode's own. */
 	private restoreState(state: any): void {
 		const mode = readViewMode(state?.mode);
 		if (mode) this.mode = mode;
 		if (typeof state?.focus === "string" && isValidYmd(state.focus)) this.focus = state.focus;
 		this.narrowFirst = null;
-		const preset = mode ? presetDays(shownMode(mode, this.narrow)) : null;
-		if (state?.days !== undefined && state.days !== null) this.narrowDays = clampVisibleDays(state.days);
-		else if (preset !== null) this.narrowDays = preset;
+		if (typeof state?.zoom === "number") this.narrowDays = clampVisibleDays(state.zoom);
+		else this.narrowDays = tabDays(this.mode, this.host.settings.weekSpan, false);
 	}
 
 	/** Another full-calendar tab in this workspace, when there is one. */
@@ -405,7 +405,7 @@ export class LamPanelView extends LamViewBase {
 	/** What is under the header: the mode on screen, drawn around the focus date. */
 	private renderBody(body: HTMLElement): void {
 		this.detailEl = null;
-		switch (this.shown()) {
+		switch (this.mode) {
 			case "year":
 				this.renderYear(body);
 				break;
@@ -413,12 +413,10 @@ export class LamPanelView extends LamViewBase {
 				this.renderMonth(body);
 				break;
 			case "week":
-			case "3day":
 			case "day":
-				// One grid for all three on a narrow pane: Day, 3 days and Week are its
-				// 1, 3 and 7 days across. A wide pane keeps the plain week and day.
+				// One grid for both on a narrow pane; a wide one keeps the plain two.
 				if (this.narrow) this.renderCompactGrid(body);
-				else this.renderTimeGrid(body, this.shown() === "day" ? [this.focus] : this.weekDays(this.focus));
+				else this.renderTimeGrid(body, this.mode === "day" ? [this.focus] : this.weekDays(this.focus));
 				break;
 			case "agenda":
 				this.renderAgenda(body);
@@ -444,18 +442,12 @@ export class LamPanelView extends LamViewBase {
 		this.scheduleFit();
 	}
 
-	/** The mode the pane really draws: a wide pane shows the whole week for a saved
-	 *  `3day`, without touching what the pane has saved. */
-	private shown(): ViewMode {
-		return shownMode(this.mode, this.narrow);
-	}
-
 	/** The days currently on screen — the window their events are expanded for. The
 	 *  narrow grid draws a buffer either side of its visible span, and the server
 	 *  events for those are what a pan moves onto, so all of it is asked for. */
 	visibleRange(): { from: string; to: string } {
 		if (this.panGrid()) return spanOf(windowDays(this.narrowStart(), this.narrowDays));
-		return focusRange(this.shown(), this.focus, this.host.settings.weekStart);
+		return focusRange(this.mode, this.focus, this.host.settings.weekStart);
 	}
 
 	/** What decides the layout: the mode, the day, and which grid a pane that narrow
@@ -484,14 +476,9 @@ export class LamPanelView extends LamViewBase {
 		if (this.filter) this.renderFilterChip(start);
 		renderSyncNote(this.host, header);
 
-		// Year, Month, Week, 3 days, Day, Agenda — the 3-day tab only in a pane narrow
-		// enough to draw it. Six tabs fit one phone row.
 		const modes = el(header, "div", "lam-modes");
-		// In the narrow grid the tabs are presets of its zoom, so the highlighted one
-		// is the nearest preset at or below it — 2 days is Day, 5 is 3 days.
-		const active = this.panGrid() ? presetFor(this.narrowDays) : this.shown();
+		const active = this.activeTab();
 		for (const mode of VIEW_MODES) {
-			if (mode === "3day" && !this.narrow) continue;
 			const on = active === mode;
 			const button = clickable(modes, "div", "lam-mode", () => this.setMode(mode), MODE_LABELS[mode]);
 			button.toggleClass("is-active", on);
@@ -535,8 +522,8 @@ export class LamPanelView extends LamViewBase {
 
 	private newEventSeed(): { day: string; allDay: boolean; time?: string } {
 		const day = this.focus;
-		const shown = this.shown();
-		if (shown === "week" || shown === "3day" || shown === "day") {
+		const shown = this.mode;
+		if (shown === "week" || shown === "day") {
 			const now = new Date();
 			return { day, allDay: false, time: `${pad2(now.getHours())}:00` };
 		}
@@ -557,7 +544,7 @@ export class LamPanelView extends LamViewBase {
 			}
 			return;
 		}
-		const shown = this.shown();
+		const shown = this.mode;
 		if (shown === "week" && showWeekNumbers) {
 			el(range, "span", "lam-heading-note", ` · W${weekNumber(this.focus, weekStart)}`);
 		}
@@ -571,14 +558,12 @@ export class LamPanelView extends LamViewBase {
 			const days = this.narrowDaysShown();
 			return days.length === 1 ? longDayLabel(days[0]) : formatRange(days[0], days[days.length - 1]);
 		}
-		switch (this.shown()) {
+		switch (this.mode) {
 			case "year":
 				return this.focus.slice(0, 4);
 			case "month":
 				return monthLabel(monthKey(this.focus));
-			// A wide pane draws the whole week for a saved "3day" too.
-			case "week":
-			case "3day": {
+			case "week": {
 				const days = this.weekDays(this.focus);
 				return formatRange(days[0], days[days.length - 1]);
 			}
@@ -589,14 +574,19 @@ export class LamPanelView extends LamViewBase {
 		}
 	}
 
+	/** The tab on screen: in the narrow grid the zoom says which, pinched or tapped. */
+	private activeTab(): ViewMode {
+		return this.panGrid() ? tabFor(this.narrowDays) : this.mode;
+	}
+
 	private setMode(mode: ViewMode): void {
-		const preset = presetDays(mode);
-		// The same tab again is a request for its own zoom: Week after pinching to
-		// four days goes back to seven.
-		if (this.mode === mode && (preset === null || preset === this.narrowDays)) return;
+		const lit = this.activeTab() === mode;
+		const days = isPanMode(mode) ? tabDays(mode, this.host.settings.weekSpan, lit) : this.narrowDays;
+		if (lit && (!this.panGrid() || days === this.narrowDays)) return;
 		this.mode = mode;
 		this.narrowFirst = null;
-		if (preset !== null) this.rememberNarrowDays(preset);
+		if (lit) this.rememberNarrowDays(days);
+		else this.narrowDays = days;
 		this.redraw();
 	}
 
@@ -636,16 +626,16 @@ export class LamPanelView extends LamViewBase {
 
 	/* ---------------- the narrow grid's zoom and where it starts ---------------- */
 
-	/** True when this pane draws the one narrow day grid: Week, 3 days or Day. */
+	/** True when this pane draws the one narrow day grid: Week or Day. */
 	private panGrid(): boolean {
-		return this.narrow && presetDays(this.shown()) !== null;
+		return this.narrow && isPanMode(this.mode);
 	}
 
-	/** The first day that grid shows: its own once panned, else its preset's start —
-	 *  the week's first day for Week, the focus day for Day and 3 days. */
+	/** The first day that grid shows: its own once panned, else the focus
+	 *  day — or the week's first day, when a whole week fits. */
 	private narrowStart(): string {
 		if (this.narrowFirst) return this.narrowFirst;
-		if (this.shown() === "week") return startOfWeek(this.focus, this.host.settings.weekStart);
+		if (this.narrowDays === VISIBLE_DAYS_MAX) return startOfWeek(this.focus, this.host.settings.weekStart);
 		return this.focus;
 	}
 
@@ -654,12 +644,13 @@ export class LamPanelView extends LamViewBase {
 		return shownDays(this.narrowStart(), this.narrowDays);
 	}
 
-	/** Keep the zoom the narrow grid settled on, as `hourHeight` is kept. */
+	/** Keep the zoom the narrow grid settled on, as `hourHeight` is kept. One day is
+	 *  Day, not a zoom of Week's, so it is not remembered. */
 	private rememberNarrowDays(days: number): void {
 		const next = clampVisibleDays(days);
 		this.narrowDays = next;
-		if (this.host.settings.narrowDays === next) return;
-		this.host.settings.narrowDays = next;
+		if (next === 1 || this.host.settings.weekSpan === next) return;
+		this.host.settings.weekSpan = next;
 		this.scheduleSave();
 	}
 
@@ -1170,6 +1161,11 @@ export class LamPanelView extends LamViewBase {
 			const block = taskEvent(instance, color);
 			if (block) blocks.push(block);
 		}
+		// Yesterday's task that runs past midnight has its last part here, as an event does.
+		for (const instance of tasks.get(addDays(day, -1)) ?? []) {
+			const block = taskEvent(instance, color);
+			if (block && block.end > `${day}T00:00`) blocks.push(block);
+		}
 		return blocks;
 	}
 
@@ -1359,10 +1355,11 @@ export class LamPanelView extends LamViewBase {
 		const moved = Number.isFinite(days) ? Math.round(days) : 0;
 		const visible = across === null ? this.narrowDays : clampVisibleDays(across);
 		if (moved === 0 && visible === this.narrowDays) return;
+		const start = this.narrowStart();
 		if (visible !== this.narrowDays) this.rememberNarrowDays(visible);
 		// The window and its own offset move by the same whole days (`recentre`), which
 		// is what puts the day that was at the left edge back at it.
-		if (moved !== 0) this.narrowFirst = recentre(this.narrowStart(), moved, visible).first;
+		this.narrowFirst = recentre(start, moved, visible).first;
 		// The new window is what the server's events are expanded for, and the range
 		// label follows the days that settled. The layout key of this grid does not
 		// change, so the hours stay where they were scrolled to.
@@ -1535,7 +1532,7 @@ export class LamPanelView extends LamViewBase {
 		this.mode = "day";
 		this.focus = day;
 		this.narrowFirst = null;
-		// Tapping a day is asking for that day: the Day preset, one across.
+		// Tapping a day is asking for that day: one day across.
 		this.rememberNarrowDays(1);
 		this.redraw();
 	}

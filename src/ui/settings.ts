@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: LamData = {
 	markerStyle: "dots",
 	markersPerDay: MARKERS_PER_DAY_DEFAULT,
 	hourHeight: HOUR_HEIGHT_DEFAULT,
-	narrowDays: VISIBLE_DAYS_DEFAULT,
+	weekSpan: VISIBLE_DAYS_DEFAULT,
 	showWeekNumbers: false,
 	showDayNumbers: false,
 	showEvents: true,

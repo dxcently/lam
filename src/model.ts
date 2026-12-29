@@ -4,7 +4,7 @@ import { addDays, dayOf, diffDays, formatTime, isValidYmd, minutesOfDay, parseLo
 import { cascadeLayout, type CascadeOptions, type PlacedSpan, type Span } from "./blocks";
 import { expandOccurrences } from "./recur";
 import { copyKey, finishedCopyKeys, referenceDate } from "./taskCopies";
-import { isDone } from "./tasks";
+import { isDone, taskEndDay } from "./tasks";
 import type { CalendarEvent, TaskInstance, TaskTime, VaultTask } from "./types";
 
 /** Longest span a single event is indexed across, so a bad end can't loop. */
@@ -195,7 +195,7 @@ export function taskEvent(instance: TaskInstance, color = ""): CalendarEvent | n
 		allDay: false,
 		start: `${instance.date}T${time.start}`,
 		// No end is a point in time, drawn exactly as a no-end event is.
-		end: `${instance.date}T${time.end ?? time.start}`,
+		end: `${taskEndDay(instance.date, time)}T${time.end ?? time.start}`,
 		location: "",
 		description: "",
 		calendarPath: "",

@@ -1,8 +1,7 @@
 /** The one narrow day grid: how many days it holds, and where they start.
 
- *  Day, 3 days and Week are the same grid at three zooms, so the zoom itself — a
- *  whole number of days across a pane — is what the view keeps, and the three tabs
- *  are presets for it. Everything here is arithmetic, with no DOM. */
+ *  Day and Week are the same grid at two zooms, so the zoom itself — a whole number
+ *  of days across a pane — is what the view keeps. Everything here is arithmetic, with no DOM. */
 
 import { addDays } from "./dates";
 import type { ViewMode } from "./types";
@@ -11,24 +10,30 @@ import type { ViewMode } from "./types";
 export const VISIBLE_DAYS_MIN = 1;
 export const VISIBLE_DAYS_MAX = 7;
 
-/** What a pane that has never been zoomed shows: the whole week. */
-export const VISIBLE_DAYS_DEFAULT = 7;
+/** What Week opens at in a narrow pane that has never been zoomed. */
+export const VISIBLE_DAYS_DEFAULT = 3;
 
-/** The days each preset tab stands for. */
-const PRESET_DAYS: Readonly<Partial<Record<ViewMode, number>>> = { day: 1, "3day": 3, week: 7 };
-
-/** The zoom a preset tab sets, or `null` for a mode that is not this grid. */
-export function presetDays(mode: ViewMode): number | null {
-	return PRESET_DAYS[mode] ?? null;
+/** True for the two modes a narrow pane draws as this one grid. */
+export function isPanMode(mode: ViewMode): boolean {
+	return mode === "week" || mode === "day";
 }
 
-/** Which tab is active for a zoom: the presets are 1, 3 and 7 days, so anything
- *  between them highlights the nearest one below (`2` is Day, `6` is 3 days). */
-export function presetFor(days: number): ViewMode {
-	const span = clampDaySpan(days);
-	if (span >= 7) return "week";
-	if (span >= 3) return "3day";
-	return "day";
+/** The tab a zoom lights: one day is Day, anything wider is Week. */
+export function tabFor(days: number): ViewMode {
+	return clampVisibleDays(days) === 1 ? "day" : "week";
+}
+
+/** The days a tapped tab shows. Week comes back at the zoom it was `kept` at, and
+ *  tapped again while it is `lit` goes back to its default. */
+export function tabDays(mode: ViewMode, kept: number, lit: boolean): number {
+	if (mode === "day") return 1;
+	return lit ? VISIBLE_DAYS_DEFAULT : keptDays(kept);
+}
+
+/** A stored Week zoom: 2 to 7 days, since one day is Day's own. */
+export function keptDays(value: unknown): number {
+	const days = clampVisibleDays(value);
+	return days < 2 ? VISIBLE_DAYS_DEFAULT : days;
 }
 
 /** `value` as a span of days: inside 1..7, and not necessarily whole — a pinch

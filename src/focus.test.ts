@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayNumberClass, focusRange, readViewMode, shownMode, stepFocus, threeDayDays, weekDays } from "./focus";
+import { dayNumberClass, focusRange, readViewMode, stepFocus, weekDays } from "./focus";
 import { VIEW_MODES, type ViewMode } from "./types";
 
 const MODES: readonly ViewMode[] = VIEW_MODES;
@@ -36,12 +36,6 @@ describe("stepFocus", () => {
 		expect(stepFocus("2026-12-31", "week", 1)).toBe("2027-01-07");
 	});
 
-	it("steps three days in the narrow 3-day view", () => {
-		expect(stepFocus("2026-12-28", "3day", 1)).toBe("2026-12-31");
-		expect(stepFocus("2026-12-30", "3day", 1)).toBe("2027-01-02");
-		expect(stepFocus("2026-01-02", "3day", -1)).toBe("2025-12-30");
-	});
-
 	it("moves the 30-day Agenda window", () => {
 		expect(stepFocus("2026-01-01", "agenda", 1)).toBe("2026-01-31");
 	});
@@ -67,13 +61,6 @@ describe("focusRange", () => {
 		expect(focusRange("week", "2026-02-17", 0)).toEqual({ from: "2026-02-15", to: "2026-02-21" });
 	});
 
-	it("is three days from the focus date in 3 days", () => {
-		expect(focusRange("3day", "2026-12-28", 1)).toEqual({ from: "2026-12-28", to: "2026-12-30" });
-		// Across a year end, and across a month end.
-		expect(focusRange("3day", "2026-12-31", 1)).toEqual({ from: "2026-12-31", to: "2027-01-02" });
-		expect(focusRange("3day", "2026-02-27", 1)).toEqual({ from: "2026-02-27", to: "2026-03-01" });
-	});
-
 	it("is the focus day alone in Day", () => {
 		expect(focusRange("day", "2026-02-17", 1)).toEqual({ from: "2026-02-17", to: "2026-02-17" });
 	});
@@ -83,18 +70,10 @@ describe("focusRange", () => {
 	});
 });
 
-describe("threeDayDays", () => {
-	it("lists three days from the focus date on", () => {
-		expect(threeDayDays("2026-12-28")).toEqual(["2026-12-28", "2026-12-29", "2026-12-30"]);
-		expect(threeDayDays("2026-12-31")).toEqual(["2026-12-31", "2027-01-01", "2027-01-02"]);
-		expect(threeDayDays("2028-02-28")).toEqual(["2028-02-28", "2028-02-29", "2028-03-01"]);
-	});
-});
-
 describe("readViewMode", () => {
-	it("reads every mode this version draws, the 3-day one included", () => {
+	it("reads every mode this version draws, and 0.6.49's 3-day one as Week", () => {
 		for (const mode of VIEW_MODES) expect(readViewMode(mode)).toBe(mode);
-		expect(readViewMode("3day")).toBe("3day");
+		expect(readViewMode("3day")).toBe("week");
 	});
 
 	it("reads anything else as no mode at all", () => {
@@ -104,22 +83,6 @@ describe("readViewMode", () => {
 		expect(readViewMode("")).toBeNull();
 		expect(readViewMode("4day")).toBeNull();
 		expect(readViewMode("Week")).toBeNull();
-	});
-});
-
-describe("shownMode", () => {
-	it("draws the 3-day view in a narrow pane only", () => {
-		expect(shownMode("3day", true)).toBe("3day");
-		// A wide pane draws the whole week instead — the saved mode is left as it is.
-		expect(shownMode("3day", false)).toBe("week");
-	});
-
-	it("leaves every other mode alone, narrow or not", () => {
-		for (const mode of VIEW_MODES) {
-			if (mode === "3day") continue;
-			expect(shownMode(mode, true)).toBe(mode);
-			expect(shownMode(mode, false)).toBe(mode);
-		}
 	});
 });
 

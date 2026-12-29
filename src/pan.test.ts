@@ -12,8 +12,9 @@ import {
 	lockAxis,
 	panBuffer,
 	pinchAxis,
-	presetDays,
-	presetFor,
+	keptDays,
+	tabDays,
+	tabFor,
 	recentre,
 	restShift,
 	settleDays,
@@ -58,38 +59,26 @@ describe("clampDaySpan", () => {
 	});
 });
 
-describe("presets", () => {
-	it("gives each tab its own zoom", () => {
-		expect(presetDays("day")).toBe(1);
-		expect(presetDays("3day")).toBe(3);
-		expect(presetDays("week")).toBe(7);
+describe("the two tabs", () => {
+	it("lights Day at one day and Week above it", () => {
+		expect(tabFor(1)).toBe("day");
+		for (const days of [2, 3, 5, 7]) expect(tabFor(days)).toBe("week");
 	});
 
-	it("has no zoom for a view that is not this grid", () => {
-		expect(presetDays("month")).toBeNull();
-		expect(presetDays("year")).toBeNull();
-		expect(presetDays("agenda")).toBeNull();
+	it("opens Week at the zoom it was left at, three days when it never was", () => {
+		expect(tabDays("week", 5, false)).toBe(5);
+		expect(tabDays("week", keptDays(undefined), false)).toBe(3);
+		expect(tabDays("day", 5, false)).toBe(1);
 	});
 
-	it("highlights the nearest preset at or below the zoom", () => {
-		expect(presetFor(1)).toBe("day");
-		expect(presetFor(2)).toBe("day");
-		expect(presetFor(3)).toBe("3day");
-		expect(presetFor(4)).toBe("3day");
-		expect(presetFor(5)).toBe("3day");
-		expect(presetFor(6)).toBe("3day");
-		expect(presetFor(7)).toBe("week");
+	it("puts Week back to three days when it is tapped again", () => {
+		expect(tabDays("week", 7, true)).toBe(3);
 	});
 
-	it("reads a fraction as the preset below it", () => {
-		expect(presetFor(2.9)).toBe("day");
-		expect(presetFor(3.1)).toBe("3day");
-	});
-
-	it("is a whole span's own tab, zoom in and out", () => {
-		for (const mode of ["day", "3day", "week"] as const) {
-			expect(presetFor(presetDays(mode) ?? 0)).toBe(mode);
-		}
+	it("never keeps a single day as Week's zoom", () => {
+		expect(keptDays(1)).toBe(3);
+		expect(keptDays(2)).toBe(2);
+		expect(keptDays(12)).toBe(7);
 	});
 });
 

@@ -2,7 +2,7 @@
 
 import type { Priority, TaskFormat, TaskTime, TaskTimeKind, VaultTask } from "./types";
 import { readIcon } from "./icon";
-import { isValidYmd } from "./dates";
+import { addDays, isValidYmd } from "./dates";
 import { DEFAULT_STATUSES, isDoneType, isOpenType, nextSymbol, statusOf } from "./statuses";
 import type { TaskStatus } from "./types";
 
@@ -37,6 +37,22 @@ function clockValue(value: string): string | null {
 	return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
 }
 
+/** The longest a range that passes midnight may be, in minutes: past it `9:30-1:15`
+ *  is a slip of the pen, and the task simply has a start. */
+const OVERNIGHT_MAX = 12 * 60;
+
+/** True when two clock values make a range, the end on the next day if need be. */
+function isTaskRange(start: string, end: string): boolean {
+	if (end > start) return true;
+	const minutes = (value: string): number => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+	return end < start && 24 * 60 - minutes(start) + minutes(end) <= OVERNIGHT_MAX;
+}
+
+/** The day a task's range ends on: its own, or the next when it passes midnight. */
+export function taskEndDay(day: string, time: TaskTime): string {
+	return time.end !== undefined && time.end < time.start ? addDays(day, 1) : day;
+}
+
 /** A time of day read from the START of a task's text, and the text without it.
  *  Untimed is the ordinary case, so this answers `null` for anything else. */
 export function leadingTaskTime(text: string): { time: TaskTime; text: string } | null {
@@ -52,8 +68,7 @@ export function leadingTaskTime(text: string): { time: TaskTime; text: string } 
 	// The keyword names a single time; before a range it is ignored, as now.
 	const kind = keyword && endText === undefined ? (keyword[1].toLowerCase() as TaskTimeKind) : null;
 	return {
-		// An end at or before the start is not a range: the task simply has a start.
-		time: end !== null && end > start ? { start, end } : kind !== null ? { start, kind } : { start },
+		time: end !== null && isTaskRange(start, end) ? { start, end } : kind !== null ? { start, kind } : { start },
 		text: body.slice(m[0].length).replace(/^\s+/, ""),
 	};
 }

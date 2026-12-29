@@ -13,24 +13,13 @@ function dayOfMonth(day: string): number {
 	return Number(day.slice(8, 10));
 }
 
-/** The days a narrow pane's 3-day view draws: three, from the focus date on. */
-export function threeDayDays(day: string): string[] {
-	return Array.from({ length: 3 }, (_unused, index) => addDays(day, index));
-}
-
-/** A stored view mode as one this version draws, or `null` for anything else. A
- *  `"3day"` is kept as it is: a wide pane draws the week for it without overwriting
- *  what the pane had saved. */
+/** A stored view mode as one this version draws, or `null` for anything else. The
+ *  0.6.49 `"3day"` is Week, which a narrow pane now opens at three days. */
 export function readViewMode(raw: unknown): ViewMode | null {
+	if (raw === "3day") return "week";
 	return typeof raw === "string" && (VIEW_MODES as readonly string[]).includes(raw)
 		? (raw as ViewMode)
 		: null;
-}
-
-/** The mode a pane really draws: only a narrow pane draws the 3-day view, so a wide
- *  one shows the full week instead — the saved mode itself is left alone. */
-export function shownMode(mode: ViewMode, narrow: boolean): ViewMode {
-	return mode === "3day" && !narrow ? "week" : mode;
 }
 
 export function weekDays(day: string, weekStart: number): string[] {
@@ -46,8 +35,6 @@ export function stepFocus(focus: string, mode: ViewMode, delta: number): string 
 			return withDayOfMonth(addMonths(focus.slice(0, 7), delta), dayOfMonth(focus));
 		case "week":
 			return addDays(focus, 7 * delta);
-		case "3day":
-			return addDays(focus, 3 * delta);
 		case "day":
 			return addDays(focus, delta);
 		case "agenda":
@@ -71,10 +58,6 @@ export function focusRange(
 		}
 		case "week": {
 			const days = weekDays(focus, weekStart);
-			return { from: days[0], to: days[days.length - 1] };
-		}
-		case "3day": {
-			const days = threeDayDays(focus);
 			return { from: days[0], to: days[days.length - 1] };
 		}
 		case "day":
