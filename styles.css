@@ -1153,7 +1153,6 @@
 }
 
 .lam-tg-grid {
-	padding-top: var(--size-4-3);
 	/* Sideways the columns pan the scroll box; nothing here is a drawer gesture. */
 	touch-action: pan-x pan-y;
 }
@@ -1560,12 +1559,6 @@
 .lam-cw-run > * {
 	flex: 0 0 calc(100% / var(--lam-cw-window));
 	min-width: 0;
-}
-
-/* Same rule as the wide grid: room above 00:00 for the first label, which is
-   centred on its hour line. */
-.lam-cw-grid {
-	padding-top: var(--size-4-3);
 }
 
 /* The weekday header and the all-day strip, pinned together at the top of the
@@ -3178,4 +3171,56 @@ body:not(.is-phone) .lam-modal-buttons {
 
 .lam-filter-action:hover {
 	background: var(--background-modifier-hover);
+}
+
+/* ---------------- the hours' top edge, and the shading ---------------- */
+
+/* Room above 00:00 for its label, inside the columns' box so the day lines run up
+   through it to the row above, and 00:00 has a line of its own. */
+.lam-tg-hours,
+.lam-tg-cols,
+.lam-cw-hours,
+.lam-cw-grid > .lam-cw-track {
+	padding-top: var(--size-4-3);
+}
+
+.lam-tg-col::before,
+.lam-cw-col::before {
+	content: "";
+	position: absolute;
+	top: calc(-1 * var(--size-4-3));
+	left: 0;
+	right: -1px;
+	box-sizing: border-box;
+	height: var(--size-4-3);
+	border-right: 1px solid var(--background-modifier-border);
+	border-bottom: 1px solid var(--background-modifier-border);
+	pointer-events: none;
+}
+
+/* What is still to come is lit, what has passed is not, and today is tinted — its
+   own hours split at the now line. */
+.lam-root {
+	--lam-shade: color-mix(in srgb, var(--text-normal) 6%, transparent);
+	--lam-shade-today: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+	--lam-shade-today-past: color-mix(in srgb, var(--interactive-accent) 6%, transparent);
+}
+
+.lam-cell.is-ahead,
+.lam-tg-col.is-ahead,
+.lam-cw-col.is-ahead {
+	background: var(--lam-shade);
+}
+
+.lam-cell.is-today {
+	background: var(--lam-shade-today);
+}
+
+.lam-tg-col.is-today,
+.lam-cw-col.is-today {
+	background: linear-gradient(
+		to bottom,
+		var(--lam-shade-today-past) var(--lam-now-at, 0%),
+		var(--lam-shade-today) var(--lam-now-at, 0%)
+	);
 }

@@ -762,6 +762,7 @@ export class LamPanelView extends LamViewBase {
 		cell.dataset.day = day;
 		cell.toggleClass("is-outside", monthKey(day) !== month);
 		cell.toggleClass("is-today", day === todayYmd());
+		cell.toggleClass("is-ahead", day > todayYmd() && monthKey(day) === month);
 		cell.toggleClass("is-selected", day === this.focus);
 
 		const head = el(cell, "div", "lam-cell-head");
@@ -938,6 +939,7 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const column = el(cols, "div", "lam-tg-col");
 			column.toggleClass("is-today", day === todayYmd());
+			column.toggleClass("is-ahead", day > todayYmd());
 			for (let hour = 0; hour < 24; hour++) {
 				const line = el(column, "div", "lam-hour-line");
 				line.addEventListener("click", () =>
@@ -1282,6 +1284,7 @@ export class LamPanelView extends LamViewBase {
 		for (const day of days) {
 			const column = el(cols, "div", "lam-cw-col");
 			column.toggleClass("is-today", day === todayYmd());
+			column.toggleClass("is-ahead", day > todayYmd());
 			for (let hour = 0; hour < 24; hour++) {
 				// The same "new event here" target as the wide grid: an empty hour is
 				// a plain div, so 24 of them add no tab stops and carry no theme skin.
@@ -1488,11 +1491,22 @@ export class LamPanelView extends LamViewBase {
 
 	/** The red "now" line, on today's column only. */
 	private renderNowLine(column: HTMLElement): void {
+		el(column, "div", "lam-now").setAttribute("aria-hidden", "true");
+		this.placeNow(column);
+	}
+
+	/** Put today's line, and the edge of its shading, at the current minute. */
+	private placeNow(column: HTMLElement): void {
 		const now = new Date();
 		const minutes = now.getHours() * 60 + now.getMinutes();
-		const line = el(column, "div", "lam-now");
-		placeBlock(line, minutes, 0, this.hourHeight(), "now");
-		line.setAttribute("aria-hidden", "true");
+		column.style.setProperty("--lam-now-at", `${(minutes / 1440) * 100}%`);
+		const line = column.querySelector<HTMLElement>(":scope > .lam-now");
+		if (line) placeBlock(line, minutes, 0, this.hourHeight(), "now");
+	}
+
+	protected moveNow(): void {
+		const column = this.contentEl.querySelector<HTMLElement>(".lam-tg-col.is-today, .lam-cw-col.is-today");
+		if (column) this.placeNow(column);
 	}
 
 	/* ---------------- agenda ---------------- */
