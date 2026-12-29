@@ -252,6 +252,7 @@ export class LamSidebarView extends LamViewBase {
 			cell.dataset.day = day;
 			cell.toggleClass("is-outside", monthKey(day) !== this.month);
 			cell.toggleClass("is-today", day === todayYmd());
+			cell.toggleClass("is-ahead", day > todayYmd() && monthKey(day) === this.month);
 			cell.toggleClass("is-selected", day === this.selectedDay);
 
 			const head = el(cell, "div", "lam-cell-head");

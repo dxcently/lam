@@ -1915,8 +1915,12 @@ export abstract class LamViewBase extends ItemView implements FilterMenuView {
 		return `${todayYmd()}\u0000${marked.sort().join("\u0001")}`;
 	}
 
+	/** Move what stands at the current minute; a view with no hours has nothing to. */
+	protected moveNow(): void {}
+
 	/** Ask the clock whether anything on screen changed; redraw when it did. */
 	private tickClock(): void {
+		this.moveNow();
 		const next = this.stateSignature();
 		if (next === this.stateFingerprint) return;
 		this.stateFingerprint = next;
